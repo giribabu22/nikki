@@ -1,8 +1,10 @@
 # Nikki Master Plan
 
-The one place to look for "what's next for Nikki." It sets the order and how
-the pieces depend on each other. The detailed task lists live in the
-sub-plans, so this file never duplicates them:
+Milestones M0–M9, all done; kept as the record of that work. Current plans
+are [NIKKI_EMBODIMENT_PLAN.md](NIKKI_EMBODIMENT_PLAN.md) and
+[NIKKI_INTELLIGENCE_PLAN.md](NIKKI_INTELLIGENCE_PLAN.md).
+
+The sub-plans it ordered:
 
 | Sub-plan | Covers |
 |---|---|
@@ -277,7 +279,7 @@ From agent plan Phase D, plus the top Interview Buddy items:
 4. Interview Buddy ([review §Suggested priority](INTERVIEW_BUDDY_REVIEW.md#suggested-priority-order)):
    incremental session persistence, recency-aware `weakest_topic()`, better
    offline feedback.
-5. Habit memory learns weekday as well as hour ([PHASE_AUDIT open item](PHASE_AUDIT.md#open-items-deliberate-documented--not-defects)).
+5. Habit memory learns weekday as well as hour.
 
 **Exit checks:** recap/briefing content tests from a seeded journal;
 callbacks only fire when backed by real entries.

@@ -1,4 +1,4 @@
-"""Regression tests: nikki/ui_drag.py's _on_tapped now interrupts
+"""Regression tests: nikki/ui/ui_drag.py's _on_tapped now interrupts
 in-progress speech (Nikki performance sync) instead of only ever requiring
 full idle. Same "construct via __new__, no real Qt widgets" approach as
 the other ui_*.py regression tests."""
@@ -44,7 +44,7 @@ def test_tap_while_speaking_stops_audio_and_still_proceeds(monkeypatch):
     monkeypatch.setattr(tts, "is_speaking", lambda: True)
     stop_calls = []
     monkeypatch.setattr(tts, "stop_speaking", lambda: stop_calls.append(True))
-    b = _bare_bubble(status="thinking")  # the real-world case: no distinct "speaking" status
+    b = _bare_bubble(status="thinking")
     b._on_tapped()
     assert stop_calls == [True]
     assert "submit_tap" in b._published

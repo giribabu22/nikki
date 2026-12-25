@@ -1,4 +1,4 @@
-"""Tests for nikki/guard.py -- the EMO-style guard/watch-mode alert log.
+"""Tests for nikki/core/guard.py -- the EMO-style guard/watch-mode alert log.
 Builds on the existing opt-in presence scan (never starts a camera itself),
 so this module is just a small persisted log: log_alert()/recent_alerts()/
 clear_log()."""

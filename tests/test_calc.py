@@ -8,9 +8,6 @@ import pytest
 from nikki.automation import calc
 
 
-# -- _normalize (word -> operator symbol) -----------------------------------
-
-
 def test_normalize_plus_minus_times_divided_by():
     assert calc._normalize("2 plus 2") == "2 + 2"
     assert calc._normalize("5 minus 3") == "5 - 3"
@@ -24,17 +21,11 @@ def test_normalize_plus_minus_times_divided_by():
 
 
 def test_normalize_point_becomes_decimal():
-    # _normalize only maps operator WORDS to symbols -- it does not convert
-    # number words ("forty seven") to digits, so "point" between two
-    # digit groups is what makes "1 point 5" parseable as 1.5.
     assert calc._normalize("1 point 5") == "1.5"
 
 
 def test_normalize_is_case_insensitive():
     assert calc._normalize("2 PLUS 2") == "2 + 2"
-
-
-# -- _safe_eval / calculate: allowed arithmetic ------------------------------
 
 
 def test_calculate_basic_addition(monkeypatch):
@@ -50,10 +41,6 @@ def test_calculate_digit_expression(monkeypatch):
 
 
 def test_calculate_number_words_are_not_understood(monkeypatch):
-    # _normalize doesn't convert number words to digits ("forty seven" stays
-    # as-is), so a fully spelled-out number is invalid syntax once parsed --
-    # correctly falls back to the "couldn't work out" response rather than
-    # silently misinterpreting it.
     said = []
     monkeypatch.setattr(calc.tts, "say", lambda text: said.append(text))
     assert calc.calculate("forty seven times two") is None
@@ -92,9 +79,6 @@ def test_calculate_result_is_spoken_compactly(monkeypatch):
     assert said == ["That's 2.5"]
 
 
-# -- rejection: anything beyond plain arithmetic -----------------------------
-
-
 @pytest.mark.parametrize(
     "expression",
     [
@@ -104,7 +88,7 @@ def test_calculate_result_is_spoken_compactly(monkeypatch):
         "[x for x in range(10)]",
         "1 if True else 2",
         "(lambda: 1)()",
-        "a + 1",  # bare name
+        "a + 1",
         "print(1)",
     ],
 )

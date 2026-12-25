@@ -1,0 +1,54 @@
+{
+ "built_by": "scripts/conversation_dataset_v6.py build",
+ "counts": {
+  "excluded_pending_review": 91,
+  "fresh_unseen": 54,
+  "frozen_test": 71,
+  "train_candidate": 307,
+  "validation": 81
+ },
+ "dataset": "nikki-conversation-intelligence",
+ "derived_from": "v5",
+ "extra_counts": {
+  "held_out_for_reconfirmation": [
+   "ci-v4-0045"
+  ],
+  "remaining_pending_human": 63,
+  "remaining_pending_native": 18,
+  "train_approved": 222,
+  "train_approved_by_coarse_class": {
+   "action": 107,
+   "chat": 43,
+   "clarify_or_confirm": 46,
+   "no_action_or_cancel": 26
+  },
+  "train_approved_by_language": {
+   "en": 214,
+   "en-IN": 8
+  }
+ },
+ "legacy_frozen_evaluation": {
+  "files": {
+   "tests/fixtures/ai_routing_cases.jsonl": "9c29ae7316ce1084c0488c04f47a47c8b5ad87cc858052a0ca2f9686d3069489",
+   "tests/fixtures/conversation_benchmark/unseen_v1.jsonl": "500d204f1143b9c972bddc87f5b87ad8e81eead4bca35a8375d338542cea8557",
+   "tests/fixtures/routing_cases.jsonl": "d9eb8aa19bc8340e64b046cd0283407c1b31041333b988feaf500c864224cb2a"
+  },
+  "unchanged_since_freeze": true
+ },
+ "purpose": "Fixes ev-04 context defect on ci-v4-0045 (adds missing Nikki reply, resets to pending_human_review and holds it out of train_approved.jsonl until re-approved) and prepares role-separated review batches for the remaining 81 pending train_candidate rows (63 en/en-IN + 18 hi-en/te-en native).",
+ "review_policy": "Modified rows (ci-v4-0045) never inherit prior approvals; all 32 hi-en/te-en rows remain pending_native_speaker_review.",
+ "scope": "en_and_en_IN_only_pending_native_review",
+ "sha256": {
+  "deferred_issues.jsonl": "f863648aa09155e955cb493582b4a110bed3f713ccdfe5b42177283f37ead142",
+  "excluded_pending_review.jsonl": "8b715df2f6dc745e11d0746b1134eb66e8437a71fd7c3ad4d45306fe6f075f88",
+  "fresh_unseen.jsonl": "dad819849e5be1e6097688989d67b9e96ebb54adcc725363cf35b8a60a1a502d",
+  "frozen_test.jsonl": "c5ff6c5279368c05a16380626647ef352f7c49fefdbf89695db4a9a1ead50d23",
+  "intent_seed_catalog.jsonl": "d24379303a82bbc7a6cee064ee46dd7a9bfb5f19fc5d4dfa86d6ad40db1525f8",
+  "review_history.jsonl": "26fb0847697ebe9274a5d60a027d64dd8c98fe05e60220ce7697ce6ce3eaf836",
+  "review_queue.jsonl": "33986f054be18cb88749310d6e02c2fda2ada8339bee5c151b153ba4c47589b2",
+  "train_approved.jsonl": "e5226688081b7666154e3180f1490e22305e58c9aeb2a0604272168d82791fd4",
+  "train_candidate.jsonl": "68c81b925821a9a92156c9f47f343293742f7af1e566dfe64ca34f8455e6d865",
+  "validation.jsonl": "0209024d55dbb2d1177c2bd256f8b802d17f65e60a3c56c69f5e25177afec59e"
+ },
+ "version": "v6"
+}

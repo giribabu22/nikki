@@ -31,6 +31,7 @@ def _bare_bubble(**overrides):
     b._bounce_start = None
     b._celebrating_until = 0.0
     b._dying_until = 0.0
+    b._dancing_until = 0.0
     b._last_teased_at = 0.0
     b._say_ambient = lambda *a, **k: None
     b.worker = SimpleNamespace(
@@ -41,9 +42,6 @@ def _bare_bubble(**overrides):
     for key, value in overrides.items():
         setattr(b, key, value)
     return b
-
-
-# -- "sad" (sulk animation) --------------------------------------------------
 
 
 def test_sulk_prefers_sad_when_available(monkeypatch):
@@ -63,9 +61,6 @@ def test_sulk_falls_back_to_bow_when_sad_unavailable(monkeypatch):
     assert b._action_frames is sprites.BOW
 
 
-# -- "thank_you" (_on_praise) -------------------------------------------------
-
-
 def test_on_praise_plays_thank_you_when_idle(monkeypatch):
     monkeypatch.setattr(sprites, "THANK_YOU", ["r13_c0.png"])
     b = _bare_bubble(status="idle", _drag_offset=None, _is_wandering=False)
@@ -76,9 +71,30 @@ def test_on_praise_plays_thank_you_when_idle(monkeypatch):
 
 def test_on_praise_noop_without_thank_you_frames(monkeypatch):
     monkeypatch.setattr(sprites, "THANK_YOU", [])
+    monkeypatch.setattr(sprites, "BOW", [])
     b = _bare_bubble()
     b._on_praise()
     assert b._action == "idle"
+
+
+def test_on_praise_bows_on_the_classic_sheet(monkeypatch):
+    monkeypatch.setattr(sprites, "THANK_YOU", [])
+    monkeypatch.setattr(sprites, "BOW", ["r7_c0.png"])
+    b = _bare_bubble()
+    b._on_praise()
+    assert b._action == "thank_you"
+    assert b._action_frames is sprites.BOW
+    assert b._on_action_done is not None
+
+
+def test_on_chase_caught_turns_on_the_classic_sheet(monkeypatch):
+    monkeypatch.setattr(sprites, "TEASE", [])
+    monkeypatch.setattr(sprites, "TURN", ["r3_c0.png"])
+    monkeypatch.setattr("random.random", lambda: 0.0)
+    b = _bare_bubble()
+    b._on_chase_caught()
+    assert b._action == "tease"
+    assert b._action_frames is sprites.TURN
 
 
 def test_on_praise_skipped_while_not_idle(monkeypatch):
@@ -86,9 +102,6 @@ def test_on_praise_skipped_while_not_idle(monkeypatch):
     b = _bare_bubble(status="listening")
     b._on_praise()
     assert b._action == "idle"
-
-
-# -- "tease" (_on_chase_caught) -----------------------------------------------
 
 
 def test_on_chase_caught_plays_tease_when_roll_passes(monkeypatch):
@@ -110,6 +123,7 @@ def test_on_chase_caught_noop_when_roll_fails(monkeypatch):
 
 def test_on_chase_caught_noop_without_tease_frames(monkeypatch):
     monkeypatch.setattr(sprites, "TEASE", [])
+    monkeypatch.setattr(sprites, "TURN", [])
     monkeypatch.setattr("random.random", lambda: 0.0)
     b = _bare_bubble()
     b._on_chase_caught()
@@ -118,13 +132,10 @@ def test_on_chase_caught_noop_without_tease_frames(monkeypatch):
 
 def test_on_chase_caught_mischievous_trait_raises_the_chance(monkeypatch):
     monkeypatch.setattr(sprites, "TEASE", ["r14_c0.png"])
-    monkeypatch.setattr("random.random", lambda: 0.65)  # above the 0.3 base, within 0.3+0.4*1.0
+    monkeypatch.setattr("random.random", lambda: 0.65)
     b = _bare_bubble(_personality=SimpleNamespace(traits=lambda: {"mischievous": 1.0}))
     b._on_chase_caught()
     assert b._action == "tease"
-
-
-# -- "apology" (_on_teased + _maybe_fire_apology) -----------------------------
 
 
 def test_on_teased_records_the_timestamp(monkeypatch):
@@ -138,49 +149,46 @@ def test_maybe_fire_apology_fires_when_grumpy_resolves_shortly_after_teased(monk
     monkeypatch.setattr(sprites, "APOLOGY", ["r15_c0.png"])
     spoken = []
     b = _bare_bubble(_say_ambient=lambda text: spoken.append(text) or True, _last_teased_at=100.0)
-    monkeypatch.setattr("time.monotonic", lambda: 200.0)  # within the 300s window
+    monkeypatch.setattr("time.monotonic", lambda: 200.0)
     b._maybe_fire_apology("grumpy", "content")
     assert b._action == "apology"
     assert spoken
-    assert b._last_teased_at == 0.0  # cleared so it can't refire
+    assert b._last_teased_at == 0.0
 
 
 def test_maybe_fire_apology_not_fired_when_teased_too_long_ago(monkeypatch):
     b = _bare_bubble(_last_teased_at=100.0)
-    monkeypatch.setattr("time.monotonic", lambda: 1000.0)  # outside the 300s window
+    monkeypatch.setattr("time.monotonic", lambda: 1000.0)
     b._maybe_fire_apology("grumpy", "content")
     assert b._action == "idle"
-    assert b._last_teased_at == 0.0  # still cleared -- a stale timestamp is spent either way
+    assert b._last_teased_at == 0.0
 
 
 def test_maybe_fire_apology_requires_a_grumpy_to_non_grumpy_transition(monkeypatch):
     b = _bare_bubble(_last_teased_at=100.0)
     monkeypatch.setattr("time.monotonic", lambda: 150.0)
-    b._maybe_fire_apology("happy", "content")  # wasn't grumpy before -- not a candidate at all
+    b._maybe_fire_apology("happy", "content")
     assert b._action == "idle"
-    assert b._last_teased_at == 100.0  # untouched
+    assert b._last_teased_at == 100.0
 
 
 def test_maybe_fire_apology_requires_actually_leaving_grumpy(monkeypatch):
     b = _bare_bubble(_last_teased_at=100.0)
     monkeypatch.setattr("time.monotonic", lambda: 150.0)
-    b._maybe_fire_apology("grumpy", "grumpy")  # still grumpy -- hasn't resolved yet
+    b._maybe_fire_apology("grumpy", "grumpy")
     assert b._action == "idle"
     assert b._last_teased_at == 100.0
 
 
 def test_maybe_fire_apology_only_fires_once_per_teased_burst(monkeypatch):
     monkeypatch.setattr(sprites, "APOLOGY", [])
+    monkeypatch.setattr(sprites, "BOW", [])
     b = _bare_bubble(_last_teased_at=100.0)
     monkeypatch.setattr("time.monotonic", lambda: 150.0)
     b._maybe_fire_apology("grumpy", "content")
     assert b._last_teased_at == 0.0
-    # A later grumpy->calm transition, without a fresh "teased", must not refire.
     b._maybe_fire_apology("grumpy", "happy")
     assert b._action == "idle"
-
-
-# -- "stretch" (_maybe_quip's idle-antic flourish) ----------------------------
 
 
 def _bare_bubble_for_quip(**overrides):
@@ -224,10 +232,6 @@ def _bare_bubble_for_quip(**overrides):
 
 def test_maybe_quip_stretch_line_plays_the_stretch_pose(monkeypatch):
     monkeypatch.setattr(sprites, "STRETCH", ["r16_c0.png"])
-    # 3 rolls consumed on the way to _IDLE_ANTICS with empty facts/zero
-    # funny_joke_chance (see _maybe_quip): antic-branch gate (<0.3, pass),
-    # the funny_joke_chance elif (funny_joke_chance=0.0, so any roll >=0.0
-    # fails it), the activity-branch gate (<0.6, fail) -> falls to _IDLE_ANTICS.
     rolls = iter([0.0, 1.0, 1.0])
     monkeypatch.setattr("random.random", lambda: next(rolls))
     b, idle_antics = _bare_bubble_for_quip()
@@ -251,9 +255,6 @@ def test_maybe_quip_stretch_falls_back_to_bow_without_stretch_frames(monkeypatch
 def test_maybe_quip_other_antic_lines_still_use_bow_not_stretch(monkeypatch):
     monkeypatch.setattr(sprites, "STRETCH", ["r16_c0.png"])
     monkeypatch.setattr(sprites, "BOW", ["r7_c0.png"])
-    # antic-branch gate (<0.3, pass), funny_joke_chance elif (fail), the
-    # activity-branch gate (<0.6, pass this time) -> the activity line, not
-    # _IDLE_ANTICS's stretch line.
     rolls = iter([0.0, 1.0, 0.0])
     monkeypatch.setattr("random.random", lambda: next(rolls))
     b, _idle_antics = _bare_bubble_for_quip()
@@ -261,4 +262,4 @@ def test_maybe_quip_other_antic_lines_still_use_bow_not_stretch(monkeypatch):
 
     monkeypatch.setattr(activities_module, "pick_activity", lambda traits, needs: {"lines": ["*does a little activity*"]})
     b._maybe_quip()
-    assert b._action == "bow"  # not "stretch" -- only the specific stretch line gets the new pose
+    assert b._action == "bow"

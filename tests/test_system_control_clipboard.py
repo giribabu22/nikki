@@ -1,4 +1,4 @@
-"""Tests for the clipboard helpers in nikki/system_control.py. The rest of
+"""Tests for the clipboard helpers in nikki/interaction/system_control.py. The rest of
 that module is thin pyautogui/ctypes wrappers not worth mocking; clipboard
 read/copy has actual branching logic worth covering.
 
@@ -89,7 +89,7 @@ def test_take_screenshot_failure_speaks_instead_of_raising(monkeypatch, tmp_path
     monkeypatch.setattr(system_control.Path, "home", lambda: tmp_path)
     monkeypatch.setattr(system_control.pyautogui, "screenshot", raise_screenshot_error)
     monkeypatch.setattr(system_control.tts, "say", said.append)
-    system_control.take_screenshot()  # must not raise
+    system_control.take_screenshot()
     assert any("couldn't take a screenshot" in s for s in said)
 
 

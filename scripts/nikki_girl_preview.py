@@ -34,8 +34,8 @@ class NikkiGirlView(QWidget):
         self.pixmaps = {view: QPixmap(str(ART_DIR / f"nikki_{view}_clean.png")) for view in VIEWS}
 
         self.current_view = "front"
-        self.facing = 1  # 1 = right, -1 = left
-        self.status = "idle"  # idle, walking, listening, thinking
+        self.facing = 1
+        self.status = "idle"
         self.mood = "happy"
 
         self._start_time = time.monotonic()
@@ -80,7 +80,6 @@ class NikkiGirlView(QWidget):
 
         bob_y = math.sin(t * 2.5) * 3.5 if self.status == "idle" else math.sin(self._step_phase * 2.0) * 5.0
 
-        # Reactive aura
         if self.status in ("listening", "thinking") or self.mood == "happy":
             painter.save()
             glow_color = (
@@ -124,7 +123,6 @@ class NikkiGirlWindow(QWidget):
         self.girl_view = NikkiGirlView(self)
         layout.addWidget(self.girl_view)
 
-        # Control bar
         btn_bar = QWidget(self)
         btn_bar.setStyleSheet("""
             QWidget {
@@ -185,7 +183,6 @@ class NikkiGirlWindow(QWidget):
 def main() -> None:
     missing = [view for view in VIEWS if not (ART_DIR / f"nikki_{view}_clean.png").is_file()]
     if missing:
-        # The turnaround art isn't in the public repo (THIRD_PARTY_NOTICES.md).
         sys.exit(f"This preview needs the turnaround art in {ART_DIR} (missing: {', '.join(missing)}).")
     app = QApplication.instance() or QApplication(sys.argv)
     window = NikkiGirlWindow()

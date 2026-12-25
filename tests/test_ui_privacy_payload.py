@@ -29,11 +29,11 @@ from nikki.interaction import tts
 from nikki.perception import win32_windows
 from nikki.perception.win32_windows import WindowInfo
 
-VALUE = "SYNTHVALUE7731"  # a field's contents
-TAB = "SYNTHTAB4512"  # an unsaved Notepad tab's first line
+VALUE = "SYNTHVALUE7731"
+TAB = "SYNTHTAB4512"
 NOTEPAD_TITLE = "SYNTHTITLE9090"
-FOLDER = "SYNTHFOLDER2026"  # Explorer's window title is the folder name
-USER = "SYNTHUSER5150"  # the Windows user name, part of every path under the profile
+FOLDER = "SYNTHFOLDER2026"
+USER = "SYNTHUSER5150"
 MARKERS = (VALUE, TAB, NOTEPAD_TITLE, FOLDER, USER)
 
 NOTEPAD = WindowInfo(201, f"*{NOTEPAD_TITLE} - Notepad", "notepad.exe", 5001, "Notepad", False)
@@ -56,7 +56,7 @@ def world(monkeypatch):
     monkeypatch.setenv("NIKKI_UI_AUTOMATION", "true")
     monkeypatch.delenv("NIKKI_UI_APPS", raising=False)
     monkeypatch.setenv("NIKKI_LLM_API_KEY", "synthetic-test-key")
-    monkeypatch.setenv("NIKKI_LLM_BASE_URL", "http://127.0.0.1:9")  # unroutable, if all else failed
+    monkeypatch.setenv("NIKKI_LLM_BASE_URL", "http://127.0.0.1:9")
     monkeypatch.setenv("USERNAME", USER)
     monkeypatch.setattr(ui_automation, "available", lambda: True)
     windows = {"notepad": [NOTEPAD], "file explorer": [EXPLORER], "explorer": [EXPLORER]}
@@ -69,8 +69,6 @@ def world(monkeypatch):
         {"name": "File", "control_type": "MenuItem"},
         {"name": "Text editor", "control_type": "Document"},
     ]
-    # What Explorer really exposes (measured live, 2026-10-31): the folder name
-    # again in the tab, Refresh and Search, and the whole path as breadcrumbs.
     crumb = "FileExplorerExtensions.BreadcrumbBarItemControl"
     explorer_controls = [
         {"name": "Back", "control_type": "Button"},
@@ -110,7 +108,7 @@ def world(monkeypatch):
     monkeypatch.setattr(requests.Session, "request", no_other_http)
 
     state = NikkiState()
-    tts.add_said_listener(state.record_spoken)  # as bubble.py does: spoken lines -> history
+    tts.add_said_listener(state.record_spoken)
     yield SimpleNamespace(state=state, sent=sent, replies=replies)
     tts.remove_said_listener(state.record_spoken)
 
@@ -123,16 +121,13 @@ def _assert_clean(payload, where):
 
 def test_no_private_content_reaches_any_model_request(world):
     state = world.state
-    # 1. Voice, no model involved: she reads the field aloud and lists Notepad.
     for said in ("read what's in notepad", "what can I click in notepad", "what can I click in file explorer"):
         commands.handle(said, None, state)
     assert tts.last_said is not None
 
-    # 2. A confirmed voice click.
     commands.handle("click save in notepad", None, state)
     commands.handle("yes", None, state)
 
-    # 3. An AI turn that uses every UI tool, with history and context.
     world.replies.extend([
         _model_reply({"tool_calls": [_tool_call("1", "list_windows", {}),
                                      _tool_call("2", "inspect_window", {"app": "notepad"}),
@@ -147,19 +142,17 @@ def test_no_private_content_reaches_any_model_request(world):
     for i, payload in enumerate(world.sent):
         _assert_clean(payload, f"model request {i + 1}")
 
-    # The same history and context the streamed-reply path (commands._ai_reply) sends.
     _assert_clean(state.conversation.build_history(), "conversation history")
     _assert_clean(llm._format_context(llm.build_context(state)), "the model's context line")
 
-    # And the checks really saw the data flow (not a vacuous pass):
     everything = json.dumps(world.sent, ensure_ascii=False)
-    assert "(read the text in Notepad aloud)" in everything  # history kept the fact, not the value
+    assert "(read the text in Notepad aloud)" in everything
     tool_results = [json.loads(m["content"]) for m in world.sent[-1]["messages"] if m.get("role") == "tool"]
     listed = [c["name"] for r in tool_results for c in r.get("result", {}).get("controls", [])]
-    assert "File" in listed and "(a tab)" in listed  # the filtered control list reached the model
-    assert "budget.xlsx" in listed  # by design: names in a folder listing are visible (see the audit)
+    assert "File" in listed and "(a tab)" in listed
+    assert "budget.xlsx" in listed
     assert 'Refresh "(this window)" (F5)' in listed and "(user) (pinned)" in listed
-    assert "AppData" not in listed  # breadcrumbs left out entirely
+    assert "AppData" not in listed
     assert {"app": "notepad", "windows": 1} in tool_results[0]["result"]["apps"]
     assert "Should I click File in Notepad?" in json.dumps(state.conversation.build_history())
 

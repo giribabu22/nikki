@@ -44,11 +44,6 @@ def _normalize(expression: str) -> str:
     text = expression.lower()
     for pattern, symbol in _WORD_TO_OP:
         text = re.sub(pattern, symbol, text)
-    # "1 point 5" -> "1 . 5" after the substitution above -- the surrounding
-    # spaces (from the original "<digit> point <digit>" phrase) make that
-    # invalid syntax (`1 . 5` is not the float literal `1.5`), so a spoken
-    # decimal number never actually parsed. Collapse whitespace around a
-    # lone "." between two digit groups back into a real decimal literal.
     text = re.sub(r"(\d)\s*\.\s*(\d)", r"\1.\2", text)
     return text
 

@@ -1,0 +1,335 @@
+........................................................................ [  0%]
+........................................................................ [  1%]
+........................................................................ [  2%]
+........................................................................ [  3%]
+...........................................FF........................... [  4%]
+........................................................................ [  4%]
+........................................................................ [  5%]
+........................................................................ [  6%]
+........................................................................ [  7%]
+....................................................F................... [  8%]
+........................................................................ [  8%]
+........................................................................ [  9%]
+........................................................................ [ 10%]
+........................................................................ [ 11%]
+........................................................................ [ 12%]
+........................................................................ [ 12%]
+........................................................................ [ 13%]
+........................................................................ [ 14%]
+........................................................................ [ 15%]
+........................................................................ [ 16%]
+........................................................................ [ 16%]
+........................................................................ [ 17%]
+....................................................F................... [ 18%]
+..................................................................x..... [ 19%]
+................................................................x....... [ 20%]
+........................................................................ [ 20%]
+........................................................................ [ 21%]
+..........................................F............................. [ 22%]
+........................................................F............F.. [ 23%]
+........................................................................ [ 24%]
+........................................................................ [ 24%]
+.................................F.F......F............................. [ 25%]
+...................F...F................................................ [ 26%]
+.......................................ssssss........................... [ 27%]
+........................................................................ [ 28%]
+........................................................................ [ 29%]
+........................................................................ [ 29%]
+........................................................................ [ 30%]
+........................................................................ [ 31%]
+........................................................................ [ 32%]
+........................................................................ [ 33%]
+........................................................................ [ 33%]
+........................................................................ [ 34%]
+........................................................................ [ 35%]
+........................................................................ [ 36%]
+........................................................................ [ 37%]
+........................................................................ [ 37%]
+........................................................................ [ 38%]
+........................................................................ [ 39%]
+........................................................................ [ 40%]
+........................................................................ [ 41%]
+........................................................................ [ 41%]
+........................................................................ [ 42%]
+........................................................................ [ 43%]
+........................................................................ [ 44%]
+........................................................................ [ 45%]
+........................................................................ [ 45%]
+........................................................................ [ 46%]
+........................................................................ [ 47%]
+........................................................................ [ 48%]
+........................................................................ [ 49%]
+........................................................................ [ 49%]
+........................................................................ [ 50%]
+........................................................................ [ 51%]
+........................................................................ [ 52%]
+........................................................................ [ 53%]
+........................................................................ [ 54%]
+........................................................................ [ 54%]
+........................................................................ [ 55%]
+........................................................................ [ 56%]
+........................................................................ [ 57%]
+........................................................................ [ 58%]
+........................................................................ [ 58%]
+....s................................................................... [ 59%]
+........................................................................ [ 60%]
+........................................................................ [ 61%]
+........................................................................ [ 62%]
+........................................................................ [ 62%]
+........................................................................ [ 63%]
+........................................................................ [ 64%]
+.........................................................FF............. [ 65%]
+................................................................FF.F.... [ 66%]
+........................................................................ [ 66%]
+............F..................................................x........ [ 67%]
+........................................................................ [ 68%]
+........................................................................ [ 69%]
+........................................................................ [ 70%]
+........................................................................ [ 70%]
+........................................................................ [ 71%]
+........................................................................ [ 72%]
+........................................................................ [ 73%]
+.................................F.....................F................ [ 74%]
+..............................................FF........................ [ 74%]
+...............F........................................................ [ 75%]
+........................................................................ [ 76%]
+........................................................................ [ 77%]
+........................................................................ [ 78%]
+........................................................................ [ 79%]
+........................................................................ [ 79%]
+.....................F.................................................. [ 80%]
+........................................................................ [ 81%]
+.........F..F........................................................... [ 82%]
+........................................................................ [ 83%]
+........................................................................ [ 83%]
+.........................................................F.F............ [ 84%]
+..............................................F......................... [ 85%]
+........................................................................ [ 86%]
+........................................................................ [ 87%]
+....................................................................ssss [ 87%]
+ssssssssssss............................................................ [ 88%]
+........................................................................ [ 89%]
+........................................................................ [ 90%]
+........................................................................ [ 91%]
+........................................................................ [ 91%]
+........................................................................ [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 94%]
+........................................................................ [ 95%]
+........................................................................ [ 95%]
+........................................................................ [ 96%]
+........................................................................ [ 97%]
+........................................................................ [ 98%]
+........................................................................ [ 99%]
+.....................................................................
+R7 perf: lookup 3.98 ms, step update 2.02 ms, recovery of 12 tasks 87.5 ms, peak 99 KiB
+... [ 99%]
+.                                                                        [100%]
+================================== FAILURES ===================================
+__________ test_write_and_edit_block_executables_env_git_and_outside __________
+tests\test_agent_files_a5.py:177: in test_write_and_edit_block_executables_env_git_and_outside
+    with pytest.raises(AgentError) as out_err:
+E   Failed: DID NOT RAISE AgentError
+_________________________ test_symlink_escape_blocked _________________________
+tests\test_agent_files_a5.py:201: in test_symlink_escape_blocked
+    with pytest.raises(AgentError) as err:
+E   Failed: DID NOT RAISE AgentError
+_______________________ test_shell_exec_cwd_confinement _______________________
+tests\test_agent_shell.py:145: in test_shell_exec_cwd_confinement
+    assert res["ok"] is False
+E   assert True is False
+_________________ test_the_unseen_set_matches_its_frozen_hash _________________
+tests\test_conversation_benchmark.py:37: in test_the_unseen_set_matches_its_frozen_hash
+    assert manifest["files"][rel] == cb.file_sha256(cb.ROOT / rel)
+E   AssertionError: assert '500d204f1143...338542cea8557' == 'f8240ab5e9e8...dbf3556011b8e'
+E     
+E     - f8240ab5e9e80abdafd25bf6675c357a9cb34869b6bb8ec12fbdbf3556011b8e
+E     + 500d204f1143b9c972bddc87f5b87ad8e81eead4bca35a8375d338542cea8557
+________ test_dashboard_model_has_three_tabs_and_the_suggestion_record ________
+tests\test_dashboard.py:148: in test_dashboard_model_has_three_tabs_and_the_suggestion_record
+    assert snap.suggestions == "In the last month, focus offer: 1 made, 1 taken."
+E   assert "I haven't ma...e last month." == 'In the last ...ade, 1 taken.'
+E     
+E     - In the last month, focus offer: 1 made, 1 taken.
+E     + I haven't made any suggestions in the last month.
+________ test_triggers_propose_logged_respects_deep_focus_and_meeting _________
+tests\test_day6_proactive_focus.py:119: in test_triggers_propose_logged_respects_deep_focus_and_meeting
+    assert triggers.propose_logged(st_deep, "break_offer", "Break?", 0.6, 1200.0, "work", threads.BREAK_OFFER) is False
+E   AssertionError: assert True is False
+E    +  where True = <function propose_logged at 0x000001D1B2EA9580>(namespace(muted=False, agenda=<nikki.ai.agenda.Agenda object at 0x000001D1CA244310>, situation=namespace(focus_state='deep')), 'break_offer', 'Break?', 0.6, 1200.0, 'work', 'break_offer')
+E    +    where <function propose_logged at 0x000001D1B2EA9580> = triggers.propose_logged
+E    +    and   'break_offer' = threads.BREAK_OFFER
+________ test_env_example_documents_all_settings_and_ai_first_default _________
+tests\test_day7_cross_cutting.py:166: in test_env_example_documents_all_settings_and_ai_first_default
+    assert missing == []
+E   AssertionError: assert ['NIKKI_DIALO...P_ALIVE', ...] == []
+E     
+E     Left contains 13 more items, first extra item: 'NIKKI_DIALOGUE_CLASSIFIER'
+E     Use -v to get more diff
+__________ test_h2_short_exact_leak_caught_only_when_context_matches __________
+tests\test_dialogue_classifier_scaffold.py:151: in test_h2_short_exact_leak_caught_only_when_context_matches
+    assert ok["ready"] is True
+E   assert False is True
+___________ test_h4_human_approved_requires_history_and_native_role ___________
+tests\test_dialogue_classifier_scaffold.py:190: in test_h4_human_approved_requires_history_and_native_role
+    assert ok["ready"] is True
+E   assert False is True
+___________ test_v6_fixes_ev04_holds_out_reconfirm_and_preserves_v5 ___________
+tests\test_dialogue_classifier_shadow.py:93: in test_v6_fixes_ev04_holds_out_reconfirm_and_preserves_v5
+    assert status["ready"] is True
+E   assert False is True
+___________ test_v5_gate_ready_and_v4_remains_locked_and_untouched ____________
+tests\test_dialogue_classifier_train.py:85: in test_v5_gate_ready_and_v4_remains_locked_and_untouched
+    assert v5_status["ready"] is True
+E   assert False is True
+____________ test_train_save_load_determinism_and_tamper_detection ____________
+tests\test_dialogue_classifier_train.py:142: in test_train_save_load_determinism_and_tamper_detection
+    r1 = dc.train_and_evaluate(
+scripts\dialogue_classifier.py:1115: in train_and_evaluate
+    raise RuntimeError(f"TRAINING GATE LOCKED for {dataset_dir}: {gate['errors']}")
+E   RuntimeError: TRAINING GATE LOCKED for C:\Users\durga\Desktop\my-world\nikki\.codex-tmp\p6r6-review-252b9eacbde04e1fb24fcadac69d1549\test_train_save_load_determini0\mini_ds: ['Legacy frozen evaluation file changed: tests/fixtures/conversation_benchmark/unseen_v1.jsonl']
+_________ test_short_answer_preference_shapes_the_chat_prompt[sqlite] _________
+tests\test_preference_recall.py:221: in test_short_answer_preference_shapes_the_chat_prompt
+    assert "Keep speech very short" in system
+E   AssertionError: assert 'Keep speech very short' in 'You are Nikki, an autonomous, warm, sharp desktop companion, confidante, co-assistant, and true friend who talks natu...tences, like a friend telling a story. Do not say you can tell it, do not ask whether to start, just start telling it.'
+__________ test_short_answer_preference_shapes_the_chat_prompt[json] __________
+tests\test_preference_recall.py:221: in test_short_answer_preference_shapes_the_chat_prompt
+    assert "Keep speech very short" in system
+E   AssertionError: assert 'Keep speech very short' in 'You are Nikki, an autonomous, warm, sharp desktop companion, confidante, co-assistant, and true friend who talks natu...tences, like a friend telling a story. Do not say you can tell it, do not ask whether to start, just start telling it.'
+____________ test_git_signals_count_files_and_read_the_last_commit ____________
+tests\test_projects.py:66: in test_git_signals_count_files_and_read_the_last_commit
+    assert s.changed_files == 0 and s.last_subject == "first commit" and s.branch
+           ^^^^^^^^^^^^^^^
+E   AttributeError: 'NoneType' object has no attribute 'changed_files'
+____________ test_docs_staleness_counts_commits_since_docs_changed ____________
+tests\test_projects.py:78: in test_docs_staleness_counts_commits_since_docs_changed
+    assert projects.git_signals(str(repo)).commits_since_docs == 3
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'NoneType' object has no attribute 'commits_since_docs'
+____________ test_signals_only_for_tracked_projects_and_are_cached ____________
+tests\test_projects.py:94: in test_signals_only_for_tracked_projects_and_are_cached
+    assert projects.signals_for(reg, "nexus").last_subject == "first commit"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'NoneType' object has no attribute 'last_subject'
+________________________ test_continue_with_no_history ________________________
+tests\test_recall_commands.py:48: in test_continue_with_no_history
+    assert "don't have anything" in run("where was i")
+E   assert "don't have anything" in "You were working on 'accesshub camera optimization'. It's in progress, last touched today 2:48 AM. Tell me what's done or what the next step is and I'll keep track."
+E    +  where "You were working on 'accesshub camera optimization'. It's in progress, last touched today 2:48 AM. Tell me what's done or what the next step is and I'll keep track." = <function run.<locals>.go at 0x000001D228C1C540>('where was i')
+_____ test_m5_gate_catches_reviewer_role_timestamp_and_utterance_mismatch _____
+tests\test_review_workflow.py:496: in test_m5_gate_catches_reviewer_role_timestamp_and_utterance_mismatch
+    assert ok["ready"] is True
+E   assert False is True
+______________ test_v4_dataset_and_legacy_frozen_files_unchanged ______________
+tests\test_review_workflow.py:853: in test_v4_dataset_and_legacy_frozen_files_unchanged
+    assert len(_read_jsonl(V4 / "train_approved.jsonl")) == 105
+E   AssertionError: assert 274 == 105
+E    +  where 274 = len([{'category': 'ambiguous_commands', 'context': [], 'dialogue_act': 'action_request', 'expected_behavior': 'ask_clarifi...iguous_commands', 'context': [], 'dialogue_act': 'action_request', 'expected_behavior': 'ask_clarification', ...}, ...])
+E    +    where [{'category': 'ambiguous_commands', 'context': [], 'dialogue_act': 'action_request', 'expected_behavior': 'ask_clarifi...iguous_commands', 'context': [], 'dialogue_act': 'action_request', 'expected_behavior': 'ask_clarification', ...}, ...] = _read_jsonl((WindowsPath('C:/Users/durga/Desktop/my-world/nikki/datasets/conversation_intelligence/v4') / 'train_approved.jsonl'))
+________________ test_timer_sets_a_reminder_and_says_how_long _________________
+tests\test_routing_eval.py:52: in test_timer_sets_a_reminder_and_says_how_long
+    assert added == [("your timer is up", timedelta(minutes=10))]
+E   AssertionError: assert [] == [('your timer...seconds=600))]
+E     
+E     Right contains one more item: ('your timer is up', datetime.timedelta(seconds=600))
+E     Use -v to get more diff
+____________________ test_short_timer_is_spoken_in_seconds ____________________
+tests\test_routing_eval.py:59: in test_short_timer_is_spoken_in_seconds
+    assert added[0][1] == timedelta(seconds=30)
+           ^^^^^^^^
+E   IndexError: list index out of range
+__________ test_screen_inspection_structured_elements_and_redaction ___________
+tests\test_screen_inspector.py:249: in test_screen_inspection_structured_elements_and_redaction
+    assert len(insp.elements) == 2
+E   AssertionError: assert 0 == 2
+E    +  where 0 = len([])
+E    +    where [] = ScreenInspection(active_window=WindowInfo(hwnd=202, title='*SecretNote.txt - Notepad', process='notepad.exe', pid=4242...bs=[], open_windows=[], terminal_info=None, browser_tabs=[], controls=[], elements=[], detected_errors=[], ocr_text='').elements
+__________ test_avatar_3d_view_async_init_is_fast_and_does_not_block __________
+tests\test_startup_optimization_r13.py:129: in test_avatar_3d_view_async_init_is_fast_and_does_not_block
+    assert max(ticks) < 1.0, f"Qt event loop stalled for {max(ticks):.3f}s during async 3D load"
+E   AssertionError: Qt event loop stalled for 1.965s during async 3D load
+E   assert 1.9645476000005146 < 1.0
+E    +  where 1.9645476000005146 = max([1.9645476000005146, 0.0033471999995526858, 0.016062399998190813, 0.016085999995993916, 0.01521340000181226, 0.01568280000356026, ...])
+---------------------------- Captured stdout call -----------------------------
+Nikki 3D: Loading model 'robot' from RobotDesktopScene.qml...
+Nikki 3D: Avatar action changed -> 'Wave'
+Nikki 3D: Scene 'robot' compiled & Ready for rendering
+_____ test_nothing_is_proposed_when_nothing_is_due_or_stores_are_missing ______
+tests\test_suggestion_flow.py:75: in test_nothing_is_proposed_when_nothing_is_due_or_stores_are_missing
+    assert triggers.run_tick(env.state, datetime(2026, 11, 12, 10, 0)) is None
+E   AssertionError: assert Suggestion(kind='tidy_offer', text='Your Downloads folder has 39 items waiting. Want me to organize them?', urgency=0....ask_goal='organize and tidy files in Downloads', task_type='interactive', autonomous=False, requires_confirmation=True) is None
+E    +  where Suggestion(kind='tidy_offer', text='Your Downloads folder has 39 items waiting. Want me to organize them?', urgency=0....ask_goal='organize and tidy files in Downloads', task_type='interactive', autonomous=False, requires_confirmation=True) = <function run_tick at 0x000001D1B2EA9440>(namespace(muted=False, bus=<nikki.core.bus.EventBus(0x1d21f5888e0) at 0x000001D1FE059880>, agenda=<nikki.ai.agenda.Age...e, projects=None, user_controls=namespace(quip_interval_factor=<function env.<locals>.<lambda> at 0x000001D22A4DEE80>)), datetime.datetime(2026, 11, 12, 10, 0))
+E    +    where <function run_tick at 0x000001D1B2EA9440> = triggers.run_tick
+E    +    and   namespace(muted=False, bus=<nikki.core.bus.EventBus(0x1d21f5888e0) at 0x000001D1FE059880>, agenda=<nikki.ai.agenda.Age...e, projects=None, user_controls=namespace(quip_interval_factor=<function env.<locals>.<lambda> at 0x000001D22A4DEE80>)) = namespace(state=namespace(muted=False, bus=<nikki.core.bus.EventBus(0x1d21f5888e0) at 0x000001D1FE059880>, agenda=<nik...stions.SuggestionLog object at 0x000001D1FE05AA90>, bus=<nikki.core.bus.EventBus(0x1d21f5888e0) at 0x000001D1FE059880>).state
+E    +    and   datetime.datetime(2026, 11, 12, 10, 0) = datetime(2026, 11, 12, 10, 0)
+__________ test_repeated_dismissals_quiet_a_kind_then_it_may_return ___________
+tests\test_suggestion_flow.py:122: in test_repeated_dismissals_quiet_a_kind_then_it_may_return
+    assert triggers.run_tick(env.state, day4) is None
+E   AssertionError: assert Suggestion(kind='tidy_offer', text='Your Downloads folder has 39 items waiting. Want me to organize them?', urgency=0....ask_goal='organize and tidy files in Downloads', task_type='interactive', autonomous=False, requires_confirmation=True) is None
+E    +  where Suggestion(kind='tidy_offer', text='Your Downloads folder has 39 items waiting. Want me to organize them?', urgency=0....ask_goal='organize and tidy files in Downloads', task_type='interactive', autonomous=False, requires_confirmation=True) = <function run_tick at 0x000001D1B2EA9440>(namespace(muted=False, bus=<nikki.core.bus.EventBus(0x1d22b452070) at 0x000001D1FDDE7100>, agenda=<nikki.ai.agenda.Age...e, projects=None, user_controls=namespace(quip_interval_factor=<function env.<locals>.<lambda> at 0x000001D22A4DDD00>)), datetime.datetime(2026, 11, 15, 14, 53))
+E    +    where <function run_tick at 0x000001D1B2EA9440> = triggers.run_tick
+E    +    and   namespace(muted=False, bus=<nikki.core.bus.EventBus(0x1d22b452070) at 0x000001D1FDDE7100>, agenda=<nikki.ai.agenda.Age...e, projects=None, user_controls=namespace(quip_interval_factor=<function env.<locals>.<lambda> at 0x000001D22A4DDD00>)) = namespace(state=namespace(muted=False, bus=<nikki.core.bus.EventBus(0x1d22b452070) at 0x000001D1FDDE7100>, agenda=<nik...stions.SuggestionLog object at 0x000001D1FDDE7990>, bus=<nikki.core.bus.EventBus(0x1d22b452070) at 0x000001D1FDDE7100>).state
+________________ test_latest_dataset_detection_and_validation _________________
+tests\test_training_pipeline.py:78: in test_latest_dataset_detection_and_validation
+    assert latest == "v7"
+E   AssertionError: assert 'v8' == 'v7'
+E     
+E     - v7
+E     + v8
+____________ test_duplicate_run_trigger_guard_and_delta_threshold _____________
+tests\test_training_pipeline.py:116: in test_duplicate_run_trigger_guard_and_delta_threshold
+    res1 = dc.train_and_evaluate(ds, "dc-test-1", tmp_path / "a1", min_per_class=6, require_frozen=False, use_minilm=False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+scripts\dialogue_classifier.py:1115: in train_and_evaluate
+    raise RuntimeError(f"TRAINING GATE LOCKED for {dataset_dir}: {gate['errors']}")
+E   RuntimeError: TRAINING GATE LOCKED for C:\Users\durga\Desktop\my-world\nikki\.codex-tmp\p6r6-review-252b9eacbde04e1fb24fcadac69d1549\test_duplicate_run_trigger_gua0\v1: ['Legacy frozen evaluation file changed: tests/fixtures/conversation_benchmark/unseen_v1.jsonl']
+________ test_a_voice_stack_that_fails_to_import_releases_queued_lines ________
+tests\test_tts_lazy_import.py:42: in test_a_voice_stack_that_fails_to_import_releases_queued_lines
+    assert waiting.is_set()
+E   assert False
+E    +  where False = is_set()
+E    +    where is_set = <nikki.interaction.tts._Done at 0x1d1fde71810: unset>.is_set
+---------------------------- Captured stdout call -----------------------------
+Nikki: hello
+Nikki: speech synthesis failed (AssertionError) for 'hello'Nikki: TTS unavailable (import of torch halted; None in sys.modules) -- skipping speech
+
+============================== warnings summary ===============================
+tests/scenarios/test_scenarios_suite.py: 18 warnings
+tests/test_agent_control_skydive.py: 2 warnings
+tests/test_agent_files.py: 2 warnings
+tests/test_e2e_live_skydive.py: 5 warnings
+  C:\Users\durga\Desktop\my-world\nikki\nikki\perception\capture.py:166: DeprecationWarning: mss.mss is deprecated and will be removed in a future release; use mss.MSS instead
+    with mss_mod.mss() as sct:
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/test_agent_files_a5.py::test_write_and_edit_block_executables_env_git_and_outside
+FAILED tests/test_agent_files_a5.py::test_symlink_escape_blocked - Failed: DI...
+FAILED tests/test_agent_shell.py::test_shell_exec_cwd_confinement - assert Tr...
+FAILED tests/test_conversation_benchmark.py::test_the_unseen_set_matches_its_frozen_hash
+FAILED tests/test_dashboard.py::test_dashboard_model_has_three_tabs_and_the_suggestion_record
+FAILED tests/test_day6_proactive_focus.py::test_triggers_propose_logged_respects_deep_focus_and_meeting
+FAILED tests/test_day7_cross_cutting.py::test_env_example_documents_all_settings_and_ai_first_default
+FAILED tests/test_dialogue_classifier_scaffold.py::test_h2_short_exact_leak_caught_only_when_context_matches
+FAILED tests/test_dialogue_classifier_scaffold.py::test_h4_human_approved_requires_history_and_native_role
+FAILED tests/test_dialogue_classifier_shadow.py::test_v6_fixes_ev04_holds_out_reconfirm_and_preserves_v5
+FAILED tests/test_dialogue_classifier_train.py::test_v5_gate_ready_and_v4_remains_locked_and_untouched
+FAILED tests/test_dialogue_classifier_train.py::test_train_save_load_determinism_and_tamper_detection
+FAILED tests/test_preference_recall.py::test_short_answer_preference_shapes_the_chat_prompt[sqlite]
+FAILED tests/test_preference_recall.py::test_short_answer_preference_shapes_the_chat_prompt[json]
+FAILED tests/test_projects.py::test_git_signals_count_files_and_read_the_last_commit
+FAILED tests/test_projects.py::test_docs_staleness_counts_commits_since_docs_changed
+FAILED tests/test_projects.py::test_signals_only_for_tracked_projects_and_are_cached
+FAILED tests/test_recall_commands.py::test_continue_with_no_history - assert ...
+FAILED tests/test_review_workflow.py::test_m5_gate_catches_reviewer_role_timestamp_and_utterance_mismatch
+FAILED tests/test_review_workflow.py::test_v4_dataset_and_legacy_frozen_files_unchanged
+FAILED tests/test_routing_eval.py::test_timer_sets_a_reminder_and_says_how_long
+FAILED tests/test_routing_eval.py::test_short_timer_is_spoken_in_seconds - In...
+FAILED tests/test_screen_inspector.py::test_screen_inspection_structured_elements_and_redaction
+FAILED tests/test_startup_optimization_r13.py::test_avatar_3d_view_async_init_is_fast_and_does_not_block
+FAILED tests/test_suggestion_flow.py::test_nothing_is_proposed_when_nothing_is_due_or_stores_are_missing
+FAILED tests/test_suggestion_flow.py::test_repeated_dismissals_quiet_a_kind_then_it_may_return
+FAILED tests/test_training_pipeline.py::test_latest_dataset_detection_and_validation
+FAILED tests/test_training_pipeline.py::test_duplicate_run_trigger_guard_and_delta_threshold
+FAILED tests/test_tts_lazy_import.py::test_a_voice_stack_that_fails_to_import_releases_queued_lines
+29 failed, 8874 passed, 23 skipped, 3 xfailed, 27 warnings in 630.40s (0:10:30)

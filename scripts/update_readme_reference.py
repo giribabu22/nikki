@@ -27,16 +27,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 README = ROOT / "README.md"
 sys.path.insert(0, str(ROOT))
-# Importing the app must not touch the real data folder.
 os.environ.setdefault("NIKKI_DATA_DIR", tempfile.mkdtemp(prefix="nikki-docs-"))
 
-from nikki.automation.commands import HELP_SECTIONS, MENU_HELP_SECTIONS  # noqa: E402
-from nikki.avatar import avatar_3d, director  # noqa: E402
-from nikki.interaction import tts  # noqa: E402
-from nikki.ui import ui_avatar_3d  # noqa: E402
+from nikki.automation.commands import HELP_SECTIONS, MENU_HELP_SECTIONS
+from nikki.avatar import avatar_3d, director
+from nikki.interaction import tts
+from nikki.ui import ui_avatar_3d
 
-# When each pet action happens -- the one hand-written part (the code
-# decides these in many places; this is the plain-words summary).
 ACTION_WHEN = {
     "idle": "standing around; her resting pose for most moods",
     "walk": "wandering to a new spot, following your cursor",
@@ -115,10 +112,17 @@ def _voices() -> str:
     for model, voice in ui_avatar_3d._MODEL_VOICES.items():
         users.setdefault(voice, []).append(dict(avatar_3d.MODELS)[model])
     users.setdefault(tts.DEFAULT_VOICE, []).append("every 2D skin")
-    rows = ["| Voice | Worn by | Designed as | Saved to |", "|---|---|---|---|"]
+    rows = [
+        "| Voice | Worn by | Kokoro voice (default) | OmniVoice design (opt-in) | OmniVoice saved to |",
+        "|---|---|---|---|---|",
+    ]
     for name, voice in tts.VOICES.items():
         extra = " + metallic robot effect" if voice.effect == "robot" else ""
-        rows.append(f"| `{name}` | {', '.join(users.get(name, []))} | \"{voice.instruct}\"{extra} | `data/{voice.prompt_file.name}` |")
+        pitch = "" if voice.kokoro_pitch == 1.0 else f", pitch x{voice.kokoro_pitch:g}"
+        rows.append(
+            f"| `{name}` | {', '.join(users.get(name, []))} | `{voice.kokoro}`{pitch}{extra} "
+            f"| \"{voice.instruct}\"{extra} | `data/{voice.prompt_file.name}` |"
+        )
     return "\n".join(rows)
 
 

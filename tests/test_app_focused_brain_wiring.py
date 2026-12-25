@@ -1,4 +1,4 @@
-"""Regression test: nikki/ui_reactions.py's _on_app_focused now decides
+"""Regression test: nikki/ui/ui_reactions.py's _on_app_focused now decides
 through character_brain.decide_app_focus instead of its own inline
 cooldown/gate logic (Character 2.0 Phase 4). Pins that the externally
 visible behavior -- speaks a line, respects the cooldown, checks app
@@ -35,7 +35,7 @@ def _bare_bubble(focus_mode="coding", curiosity=90.0, last_app_reaction=0.0):
 
 
 def test_on_app_focused_speaks_for_a_known_app(monkeypatch):
-    monkeypatch.setattr("random.random", lambda: 0.0)  # always pass the curiosity-chance gate
+    monkeypatch.setattr("random.random", lambda: 0.0)
     spoken = []
     b = _bare_bubble()
     b._say_ambient = lambda text: spoken.append(text) or True
@@ -54,10 +54,24 @@ def test_on_app_focused_updates_cooldown_timestamp(monkeypatch):
 def test_on_app_focused_respects_cooldown_via_brain(monkeypatch):
     monkeypatch.setattr("random.random", lambda: 0.0)
     spoken = []
-    b = _bare_bubble(last_app_reaction=time.monotonic())  # just fired
+    b = _bare_bubble(last_app_reaction=time.monotonic())
     b._say_ambient = lambda text: spoken.append(text) or True
     b._on_app_focused(app="vs code")
-    assert spoken == []  # still within cooldown
+    assert spoken == []
+
+
+def test_on_app_focused_skips_an_app_you_just_came_back_to(monkeypatch):
+    monkeypatch.setattr("random.random", lambda: 0.0)
+    spoken = []
+    b = _bare_bubble()
+    b._say_ambient = lambda text: spoken.append(text) or True
+    b._on_app_focused(app="vs code")
+    assert len(spoken) == 1
+    b._last_app_reaction = 0.0
+    b._on_app_focused(app="chrome")
+    b._last_app_reaction = 0.0
+    b._on_app_focused(app="vs code")
+    assert len(spoken) == 2
 
 
 def test_on_app_focused_silent_in_fullscreen(monkeypatch):
@@ -70,14 +84,13 @@ def test_on_app_focused_silent_in_fullscreen(monkeypatch):
 
 
 def test_on_app_focused_checks_reminders_regardless_of_app(monkeypatch):
-    monkeypatch.setattr("random.random", lambda: 1.0)  # fail the curiosity-chance gate
+    monkeypatch.setattr("random.random", lambda: 1.0)
     triggered = []
     b = _bare_bubble()
     b.worker.state.reminders.check_app_trigger = lambda app: triggered.append(app) or ["commit your work"]
     monkeypatch.setattr(tts, "say", lambda *a, **k: None)
     b._on_app_focused(app="vs code")
     assert triggered == ["vs code"]
-    # M2: handed to the agenda, which says it when you can hear it.
     assert [p.data["what"] for p in b.worker.state.agenda.pending()] == ["commit your work"]
 
 

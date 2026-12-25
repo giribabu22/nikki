@@ -1,4 +1,4 @@
-"""Tests for nikki/win32_windows.py -- the shared EnumWindows helper
+"""Tests for nikki/perception/win32_windows.py -- the shared EnumWindows helper
 extracted out of window_avoid.py and window_watch.py (they used to each
 hand-roll an identical callback). Only the import-failure/empty-result
 path is testable without a live Windows desktop; the real enumeration
@@ -10,9 +10,6 @@ from nikki.perception import win32_windows
 
 
 def test_enumerate_windows_returns_list():
-    # On this Windows box with win32gui present it should be a non-empty-
-    # shaped list (may be empty in headless contexts); on other platforms
-    # or without win32gui it must still be a list, never raise.
     result = win32_windows.enumerate_windows()
     assert isinstance(result, list)
 
@@ -32,9 +29,6 @@ def test_enumerate_windows_empty_without_win32gui(monkeypatch):
 def test_list_windows_sees_everything_enumerate_windows_does():
     listed = {w.title for w in win32_windows.list_windows()}
     assert {title for title, _rect in win32_windows.enumerate_windows()} <= listed
-
-
-# -- find_windows (M9) -------------------------------------------------------
 
 
 def _desktop(monkeypatch, *rows):

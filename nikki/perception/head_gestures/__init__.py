@@ -1,6 +1,15 @@
-"""Head-gesture classifiers (nod, shake, ...), each consuming a
-head_motion_history.HeadMotionHistory window and producing a
-gesture_event.GestureEvent -- never an action (mouse/keyboard) directly.
-See nod.py's module docstring for the full pipeline and the reasoning
-behind that separation.
-"""
+"""Head-gesture classifiers (nod, shake, tilt_scroll, ...)."""
+from nikki.perception.head_gestures.coordinator import HeadGestureCoordinator
+from nikki.perception.head_gestures.nod import detect_nod, evaluate_nod
+from nikki.perception.head_gestures.shake import detect_shake, evaluate_shake
+from nikki.perception.head_gestures.tilt_scroll import HeadTiltScrollController, TiltScrollEvent
+
+__all__ = [
+    "HeadGestureCoordinator",
+    "detect_nod",
+    "evaluate_nod",
+    "detect_shake",
+    "evaluate_shake",
+    "HeadTiltScrollController",
+    "TiltScrollEvent",
+]

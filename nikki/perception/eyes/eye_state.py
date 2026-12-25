@@ -30,15 +30,7 @@ from typing import Sequence
 
 from nikki.perception.eyes.eye_landmarks import LEFT_EYE_EAR_POINTS, RIGHT_EYE_EAR_POINTS
 
-# Typical open-eye EAR sits ~0.25-0.35, closed drops toward ~0.1-0.15 --
-# a starting point (see head_gestures modules' own "defaults are starting
-# points, not device-calibrated constants" stance), not derived from any
-# specific user's face geometry yet; expect real-world tuning once this is
-# wired to a live camera.
-EAR_OPEN_THRESHOLD = EYE_OPEN_THRESHOLD  # config, default 0.2
-# How far from the threshold EAR must sit to count as fully confident
-# (clamped) -- EAR values within this margin of the threshold are
-# ambiguous (an eye mid-blink, or borderline-narrow eyes), scored lower.
+EAR_OPEN_THRESHOLD = EYE_OPEN_THRESHOLD
 EAR_CONFIDENCE_MARGIN = 0.08
 
 

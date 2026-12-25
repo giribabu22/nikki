@@ -1,0 +1,12 @@
+diff --git a/tests/test_day3_turn_taking.py b/tests/test_day3_turn_taking.py
+index 02e85649..f851545c 100644
+--- a/tests/test_day3_turn_taking.py
++++ b/tests/test_day3_turn_taking.py
+@@ -479,6 +479,7 @@ def test_hub_chat_surfaces_live_voice_barge_in_and_mic_status(monkeypatch):
+ 
+     win = NikkiAppWindow(worker=worker)
+     try:
++        win.tabs.setCurrentIndex(0)
+         assert "Voice: Kokoro" in win._voice_status_lbl.text()
+         assert "Mic: Yeti Nano" in win._voice_status_lbl.text()
+         assert "Barge-in: On" in win._voice_status_lbl.text()

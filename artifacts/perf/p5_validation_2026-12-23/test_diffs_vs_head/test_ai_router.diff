@@ -1,0 +1,26 @@
+diff --git a/tests/test_ai_router.py b/tests/test_ai_router.py
+index 27119394..1bb8cce4 100644
+--- a/tests/test_ai_router.py
++++ b/tests/test_ai_router.py
+@@ -25,15 +25,18 @@ def test_router_picks_tools_model_first_for_tools_and_research(monkeypatch):
+ 
+ 
+ def test_router_respects_no_tools_and_keep_alive(monkeypatch):
++    from nikki.core import resources
++
+     monkeypatch.setattr(smol_brain, "ready", lambda: True)
+     monkeypatch.setattr(smol_brain, "base_url", lambda: "http://127.0.0.1:11434/v1")
+     monkeypatch.setattr(smol_brain, "model_id", lambda: "nikki-smollm2-360m")
+     monkeypatch.setattr(smol_brain, "tools_model", lambda: "bad-model")
+ 
++    prof = resources.execution_profile()
+     assert not router.tools_available(other_endpoints=[], no_tools_models={"bad-model"})
+-    assert router.keep_alive_for("chat") == "30m"
+-    assert router.keep_alive_for("tools") == "5m"
+-    assert router.keep_alive_for("research") == "5m"
++    assert router.keep_alive_for("chat") == prof.chat_keep_alive
++    assert router.keep_alive_for("tools") == prof.tools_keep_alive
++    assert router.keep_alive_for("research") == prof.tools_keep_alive
+ 
+ 
+ def test_llm_delegates_to_router(monkeypatch):

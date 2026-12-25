@@ -29,17 +29,15 @@ from nikki.ai import llm
 from nikki.ai.semantic_memory import passive_memory_enabled
 from nikki.core import debug_log
 
-# Reflect after this many new user turns -- often enough that today's topic
-# is caught the same day, rarely enough to be one cheap call per few
-# exchanges.
 _EVERY_N_USER_TURNS = 3
 _HISTORY_TURNS = 12
 _MAX_FACTS_PER_PASS = 4
 
 PREDICATES = (
     "name", "likes", "dislikes", "interest", "works_on", "job", "works_at",
-    "lives_in", "goal", "family", "pet_name", "birthday", "note",
+    "lives_in", "goal", "family", "pet_name", "birthday", "note", "decision", "lesson", "task",
 )
+_LONG_KINDS = ("decision", "lesson")
 
 _PROMPT = (
     "You maintain the long-term memory of Nikki, a desktop companion, about the user. "
@@ -50,7 +48,11 @@ _PROMPT = (
     + ", ".join(PREDICATES)
     + ". value is a short phrase (e.g. kind \"interest\", value \"cricket\"). Only include facts the "
     "user clearly stated about themselves; skip passing moods, guesses, anything about Nikki, and "
-    "anything already in the known list. Usually there are none -- an empty list is fine. "
+    "anything already in the known list. Also keep, as kind \"decision\", a choice the user made with "
+    "its reason (e.g. \"use SQLite because it works offline\"), and, as kind \"lesson\", a problem and what "
+    "fixed it (e.g. \"the build failed on a missing DLL; reinstalling fixed it\"); those may be a full "
+    "sentence. Also kind \"task\": something the user said they need to do (e.g. \"send the invoice by Friday\"); "
+    "these are only suggestions the user will review. Usually there are none -- an empty list is fine. "
     "topic: one short sentence in the past tense, naming the user, about what you talked about and "
     "how they seemed (e.g. \"Prem was nervous about Friday's Python interview\"), or an empty string "
     "if it was only small talk or commands."
@@ -80,7 +82,7 @@ def parse_reflection(content: str | None) -> tuple[list[tuple[str, str]], str]:
             continue
         kind, value = item.get("kind"), item.get("value")
         if kind in PREDICATES and isinstance(value, str) and value.strip():
-            facts.append((kind, value.strip()[:80]))
+            facts.append((kind, value.strip()[:160 if kind in _LONG_KINDS else 80]))
     topic = data.get("topic")
     topic = topic.strip()[:200] if isinstance(topic, str) else ""
     return facts[:_MAX_FACTS_PER_PASS], topic
@@ -129,14 +131,30 @@ class ConversationReflector:
         content = llm.chat(
             [
                 {"role": "system", "content": _PROMPT},
-                {"role": "user", "content": f"Known already: {'; '.join(known) or 'nothing'}\n\nConversation:\n{transcript}"},
+                {
+                    "role": "user",
+                    "content": (
+                        f"Known already: {'; '.join(known) or 'nothing'}\n\n"
+                        f"Conversation:\n{transcript}"
+                    ),
+                },
             ],
             max_tokens=250,
             temperature=0.2,
         )
         facts, topic = parse_reflection(content)
-        if semantic is not None:
-            for predicate, value in facts:
+        proposed = getattr(state, "proposed_tasks", None)
+        notes = getattr(state, "notes", None)
+        for predicate, value in facts:
+            if predicate == "task":
+                if proposed is not None:
+                    already = (
+                        notes is not None
+                        and any(value.lower() == t["text"].lower() for t in notes.pending_todos())
+                    )
+                    if not already:
+                        proposed.add(value)
+            elif semantic is not None:
                 semantic.remember(predicate, value, source="conversation", confidence=0.7, importance=0.5)
         episodic = getattr(state, "episodic_memory", None)
         if topic and episodic is not None:

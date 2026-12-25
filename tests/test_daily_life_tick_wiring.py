@@ -1,4 +1,4 @@
-"""Regression test: nikki/ui_reactions.py's _on_daily_life_tick (Character
+"""Regression test: nikki/ui/ui_reactions.py's _on_daily_life_tick (Character
 2.0 Phase 3) assembles GoalSignals from live Bubble/worker state, drives
 NikkiState.daily_life.check(), and reacts to every goal with a concrete
 consequence (GET_ATTENTION -> approach the cursor, DANCE -> the music
@@ -156,7 +156,7 @@ def test_daily_life_tick_skips_visible_consequence_while_wandering():
 
 
 def test_daily_life_tick_peek_at_window_may_speak_a_curiosity_line(monkeypatch):
-    monkeypatch.setattr("random.random", lambda: 0.0)  # always clears the signature-line chance roll
+    monkeypatch.setattr("random.random", lambda: 0.0)
     b = _bare_bubble(check=lambda signals, **_kwargs: goals.PEEK_AT_WINDOW)
     b._on_daily_life_tick()
     assert b._spoken
@@ -165,7 +165,7 @@ def test_daily_life_tick_peek_at_window_may_speak_a_curiosity_line(monkeypatch):
 
 
 def test_daily_life_tick_peek_at_window_silent_above_chance_roll(monkeypatch):
-    monkeypatch.setattr("random.random", lambda: 0.999)  # always fails the signature-line chance roll
+    monkeypatch.setattr("random.random", lambda: 0.999)
     b = _bare_bubble(check=lambda signals, **_kwargs: goals.PEEK_AT_WINDOW)
     b._on_daily_life_tick()
     assert b._spoken == []
@@ -177,3 +177,21 @@ def test_daily_life_tick_peek_at_window_silent_while_coding(monkeypatch):
     b.worker.context.focus_mode = "coding"
     b._on_daily_life_tick()
     assert b._spoken == []
+
+
+def test_peek_line_names_the_window_she_is_peeking_at(monkeypatch):
+    monkeypatch.setattr("random.random", lambda: 0.0)
+    b = _bare_bubble(check=lambda signals, **_kwargs: goals.PEEK_AT_WINDOW)
+    b.worker.context.current_app = "chrome"
+    b._on_daily_life_tick()
+    assert b._spoken and "Chrome" in b._spoken[0]
+
+
+def test_curiosity_pool_has_no_reply_or_alarm_lines():
+    from nikki.ai import character
+    from nikki.avatar import reactions
+
+    pool = character.NIKKI.signature_phrases["curiosity"]
+    assert "Interesting. Tell me more." not in pool
+    assert "I'm picking up something unusual." not in pool
+    assert "Nope, not today!" not in reactions.RUN_AWAY_LINES

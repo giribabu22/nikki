@@ -86,7 +86,6 @@ from nikki.perception.head_gestures.shake import DEFAULT_CONFIG as DEFAULT_SHAKE
 from nikki.perception.head_gestures.shake import ShakeConfig, evaluate_shake
 from nikki.perception.head_motion_history import DEFAULT_WINDOW_SIZE, HeadMotionHistory
 
-# Values imported from central config (M4.5 / T003), kept as module constants for compatibility
 DEFAULT_NOD_COOLDOWN_STEPS = HEAD_NOD_COOLDOWN_STEPS
 DEFAULT_SHAKE_COOLDOWN_STEPS = HEAD_SHAKE_COOLDOWN_STEPS
 DEFAULT_AMBIGUITY_MARGIN = HEAD_AMBIGUITY_MARGIN

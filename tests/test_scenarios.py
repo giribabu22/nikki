@@ -51,27 +51,18 @@ def _bare_bubble(**overrides):
     return b
 
 
-# -- Scenario A: user is coding -------------------------------------------
-# Plan: low interruption, subtle observation, occasional personalized comment.
-
-
 def test_scenario_a_coding_suppresses_chatter_but_allows_an_occasional_comment():
     activity = social_awareness.classify_activity(focus_mode="coding", hour=14)
     assert activity == social_awareness.WORKING
     assert social_awareness.policy_for(activity) == social_awareness.SUPPRESSED
-    # Low interruption: idle-quip/fidget chatter backs off entirely.
     assert social_awareness.allows_chatter(focus_mode="coding", hour=14) is False
 
-    # Subtle observation: OBSERVE is eligible specifically (only) while coding.
     signals = goals.GoalSignals(
         hour=14, mood="content", energy=60.0, sleepiness=20.0, curiosity=50.0, playfulness=10.0,
         focus_mode="coding", affection_level="friend", idle_ticks=0, status="idle", dragging=False,
     )
     assert goals.goal_for(goals.OBSERVE).eligible(signals) is True
 
-    # Occasional personalized comment: decide_app_focus still fires while
-    # coding (it only blocks on fullscreen, not "coding" -- app-focus
-    # commentary is the one exception to "low interruption").
     decision = character_brain.decide_app_focus(
         character_brain.BrainSignals(
             status="idle", dragging=False, focus_mode="coding", app="vscode",
@@ -83,10 +74,6 @@ def test_scenario_a_coding_suppresses_chatter_but_allows_an_occasional_comment()
     assert decision.action == "comment_on_app"
 
 
-# -- Scenario B: user is idle ----------------------------------------------
-# Plan: more exploration, more playful behavior, possible greeting.
-
-
 def test_scenario_b_idle_raises_exploration_and_play_eligibility():
     active_signals = goals.GoalSignals(
         hour=14, mood="content", energy=70.0, sleepiness=20.0, curiosity=60.0, playfulness=65.0,
@@ -96,17 +83,11 @@ def test_scenario_b_idle_raises_exploration_and_play_eligibility():
         hour=14, mood="content", energy=70.0, sleepiness=20.0, curiosity=60.0, playfulness=65.0,
         focus_mode="normal", affection_level="friend", idle_ticks=15, status="idle", dragging=False,
     )
-    # Curiosity/playfulness alone already make EXPLORE/PLAY eligible
-    # (they don't require idle_ticks), but GET_ATTENTION -- the
-    # "possible greeting" goal, walking over to the cursor -- only turns
-    # on once idle_ticks crosses its threshold.
     assert goals.goal_for(goals.EXPLORE).eligible(active_signals) is True
     assert goals.goal_for(goals.PLAY).eligible(active_signals) is True
     assert goals.goal_for(goals.GET_ATTENTION).eligible(active_signals) is False
     assert goals.goal_for(goals.GET_ATTENTION).eligible(idle_signals) is True
 
-    # AWAY (OS-level idle) is the ENGAGED interaction tier -- shorter gaps
-    # between unprompted remarks than any "busy" category, not longer.
     activity = social_awareness.classify_activity(focus_mode="normal", hour=14, os_idle=True)
     assert activity == social_awareness.AWAY
     assert social_awareness.quip_interval_multiplier(activity) < 1.0
@@ -139,24 +120,16 @@ def test_scenario_b_explore_goal_biases_and_starts_an_immediate_wander():
     assert b._pending_goal_bias == "explore"
 
 
-# -- Scenario C: user returns -----------------------------------------------
-# Plan: wake, greet, relationship-aware response.
-
-
 def test_scenario_c_returning_wakes_and_greets(monkeypatch):
     spoken = []
     monkeypatch.setattr(tts, "say", lambda text, *a, **k: spoken.append(text))
     b = _bare_bubble()
-    # session_watch.py's unlock/wake/OS-idle-return paths all funnel into
-    # the same "welcomed_back" event (see ui_reactions.py's
-    # _on_session_locked/_on_session_woke/_on_idle_state) -- dispatching it
-    # directly exercises exactly what those handlers trigger.
     b._dispatch_reaction("welcomed_back")
     import time as _time
 
-    _time.sleep(0.05)  # spoken on a daemon thread
+    _time.sleep(0.05)
     assert spoken and spoken[0] in reactions.WELCOME_BACK_LINES
-    assert b._bounce_start is not None  # the "jump" animation = the wake/greet flourish
+    assert b._bounce_start is not None
 
 
 def test_scenario_c_greeting_text_is_relationship_aware():
@@ -173,33 +146,26 @@ def test_scenario_c_greeting_text_is_relationship_aware():
     assert stranger_lines != best_friend_lines
 
 
-# -- Scenario D: repeated dragging -------------------------------------------
-# Plan: stress increase, grumpy behavior, reduced tolerance.
-
-
 def test_scenario_d_repeated_dragging_crosses_the_teased_threshold():
     published = []
     b = _bare_bubble()
     b.worker.bus = SimpleNamespace(publish=lambda event, **payload: published.append(event))
-    for _ in range(4):  # default threshold: 4 picks-up within the rolling window
+    for _ in range(4):
         b._react_to_pickup()
     assert published[0] == "drag"
-    assert "teased" in published  # crossing the threshold reads as "being teased"
-    assert published.count("teased") == 1  # only once per burst, not every pickup past it
+    assert "teased" in published
+    assert published.count("teased") == 1
 
 
 def test_scenario_d_stress_increase_and_reduced_tolerance(tmp_path):
-    # Stress increase: "teased" costs 3x the stress a single "drag" does.
     assert needs_module.event_delta("teased")["stress"] > needs_module.event_delta("drag")["stress"]
 
     n = needs_module.Needs(path=tmp_path / "needs.json")
     before = n.snapshot()["stress"]
     n.apply_event("teased")
     after = n.snapshot()["stress"]
-    assert after > before  # the literal stress increase
+    assert after > before
 
-    # Reduced tolerance: a lower drag_annoy_factor (mischievous personality
-    # trait) reaches the "teased" threshold at FEWER pick-ups, not more.
     tolerant = _bare_bubble(_personality=SimpleNamespace(traits=lambda: {}, drag_annoy_factor=lambda: 2.0))
     low_tolerance = _bare_bubble(_personality=SimpleNamespace(traits=lambda: {}, drag_annoy_factor=lambda: 0.5))
     tolerant_published, low_tolerance_published = [], []
@@ -208,12 +174,8 @@ def test_scenario_d_stress_increase_and_reduced_tolerance(tmp_path):
     for _ in range(3):
         tolerant._react_to_pickup()
         low_tolerance._react_to_pickup()
-    assert "teased" not in tolerant_published  # threshold not reached yet (needs 4*2.0=8)
-    assert "teased" in low_tolerance_published  # threshold already crossed (needs 4*0.5=2)
-
-
-# -- Scenario E: meeting -----------------------------------------------------
-# Plan: quiet mode, minimal animation, no unnecessary speech.
+    assert "teased" not in tolerant_published
+    assert "teased" in low_tolerance_published
 
 
 def test_scenario_e_meeting_mutes_and_suppresses_chatter(monkeypatch):
@@ -227,22 +189,13 @@ def test_scenario_e_meeting_mutes_and_suppresses_chatter(monkeypatch):
     b = _bare_bubble()
     assert b.worker.state.muted is False
     b._dispatch_reaction("meeting_started")
-    assert b.worker.state.muted is True  # quiet mode, the literal consequence of the reaction table's "quiet_mode" action
-
-
-# -- Scenario F: long work session -------------------------------------------
-# Plan: subtle break awareness, no spam. ("relationship-aware reminder" is
-# not implemented -- both the break-suggested and long-session lines are
-# fixed f-strings, not varied by affection tier; flagged rather than
-# asserted against.)
+    assert b.worker.state.muted is True
 
 
 def test_scenario_f_break_suggestion_fires_once_per_interval_not_every_tick():
     published = []
     tracker = daily.SessionTracker(bus=SimpleNamespace(publish=lambda event, **payload: published.append(payload)), interval_min=3)
-    fired = [tracker.tick() for _ in range(9)]  # 9 ticks, a 3-tick interval
-    # No spam: exactly 3 nudges out of 9 ticks, not one per tick, and each
-    # nudge resets the count instead of re-firing on every subsequent tick.
+    fired = [tracker.tick() for _ in range(9)]
     assert fired.count(True) == 3
     assert len(published) == 3
 
@@ -266,8 +219,8 @@ def test_scenario_f_break_suggested_waits_out_a_conversation():
         )
 
     delivery, held = decide_next(signals(tier_ok=False), pending)
-    assert delivery is None and set(held.values()) == {"busy"}  # never interrupts a conversation
+    assert delivery is None and set(held.values()) == {"busy"}
 
     delivery, _ = decide_next(signals(tier_ok=True), pending)
     assert "3.0 hours" in delivery.text
-    assert delivery.thread == (threads.BREAK_OFFER, {})  # opened as it's said; a yes takes the break
+    assert delivery.thread == (threads.BREAK_OFFER, {})

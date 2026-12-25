@@ -1,8 +1,8 @@
 """Episodic memory (Phase 6 of the Character 2.0 plan): "specific events" --
 "yesterday we played Quick Draw, you won three times" -- kept distinct from
-habit memory (nikki/memory.py, *repeated* patterns) and semantic memory
-(nikki/semantic_memory.py, facts). An episode is a short, human-readable
-summary plus the shared MemoryRecord safeguards (nikki/memory_record.py).
+habit memory (nikki/ai/memory.py, *repeated* patterns) and semantic memory
+(nikki/ai/semantic_memory.py, facts). An episode is a short, human-readable
+summary plus the shared MemoryRecord safeguards (nikki/ai/memory_record.py).
 
 Auto-captured from bus events that already exist (game_win/game_loss,
 milestone_reached, interview_ended) -- no new event plumbing needed. Game
@@ -21,16 +21,20 @@ from __future__ import annotations
 
 import threading
 import time
+import uuid
 from datetime import datetime
+from pathlib import Path
 
 from nikki.core import debug_log
 from nikki.core.config import DATA_DIR
+from nikki.core.db import Database, ensure_memory_schema, mark_migrated, resolve_store_db
+from nikki.core.memory_fts import memory_transaction
 from nikki.ai.memory_record import MemoryRecord
 from nikki.core.save import append_jsonl, load_jsonl, save_jsonl_atomic
 
 EPISODIC_MEMORY_FILE = DATA_DIR / "episodic_memory.json"
 
-_DEFAULT_MAX_AGE_S = 90 * 86400  # ~90 days
+_DEFAULT_MAX_AGE_S = 90 * 86400
 _MIN_IMPORTANCE_TO_KEEP = 0.8
 
 _KIND_SUMMARIES = {
@@ -39,11 +43,80 @@ _KIND_SUMMARIES = {
 }
 
 
+def _row_to_episode(row: dict) -> dict:
+    return {
+        "kind": row["kind"],
+        "content": row["content"],
+        "source": row["source"],
+        "confidence": float(row["confidence"]),
+        "importance": float(row["importance"]),
+        "created_at": float(row["created_at"]),
+        "last_used_at": float(row["last_used_at"]) if row["last_used_at"] is not None else float(row["created_at"]),
+    }
+
+
 class EpisodicMemoryStore:
-    def __init__(self, path=EPISODIC_MEMORY_FILE) -> None:
-        self._path = path
+    def __init__(self, path: Path | str | None = None, db: Database | None = None) -> None:
+        default_file = Path(EPISODIC_MEMORY_FILE)
+        self._path = Path(path) if path is not None else default_file
         self._lock = threading.Lock()
-        self._episodes: list[dict] = self._load()
+        self._imported_legacy = False
+        use_default_db = path is None or self._path.resolve() == default_file.resolve()
+        self._db = resolve_store_db(db, use_default_db)
+        if self._db is not None:
+            ensure_memory_schema(self._db)
+            self._episodes: list[dict] = []
+        else:
+            self._episodes = self._load()
+
+    def _refresh_cache_locked(self) -> None:
+        if self._db is None:
+            return
+        rows = self._db.query(
+            "SELECT kind, content, source, confidence, importance, created_at, last_used_at "
+            "FROM episodic_memories ORDER BY rowid ASC"
+        )
+        self._episodes = [_row_to_episode(r) for r in rows]
+
+    def prepare_recall(self) -> None:
+        """Finish lazy migration before searching SQLite without listing the store."""
+        with self._lock:
+            self._ensure_imported_locked()
+
+    def _ensure_imported_locked(self) -> None:
+        if self._db is None or self._imported_legacy:
+            return
+        self._imported_legacy = True
+        if self._path.exists():
+            entries = self._load()
+            if entries:
+                with memory_transaction(self._db) as conn:
+                    for entry in entries:
+                        kind = str(entry["kind"])
+                        record = MemoryRecord.from_dict(entry)
+                        existing = conn.execute(
+                            "SELECT 1 FROM episodic_memories WHERE kind = ? AND content = ? AND created_at = ? LIMIT 1",
+                            (kind, record.content, record.created_at),
+                        ).fetchone()
+                        if existing is not None:
+                            continue
+                        conn.execute(
+                            "INSERT INTO episodic_memories "
+                            "(id, kind, content, source, confidence, importance, created_at, last_used_at) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            (
+                                uuid.uuid4().hex,
+                                kind,
+                                record.content,
+                                record.source,
+                                record.confidence,
+                                record.importance,
+                                record.created_at,
+                                record.last_used_at,
+                            ),
+                        )
+            mark_migrated(self._path)
+        self._refresh_cache_locked()
 
     def _load(self) -> list[dict]:
         data = load_jsonl(self._path, [])
@@ -58,19 +131,54 @@ class EpisodicMemoryStore:
         episodes (prune/forget*). record() appends instead; see _append()."""
         save_jsonl_atomic(self._path, self._episodes)
 
-    def record(self, kind: str, summary: str, source: str = "bus_event", importance: float = 0.4, now: float | None = None) -> None:
+    def record(
+        self,
+        kind: str,
+        summary: str,
+        source: str = "bus_event",
+        importance: float = 0.4,
+        now: float | None = None,
+    ) -> None:
         ts = now if now is not None else time.time()
         record = MemoryRecord(content=summary, source=source, importance=importance, created_at=ts, last_used_at=ts)
         entry = {"kind": kind, **record.to_dict()}
         with self._lock:
-            self._episodes.append(entry)
-            append_jsonl(self._path, entry)
+            if self._db is not None:
+                self._ensure_imported_locked()
+                with memory_transaction(self._db) as conn:
+                    conn.execute(
+                        "INSERT INTO episodic_memories "
+                        "(id, kind, content, source, confidence, importance, created_at, last_used_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (
+                            uuid.uuid4().hex,
+                            kind,
+                            record.content,
+                            record.source,
+                            record.confidence,
+                            record.importance,
+                            record.created_at,
+                            record.last_used_at,
+                        ),
+                    )
+                self._episodes.append(entry)
+            else:
+                self._episodes.append(entry)
+                append_jsonl(self._path, entry)
         debug_log.log("memory", action="episodic_record", kind=kind, content=summary)
 
     def entries_since(self, seconds_ago: float, now: float | None = None) -> list[dict]:
         now = now if now is not None else time.time()
         cutoff = now - seconds_ago
         with self._lock:
+            if self._db is not None:
+                self._ensure_imported_locked()
+                rows = self._db.query(
+                    "SELECT kind, content, source, confidence, importance, created_at, last_used_at "
+                    "FROM episodic_memories WHERE created_at >= ? ORDER BY rowid ASC",
+                    (cutoff,),
+                )
+                return [_row_to_episode(r) for r in rows]
             return [dict(e) for e in self._episodes if e.get("created_at", 0.0) >= cutoff]
 
     def recent_summary(self, days: float = 1.0, now: float | None = None) -> str:
@@ -85,6 +193,8 @@ class EpisodicMemoryStore:
         losses = sum(1 for e in entries if e["kind"] == "game_loss")
         milestones = [e["content"] for e in entries if e["kind"] == "milestone"]
         interviews = [e["content"] for e in entries if e["kind"] == "interview"]
+        meetings = [e["content"] for e in entries if e["kind"] == "meeting"]
+        conversations = [e["content"] for e in entries if e["kind"] == "conversation"]
         bits = []
         games_played = wins + losses
         if games_played:
@@ -95,7 +205,22 @@ class EpisodicMemoryStore:
             else:
                 bits.append(f"we played {games_played} game{'s' if games_played != 1 else ''}")
         bits.extend(interviews)
+        bits.extend(meetings[-3:])
         bits.extend(milestones)
+        if conversations:
+            seen_topics: list[str] = []
+            for raw in reversed(conversations):
+                cleaned = " ".join(str(raw).split()).strip(" .")
+                if not cleaned:
+                    continue
+                if len(cleaned) > 80:
+                    cleaned = cleaned[:77].rstrip() + "..."
+                if cleaned.lower() not in {t.lower() for t in seen_topics}:
+                    seen_topics.append(cleaned)
+                if len(seen_topics) >= 3:
+                    break
+            if seen_topics:
+                bits.append(f"we talked about {', '.join(reversed(seen_topics))}")
         if not bits:
             return "Nothing notable happened recently."
         return "Lately, " + "; ".join(bits) + "."
@@ -112,7 +237,9 @@ class EpisodicMemoryStore:
         record = record or {}
         topic = record.get("topic") or "general"
         score = record.get("score")
-        summary = f"you practiced a {topic} interview" + (f" and scored {score} out of 100" if score is not None else "")
+        summary = f"you practiced a {topic} interview"
+        if score is not None:
+            summary += f" and scored {score} out of 100"
         self.record("interview", summary, importance=0.6)
 
     def _on_milestone_reached(self, milestone: str | None = None, **_ignored) -> None:
@@ -134,6 +261,15 @@ class EpisodicMemoryStore:
         now = now if now is not None else time.time()
         today = datetime.fromtimestamp(now).date()
         with self._lock:
+            if self._db is not None:
+                self._ensure_imported_locked()
+                rows = self._db.query("SELECT id, created_at FROM episodic_memories")
+                ids = [r["id"] for r in rows if datetime.fromtimestamp(float(r["created_at"])).date() == today]
+                if ids:
+                    with memory_transaction(self._db) as conn:
+                        conn.executemany("DELETE FROM episodic_memories WHERE id = ?", [(i,) for i in ids])
+                    self._refresh_cache_locked()
+                return len(ids)
             before = len(self._episodes)
             self._episodes = [
                 e for e in self._episodes if datetime.fromtimestamp(e.get("created_at", 0.0)).date() != today
@@ -143,10 +279,39 @@ class EpisodicMemoryStore:
                 self._save()
         return removed
 
+    def forget_matching(self, term: str) -> int:
+        """Removes episodes whose text mentions `term` (case-insensitive)."""
+        needle = term.strip().lower()
+        if not needle:
+            return 0
+        with self._lock:
+            if self._db is not None:
+                self._ensure_imported_locked()
+                rows = self._db.query("SELECT id, content FROM episodic_memories")
+                ids = [r["id"] for r in rows if needle in str(r["content"]).lower()]
+                if ids:
+                    with memory_transaction(self._db) as conn:
+                        conn.executemany("DELETE FROM episodic_memories WHERE id = ?", [(i,) for i in ids])
+                    self._refresh_cache_locked()
+                return len(ids)
+            before = len(self._episodes)
+            self._episodes = [e for e in self._episodes if needle not in str(e.get("content", "")).lower()]
+            removed = before - len(self._episodes)
+            if removed:
+                self._save()
+        return removed
+
     def forget_all(self) -> int:
         """Clears every episode -- the episodic-memory half of "clear all
         Nikki memory" (Section 21)."""
         with self._lock:
+            if self._db is not None:
+                self._ensure_imported_locked()
+                with memory_transaction(self._db) as conn:
+                    cur = conn.execute("DELETE FROM episodic_memories")
+                    removed = int(cur.rowcount)
+                self._episodes = []
+                return removed
             removed = len(self._episodes)
             if removed:
                 self._episodes = []
@@ -159,6 +324,18 @@ class EpisodicMemoryStore:
         every event forever" without losing a genuinely significant one."""
         now = now if now is not None else time.time()
         with self._lock:
+            if self._db is not None:
+                self._ensure_imported_locked()
+                cutoff = now - max_age_s
+                with memory_transaction(self._db) as conn:
+                    cur = conn.execute(
+                        "DELETE FROM episodic_memories WHERE importance < ? AND created_at <= ?",
+                        (_MIN_IMPORTANCE_TO_KEEP, cutoff),
+                    )
+                    removed = int(cur.rowcount)
+                if removed:
+                    self._refresh_cache_locked()
+                return removed
             before = len(self._episodes)
             self._episodes = [
                 e

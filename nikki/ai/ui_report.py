@@ -12,8 +12,6 @@ from datetime import date, timedelta
 from nikki.ai import session_journal
 
 ACTIONS = ("UI_CLICK_CONTROL", "UI_TYPE_INTO")
-# Outcome codes that mean a safety rule stopped the action, as opposed to it
-# simply not being possible (not found, timeout).
 SAFETY_REFUSALS = frozenset({
     "window_chrome", "destructive", "password", "has_text", "read_only", "blocked",
     "browser", "not_allowed", "ambiguous", "window_changed",

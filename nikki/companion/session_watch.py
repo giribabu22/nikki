@@ -12,9 +12,15 @@ this codebase):
   - locked/unlocked: the foreground window's owning process is
     LogonUI.exe/LockApp.exe while the lock screen is up -- a plain
     GetForegroundWindow + GetWindowThreadProcessId read, the same call
-    window_avoid.py and context.py already make.
+    window_avoid.py and context.py already make. A lock must last
+    LOCK_GRACE_S before it is published; a shorter one is only recorded
+    as an unlock for the "since you unlocked" clock.
+  - last unlock while Nikki was closed: at startup, Windows' event log
+    (resume from sleep, or "workstation unlocked" when audited) wins over
+    an older saved unlock -- see reconcile_with_os.
   - woke from sleep: the gap between two polls is much larger than the
-    configured poll interval -- while suspended, no thread runs, so the
+    configured poll interval (and at least _MIN_SLEEP_GAP_S) -- while
+    suspended, no thread runs, so the
     next poll after resume always sees an oversized gap. A cheap, reliable
     heuristic that needs no power-event registration.
   - idle time: GetLastInputInfo (user32), the standard "seconds since any
@@ -37,8 +43,10 @@ from nikki.core.config import DATA_DIR
 from nikki.core.save import load_json, save_json_atomic
 
 _POLL_S = 2.0
-_SLEEP_GAP_FACTOR = 3.0  # a poll gap this many times the interval counts as "the PC was asleep"
+_SLEEP_GAP_FACTOR = 3.0
+_MIN_SLEEP_GAP_S = 60.0
 _LOCK_PROCESSES = ("logonui.exe", "lockapp.exe")
+LOCK_GRACE_S = 30.0
 
 SCREEN_SESSION_FILE = DATA_DIR / "screen_session.json"
 
@@ -103,7 +111,7 @@ def _idle_seconds() -> float | None:
         return None
 
 
-idle_seconds = _idle_seconds  # the public name: ui_agenda.py waits for a lull in your typing
+idle_seconds = _idle_seconds
 
 
 def is_locked(process_name: str | None) -> bool:
@@ -126,6 +134,67 @@ def record_lock(ts: float | None = None) -> None:
     _is_locked = True
     _last_unlocked_at = None
     save_json_atomic(SCREEN_SESSION_FILE, {"unlocked_at": None, "locked": True})
+
+
+_OS_UNLOCK_QUERIES = (
+    ("Security", "*[System[EventID=4801]]"),
+    ("System", "*[System[Provider[@Name='Microsoft-Windows-Power-Troubleshooter'] and EventID=1]]"),
+    ("System", "*[System[Provider[@Name='Microsoft-Windows-Winlogon'] and EventID=7001]]"),
+)
+
+
+def _boot_time() -> float:
+    try:
+        import psutil
+
+        return float(psutil.boot_time())
+    except Exception:
+        return 0.0
+
+
+def _latest_event_time(channel: str, xpath: str) -> float | None:
+    try:
+        import re
+        from datetime import datetime
+
+        import win32evtlog
+
+        flags = win32evtlog.EvtQueryReverseDirection | win32evtlog.EvtQueryChannelPath
+        handle = win32evtlog.EvtQuery(channel, flags, xpath)
+        events = win32evtlog.EvtNext(handle, 1)
+        if not events:
+            return None
+        xml = win32evtlog.EvtRender(events[0], win32evtlog.EvtRenderEventXml)
+        match = re.search(r"SystemTime=['\"]([^'\"]+)['\"]", xml)
+        if not match:
+            return None
+        stamp = re.sub(r"(\.\d{6})\d*", r"\1", match.group(1)).replace("Z", "+00:00")
+        return datetime.fromisoformat(stamp).timestamp()
+    except Exception:
+        return None
+
+
+def os_last_unlock_time() -> float | None:
+    """The latest unlock or wake Windows recorded, or None."""
+    if not available():
+        return None
+    times = [t for t in (_latest_event_time(c, q) for c, q in _OS_UNLOCK_QUERIES) if t is not None]
+    return max(times) if times else None
+
+
+def reconcile_with_os(os_fn=None, now: float | None = None, boot_fn=None) -> None:
+    """At startup: if Windows saw an unlock or wake after the last unlock
+    Nikki saved (she was closed at the time), that one is the real last
+    unlock. Without this, a night's sleep with Nikki closed was counted as
+    screen time ("your laptop's been on for 15 hours")."""
+    os_ts = (os_fn or os_last_unlock_time)()
+    now = time.time() if now is None else now
+    if os_ts is None or os_ts > now:
+        return
+    boot = (boot_fn or _boot_time)()
+    saved = get_last_unlocked_time(fallback_fn=lambda: boot)
+    if os_ts > saved:
+        record_unlock(os_ts)
 
 
 def is_screen_locked() -> bool:
@@ -181,13 +250,6 @@ def get_last_unlocked_time(fallback_fn=None) -> float:
         return time.time()
 
 
-def set_last_unlocked_time(ts: float | None) -> None:
-    """Set the last unlocked timestamp (useful for testing or overrides)."""
-    global _last_unlocked_at, _is_locked
-    _last_unlocked_at = ts
-    _is_locked = False if ts is not None else True
-
-
 def reset_screen_session_for_tests() -> None:
     """Reset module-level unlock tracking state for tests."""
     global _last_unlocked_at, _is_locked
@@ -216,7 +278,11 @@ class SessionWatcher:
         self._clock = clock
         self._wall_clock = wall_clock
         self._locked: bool | None = None
+        self._lock_seen_at: float | None = None
         self._idle: bool | None = None
+        self._raw_locked = False
+        self._os_fn = os_last_unlock_time
+        self._boot_fn = _boot_time
         self._last_poll: float | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -246,13 +312,17 @@ class SessionWatcher:
         gap_detected = False
         if self._last_poll is not None:
             gap = now - self._last_poll
-            if gap > self._poll_s * _SLEEP_GAP_FACTOR:
+            if gap > max(self._poll_s * _SLEEP_GAP_FACTOR, _MIN_SLEEP_GAP_S):
                 gap_detected = True
                 if self._bus is not None:
                     self._bus.publish("session_woke")
         self._last_poll = now
 
-        locked = is_locked(self._process_fn())
+        raw_locked = is_locked(self._process_fn())
+        if self._raw_locked and not raw_locked and self._locked is False:
+            record_unlock(self._wall_clock())
+        self._raw_locked = raw_locked
+        locked = self._debounced_lock(raw_locked, now)
         if locked != self._locked:
             seeded = self._locked is not None
             self._locked = locked
@@ -265,6 +335,8 @@ class SessionWatcher:
                         saved = data.get("unlocked_at") if isinstance(data, dict) else None
                         if not saved:
                             record_unlock(self._wall_clock())
+                        else:
+                            reconcile_with_os(self._os_fn, self._wall_clock(), self._boot_fn)
             else:
                 if locked:
                     record_lock(self._wall_clock())
@@ -284,9 +356,23 @@ class SessionWatcher:
                 if seeded and self._bus is not None:
                     self._bus.publish("idle_state", idle=idle)
 
+    def _debounced_lock(self, raw_locked: bool, now: float) -> bool:
+        """The lock state to act on: a lock seen on the very first poll is
+        taken as-is (Nikki started on the lock screen); a new lock only
+        counts once it has lasted LOCK_GRACE_S, and unlocking before then
+        cancels it as if it never happened."""
+        if not raw_locked:
+            self._lock_seen_at = None
+            return False
+        if self._locked is None or self._locked:
+            return True
+        if self._lock_seen_at is None:
+            self._lock_seen_at = now
+        return now - self._lock_seen_at >= LOCK_GRACE_S
+
     def _run(self) -> None:
         while not self._stop.wait(self._poll_s):
             try:
                 self.check()
             except Exception:
-                pass  # one bad poll must never kill the watcher thread
+                pass

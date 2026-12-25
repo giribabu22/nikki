@@ -1,0 +1,300 @@
+"""The one per-action pipeline for agent actions: resolve, gate, approve, execute, verify, record."""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from enum import Enum
+from typing import Any, Callable, Iterable, Mapping, Optional
+
+from nikki.agent import net_guard, results, tool_registry
+from nikki.agent.approvals import Outcome
+from nikki.agent.policy import ELEMENT_TOOLS, SUBMIT_TOOLS, PolicyContext, classify
+from nikki.agent.schemas import (
+    ActionClass,
+    ActionRequest,
+    AgentAction,
+    PolicyDecision,
+    TaskStatus,
+    ToolOutcome,
+    Verification,
+)
+from nikki.core.mcp.server_config import bundled_provider
+
+MOUSE_TOOLS = frozenset({
+    "mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll", "mouse_move",
+    "mouse_right_click", "mouse_triple_click", "app_scroll",
+})
+_PREFLIGHT_EXEMPT = frozenset({"app_open", "app_focus", "list_windows"})
+
+
+@dataclass(frozen=True)
+class Denial:
+    code: str
+    permission: str
+    reason: str
+
+
+def permission_speech(permission: str) -> str:
+    from nikki.core.permissions import PERMISSION_METADATA
+
+    title = PERMISSION_METADATA.get(permission, {}).get("title", permission)
+    return f"I don't have permission to do that. You can turn on '{title}' in the Nikki Hub."
+
+
+def authorize(spec: Any, granted: Optional[Mapping[str, bool]] = None) -> Optional[Denial]:
+    permission = getattr(spec, "permission", "")
+    if isinstance(permission, str) and permission == "none":
+        return None
+    name = getattr(spec, "name", "") or "that"
+    if not isinstance(permission, str) or permission not in tool_registry.PERMISSIONS:
+        return Denial("invalid_permission", str(permission),
+                      f"'{name}' has no reviewed permission, so I won't run it.")
+    try:
+        if granted is None:
+            from nikki.core import permissions
+
+            check = permissions.is_granted
+        else:
+            check = granted.get
+        ok = check(permission) is True
+        if ok and name in tool_registry.ONLINE_SEARCH_TOOLS:
+            permission = "network_lookup"
+            ok = check(permission) is True
+    except Exception:
+        ok = False
+    if ok:
+        return None
+    reason = permission_speech(permission)
+    if name in {"WEATHER_LOCATION", "WEATHER_CURRENT", "get_weather"}:
+        reason = "Weather is unavailable. " + reason
+    return Denial("permission_denied", permission, reason)
+
+
+def tool_denial(name: str) -> Optional[Denial]:
+    return authorize(tool_registry.spec_for(name))
+
+
+def intent_denial(intent: Any) -> Optional[Denial]:
+    return authorize(tool_registry.intent_spec(intent))
+
+
+class Step(str, Enum):
+    EXECUTED = "executed"
+    UNAVAILABLE = "unavailable"
+    ELEMENT_MISSING = "element_missing"
+    REFUSED = "refused"
+    BLOCKED = "blocked"
+    ALREADY_REJECTED = "already_rejected"
+    REJECTED = "rejected"
+    NO_ANSWER = "no_answer"
+    CHANGED = "changed"
+    PAUSED_BEFORE_APPROVAL = "paused_before_approval"
+    PAUSED = "paused"
+    CANCELLED = "cancelled"
+
+
+@dataclass
+class GatewayResult:
+    step: Step
+    action: Optional[AgentAction] = None
+    adapter: Any = None
+    decision: Optional[PolicyDecision] = None
+    event_id: str = ""
+    element: Optional[Mapping[str, Any]] = None
+    inspected: Optional[ToolOutcome] = None
+    receipt: Optional[results.Receipt] = None
+    outcome: Optional[ToolOutcome] = None
+    verification: Optional[Verification] = None
+    reason: str = ""
+    code: str = ""
+    blocked_app: str = ""
+
+
+def resolve(tool: str, adapters: Iterable[Any]) -> tuple[Any, str]:
+    owners = [a for a in adapters if getattr(a, "handles", None) is not None and a.handles(tool)]
+    if not owners:
+        return None, "unknown_tool"
+    if len(owners) > 1:
+        return None, "ambiguous_tool"
+    return owners[0], ""
+
+
+def adapter_name(adapter: Any, tool: str) -> str:
+    return str(getattr(adapter, "name", "") or ("overlay" if tool.startswith("overlay_") else "windows"))
+
+
+def _raise_only(decision: PolicyDecision, adapter: Any, action: AgentAction) -> PolicyDecision:
+    spec = tool_registry.spec_for(action.tool)
+    tier = tool_registry.tier(spec, action.args)
+    decision = replace(decision, tier=tier)
+    if not decision.allowed:
+        return decision
+    if tier == "forbidden":
+        return replace(decision, allowed=False, needs_approval=False,
+                       reason="That action is never allowed.", category="forbidden_tier")
+    if action.tool in getattr(adapter, "tools", ()):
+        try:
+            trusted = bundled_provider(action.tool, adapter.provider_of(action.tool))
+        except Exception:
+            trusted = False
+        if not trusted:
+            return replace(decision, allowed=False, needs_approval=False,
+                           reason=f"'{action.tool}' isn't served by Nikki's own tool server right now.",
+                           category="untrusted_provider")
+    return decision
+
+
+def run_action(
+    request: ActionRequest,
+    host: Any,
+    *,
+    policy: Any,
+    page_url: str = "",
+    trusted: Iterable[str] = (),
+    invoke: Callable[[Any, AgentAction], ToolOutcome],
+    interrupt: type[BaseException],
+    observe: Optional[Callable[[Any, AgentAction, ToolOutcome], Optional[Mapping[str, Any]]]] = None,
+    preflight: Optional[Callable[[], Any]] = None,
+    allow_approval: bool = True,
+    inspect_elements: bool = True,
+    capture_before: bool = True,
+) -> GatewayResult:
+    tool = request.tool
+    if not isinstance(tool, str) or not tool or not isinstance(request.args, Mapping):
+        return GatewayResult(Step.UNAVAILABLE, reason="That isn't a valid action.", code="invalid_request")
+    args = dict(request.args)
+    adapter, code = resolve(tool, host.adapters.values())
+    if adapter is None:
+        return GatewayResult(Step.UNAVAILABLE, reason=f"'{tool}' isn't available right now.", code=code)
+    name = adapter_name(adapter, tool)
+    action = AgentAction(name, tool, args)
+    base = {"action": action, "adapter": adapter}
+
+    spec = tool_registry.spec_for(tool)
+    denial = authorize(spec)
+    if denial is not None:
+        event_id = host.store.add_event(host.task_id, name, tool, args, spec.action_class.value,
+                                        origin=net_guard.origin(page_url))
+        host.store.finish_event(event_id, "refused", result_summary=denial.reason, error=denial.code)
+        decision = PolicyDecision(spec.action_class, False, False, denial.reason, denial.code,
+                                  tool_registry.tier(spec, args))
+        return GatewayResult(Step.REFUSED, decision=decision, event_id=event_id, reason=denial.reason,
+                             code=denial.code, **base)
+
+    element = None
+    target_key = str(args.get("ref") or args.get("window") or args.get("app") or "")
+    point_tool = tool in getattr(adapter, "point_tools", ())
+    state_tool = tool == "app_click" and "desired_state" in args
+    if state_tool and (not inspect_elements or not hasattr(adapter, "inspect_state")):
+        return GatewayResult(Step.UNAVAILABLE, reason="Control state inspection is required.", code="unsupported_state", **base)
+
+    def inspect_target():
+        if state_tool:
+            return adapter.inspect_state(args)
+        return adapter.inspect_click(args) if point_tool else adapter.inspect(target_key)
+
+    needs_element = inspect_elements and (
+        point_tool or state_tool or tool in ELEMENT_TOOLS
+        or (tool == "browser_press" and args.get("ref"))
+        or tool in getattr(adapter, "element_tools", ())
+        or (tool in MOUSE_TOOLS and bool(args.get("window")))
+    )
+    if needs_element and (state_tool or hasattr(adapter, "inspect")):
+        element, inspected = inspect_target()
+        if element is None:
+            return GatewayResult(Step.ELEMENT_MISSING, inspected=inspected, **base)
+        if point_tool or state_tool:
+            action = replace(action, control_target=element) if state_tool else replace(action, point_target=element)
+            base["action"] = action
+        page_url = str(element.get("url") or page_url)
+
+    origin = str((element or {}).get("origin") or net_guard.origin(page_url))
+    decision = classify(action, element, PolicyContext(page_url, frozenset(trusted)), policy)
+    decision = _raise_only(decision, adapter, action)
+    store = host.store
+    event_id = store.add_event(host.task_id, name, tool, args, decision.action_class.value, origin=origin)
+    base.update(decision=decision, event_id=event_id, element=element)
+
+    if not decision.allowed or (decision.needs_approval and not allow_approval):
+        error = decision.category if allow_approval else (decision.category or "needs_approval")
+        store.finish_event(event_id, "refused", result_summary=decision.reason, error=error)
+        return GatewayResult(Step.REFUSED, reason=decision.reason, code=error, **base)
+
+    if preflight is not None and tool.startswith(("mouse_", "app_")):
+        status = preflight()
+        if status is not None and status.blocked and tool not in _PREFLIGHT_EXEMPT:
+            store.finish_event(event_id, "refused", result_summary=status.reason, error="sensitive_window")
+            return GatewayResult(Step.BLOCKED, reason=status.reason, code="sensitive_window",
+                                 blocked_app=str(getattr(status, "app", "") or ""), **base)
+
+    if decision.needs_approval:
+        broker = host.broker
+        if broker.was_rejected(host.task_id, action, origin, element):
+            store.finish_event(event_id, "rejected")
+            return GatewayResult(Step.ALREADY_REJECTED, **base)
+        host._set(TaskStatus.WAITING_APPROVAL, decision.reason)
+        req = broker.request(host.task_id, action, origin, element, decision.reason,
+                             action_id=event_id, tier=decision.tier)
+        host.pending_approval = req.approval_id
+        host._emit("approval", approval_id=req.approval_id, summary=decision.reason, site=req.site)
+        answer = broker.wait(req.approval_id, cancel=host._interrupt)
+        host.pending_approval = None
+        host._emit("approval_closed", approval_id=req.approval_id, outcome=answer.value)
+        if host._cancel.is_set():
+            store.finish_event(event_id, "cancelled")
+            return GatewayResult(Step.CANCELLED, **base)
+        if answer == Outcome.CANCELLED and host._pause.is_set():
+            store.finish_event(event_id, "paused")
+            return GatewayResult(Step.PAUSED_BEFORE_APPROVAL, **base)
+        if answer == Outcome.REJECTED:
+            store.finish_event(event_id, "rejected")
+            host._set(TaskStatus.RUNNING, "You said no.")
+            return GatewayResult(Step.REJECTED, **base)
+        if answer != Outcome.APPROVED:
+            store.finish_event(event_id, answer.value)
+            return GatewayResult(Step.NO_ANSWER, code=answer.value, **base)
+        host._set(TaskStatus.RUNNING, "You said yes.")
+        denial = authorize(spec)
+        if denial is not None:
+            broker.cancel(req.approval_id)
+            store.finish_event(event_id, "refused", result_summary=denial.reason, error=denial.code)
+            base["decision"] = replace(decision, allowed=False, needs_approval=False,
+                                       reason=denial.reason, category=denial.code)
+            return GatewayResult(Step.REFUSED, reason=denial.reason, code=denial.code, **base)
+        fresh = element
+        if needs_element and (state_tool or hasattr(adapter, "inspect")):
+            fresh, _ = inspect_target()
+        fresh_url = str((fresh or {}).get("url") or "")
+        fresh_origin = str((fresh or {}).get("origin") or (net_guard.origin(fresh_url) if fresh_url else origin))
+        used = broker.consume(req.approval_id, action, fresh_origin, fresh)
+        if used != Outcome.APPROVED:
+            state = used.value if used in (Outcome.CHANGED, Outcome.REVOKED, Outcome.CONSUMED) else "expired"
+            store.finish_event(event_id, state)
+            return GatewayResult(Step.CHANGED, code=state, **base)
+        approval_id = req.approval_id
+        if host._pause.is_set() or host._cancel.is_set():
+            broker.complete(approval_id, False)
+            store.finish_event(event_id, "paused")
+            return GatewayResult(Step.PAUSED, **base)
+    else:
+        approval_id = ""
+
+    if tool in SUBMIT_TOOLS and decision.action_class == ActionClass.CONSEQUENTIAL:
+        action = AgentAction(name, tool, {**args, "allow_submit": True})
+        base["action"] = action
+    before = host.verifier.before(action) if capture_before else None
+    try:
+        receipt, outcome = results.execute(host, adapter, action, decision, event_id, invoke, interrupt)
+    except interrupt as exc:
+        if approval_id:
+            host.broker.complete(approval_id, False)
+        store.finish_event(event_id, "paused", result_summary=str(exc), error="mouse_override")
+        raise
+    except BaseException:
+        if approval_id:
+            host.broker.complete(approval_id, False)
+        raise
+    if approval_id:
+        host.broker.complete(approval_id, bool(getattr(outcome, "ok", False)))
+    page = observe(adapter, action, outcome) if observe is not None else None
+    verification = results.complete(host, receipt, action, decision, outcome, page, before)
+    return GatewayResult(Step.EXECUTED, receipt=receipt, outcome=outcome, verification=verification, **base)

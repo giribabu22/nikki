@@ -36,9 +36,6 @@ def _bare_bubble(**overrides):
     return b
 
 
-# -- "run" ------------------------------------------------------------------
-
-
 def test_sync_action_plain_wander_uses_walk():
     b = _bare_bubble()
     b._sync_action()
@@ -54,8 +51,6 @@ def test_sync_action_chase_uses_run_with_the_same_walk_frames():
 
 
 def test_sync_action_following_but_not_chasing_still_uses_walk():
-    # A plain "follow" (not "chase") session shadows the cursor at normal
-    # speed -- only chase gets the faster run cycle.
     b = _bare_bubble(_following=True, _cursor_mode="follow")
     b._sync_action()
     assert b._action == "walk"
@@ -65,9 +60,6 @@ def test_run_has_a_faster_frame_interval_than_walk():
     from nikki.avatar.ui_animation import _ACTION_FRAME_MS
 
     assert _ACTION_FRAME_MS["run"] < _ACTION_FRAME_MS["walk"]
-
-
-# -- "look_at_window" --------------------------------------------------------
 
 
 def _bubble_for_gaze(current_goal, window_rect):

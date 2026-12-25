@@ -1,0 +1,63 @@
+diff --git a/tests/test_settings_persist.py b/tests/test_settings_persist.py
+index 2d9feed1..a748e441 100644
+--- a/tests/test_settings_persist.py
++++ b/tests/test_settings_persist.py
+@@ -69,6 +69,8 @@ def test_save_keeps_the_rest_of_the_env_file():
+ 
+ def test_hub_switches_are_saved_and_shown_again_after_a_restart():
+     win = _window()
++    for idx in (0, 1, 3):
++        win.tabs.setCurrentIndex(idx)
+     win._presence_chk.setChecked(True)
+     win._proactive_chk.setChecked(True)
+     win._tray_close_chk.setChecked(False)
+@@ -82,6 +84,8 @@ def test_hub_switches_are_saved_and_shown_again_after_a_restart():
+     win.close()
+ 
+     again = _window()
++    for idx in (0, 1, 3):
++        again.tabs.setCurrentIndex(idx)
+     assert again._presence_chk.isChecked()
+     assert again._proactive_chk.isChecked() and again._proactive_vision_chk.isChecked()
+     assert not again._tray_close_chk.isChecked()
+@@ -90,6 +94,8 @@ def test_hub_switches_are_saved_and_shown_again_after_a_restart():
+ 
+ def test_speech_and_camera_choices_are_saved_and_shown_again():
+     win = _window()
++    for idx in (1, 2):
++        win.tabs.setCurrentIndex(idx)
+     win._stt_backend_combo.setCurrentIndex(1)
+     assert _saved()["NIKKI_STT_BACKEND"] == "google"
+     assert win._stt_mode_combo.currentText().startswith("Cloud")
+@@ -104,6 +110,7 @@ def test_speech_and_camera_choices_are_saved_and_shown_again():
+     win.close()
+ 
+     again = _window()
++    again.tabs.setCurrentIndex(1)
+     assert again._stt_backend_combo.currentIndex() == 1
+     assert again._cam_backend_combo.currentText().startswith("msmf")
+     again._fill_camera_devices([{"name": "Front", "backend": "dshow", "index": 0},
+@@ -114,6 +121,7 @@ def test_speech_and_camera_choices_are_saved_and_shown_again():
+ 
+ def test_reply_length_is_saved_when_picked():
+     win = _window()
++    win.tabs.setCurrentIndex(2)
+     win._response_length_combo.setCurrentIndex(2)
+     win._response_length_combo.activated.emit(2)
+     assert _saved()["NIKKI_RESPONSE_LENGTH"] == "detailed"
+@@ -125,6 +133,7 @@ def test_presence_switch_starts_and_stops_the_scan_now():
+     bubble = MagicMock()
+     bubble.set_presence_scan = calls.append
+     win = _window(bubble)
++    win.tabs.setCurrentIndex(1)
+     win._presence_chk.setChecked(True)
+     win._presence_chk.setChecked(False)
+     assert calls == [True, False]
+@@ -165,6 +174,7 @@ def test_menu_and_hub_hands_free_switches_stay_in_step():
+     bubble = _Bubble(worker)
+     bubble._menu = bubble._build_menu()
+     win = NikkiAppWindow(bubble=bubble, worker=worker)
++    win.tabs.setCurrentIndex(0)
+     win._conv_mode_chk.setChecked(True)
+     assert worker.conversation_mode is True and bubble._conversation_action.isChecked()
+     bubble._conversation_action.trigger()

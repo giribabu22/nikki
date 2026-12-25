@@ -1,0 +1,64 @@
+{
+  "schema": "nikki-perf-baseline/1",
+  "mode": "hub-status-probe",
+  "label": "p5r2-hub-status",
+  "created": "2026-12-23",
+  "method": "fresh offscreen interpreter per run, temp NIKKI_DATA_DIR, copies without .env; imports nikki.ui.bubble then times ui_hub_runtime._default_servers(); 6 interleaved pairs while the full pytest suite ran at below-normal priority and the owner's Nikki app was running",
+  "intermediate": "final tree with only nikki/ui/ui_hub_runtime.py restored from HEAD",
+  "runs": {
+    "intermediate": {
+      "call_s": [
+        2.2348,
+        1.9773,
+        1.8062,
+        1.9531,
+        0.7706,
+        0.792
+      ],
+      "rss_added_mb": [
+        40.6,
+        43.1,
+        43.0,
+        43.0,
+        42.9,
+        42.9
+      ],
+      "modules_added": 386,
+      "mcp_loaded_by_call": true
+    },
+    "final": {
+      "call_s": [
+        0.0002,
+        0.0001,
+        0.0006,
+        0.0004,
+        0.0001,
+        0.0001
+      ],
+      "rss_added_mb": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "modules_added": 0,
+      "mcp_loaded_by_call": false
+    }
+  },
+  "metrics": {
+    "hub_status.call_s.median.intermediate": 1.88,
+    "hub_status.call_s.median.final": 0.0002,
+    "hub_status.rss_added_mb.median.intermediate": 43.0,
+    "hub_status.rss_added_mb.median.final": 0.0
+  },
+  "same_status": {
+    "servers": 3,
+    "values": [
+      "disabled",
+      "idle"
+    ]
+  },
+  "provisional": false
+}

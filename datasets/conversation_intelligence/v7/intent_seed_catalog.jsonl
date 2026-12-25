@@ -1,0 +1,262 @@
+{"intent": "ABOUT_NIKKI", "phrase": "tell me about yourself", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "ACCEPT_SUGGESTED_TASKS", "phrase": "accept the suggested tasks", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "ACCESSIBILITY_OFF", "phrase": "turn off accessibility mode", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "ACCESSIBILITY_ON", "phrase": "turn on accessibility mode", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "ACCESSIBILITY_WIZARD", "phrase": "accessibility setup", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "ACHIEVE_GOAL", "phrase": "i achieved my goal of running 5k", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "ACTIVE_FIND", "phrase": "search this page for wireless earbuds", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "ADD_SUBTOPIC", "phrase": "add closures to my python roadmap", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "AFFECTION_STATUS", "phrase": "do you like me", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "AGENT_GO_BACK", "phrase": "go back in the web task", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "AGENT_LIST_LINKS", "phrase": "what links did your web research find", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "AGENT_NEXT_TASK", "phrase": "after that research the best laptops under 50000", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "AGENT_OPEN_LINK", "phrase": "open the second link from your research", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "AGENT_PAUSE", "phrase": "pause the web task", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "AGENT_RESUME", "phrase": "resume the web task", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "AGENT_STATUS", "phrase": "what's the web task status", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "AGENT_STEER", "phrase": "tell the web task to click the reviews tab", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "AGENT_STOP", "phrase": "stop the web task", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "AGENT_TAKE_CONTROL", "phrase": "take control of the web task", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "AGENT_TASK", "phrase": "research the best budget headphones", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "APOLOGY", "phrase": "sorry nikki", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "ASK_NIKKI", "phrase": "ask nikki why is the sky blue", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "BOOK_SEARCH", "phrase": "open the book atomic habits", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "BROWSE_BACK", "phrase": "go back", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "BROWSE_CLICK", "phrase": "click the first link", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "BROWSE_FORWARD", "phrase": "go forward", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "BROWSE_OPEN", "phrase": "browse to wikipedia.org", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "BROWSE_READ", "phrase": "read this page", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "BROWSE_SCROLL", "phrase": "scroll down", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "BYE", "phrase": "bye", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "CALCULATE", "phrase": "what is 12 times 7", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "CALIBRATE_GAZE", "phrase": "calibrate my eyes", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "CANCEL", "phrase": "never mind", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "CANCEL_REMINDER", "phrase": "cancel my reminder about stretching", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "CHECK_UPDATES", "phrase": "check for updates", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "CLEAR_HABITS", "phrase": "clear habit history", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "CLEAR_RELATIONSHIP", "phrase": "clear relationship history", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "CLEAR_SUGGESTED_TASKS", "phrase": "clear the suggested tasks", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "CLIPBOARD_COPY", "phrase": "copy hello world to clipboard", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "CLIPBOARD_READ", "phrase": "read my clipboard", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "CONFIRM", "phrase": "yes", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "CONTINUE_FROM_YESTERDAY", "phrase": "continue from yesterday", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "CONVERSATIONAL_OK", "phrase": "cool", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "CORRECT_LAST_FACT", "phrase": "that's wrong it's blue", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "CREATE_PROJECT", "phrase": "create a new project called demo", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "CURRENCY", "phrase": "convert 100 dollars to rupees", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "DAILY_REPORT", "phrase": "daily report", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "DAY_VIEW_SHOW", "phrase": "show my day", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "DEFINE", "phrase": "define serendipity", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "DESCRIBE_MEMORY", "phrase": "what do you remember about me", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "DESKTOP_BROWSER_CLOSE_TAB", "phrase": "close this tab", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "DESKTOP_BROWSER_LIST_TABS", "phrase": "list browser tabs", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "DESKTOP_BROWSER_NEW_TAB", "phrase": "open a new tab in chrome", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "DESKTOP_BROWSER_NEXT_TAB", "phrase": "next tab", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "DESKTOP_BROWSER_PREV_TAB", "phrase": "previous tab", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "DESKTOP_BROWSER_REFRESH", "phrase": "refresh chrome", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "DESKTOP_BROWSER_REOPEN_TAB", "phrase": "reopen tab", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "DESKTOP_BROWSER_TAB", "phrase": "switch to github tab in chrome", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "DESKTOP_BROWSER_ZOOM", "phrase": "browser zoom in", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "DOWNLOAD_MODELS", "phrase": "download models", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "DROP_GOAL", "phrase": "drop my goal of running 5k", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "EPISODIC_SUMMARY", "phrase": "what have we done", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "EVENING_RECAP", "phrase": "evening recap", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "EXPLAIN_PREFERENCE", "phrase": "why did you choose postgresql", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "FACE_LEARN", "phrase": "learn my face", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "FILE_TIDY", "phrase": "tidy my downloads", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "FOCUS_MODE", "phrase": "focus mode for 30 minutes", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "FORGET_ABOUT", "phrase": "forget everything about python", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "FORGET_ALL_MEMORY", "phrase": "clear all memory", "risk": "high", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "FORGET_THIS", "phrase": "forget this", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "FORGET_TODAY", "phrase": "forget today", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "FUN_FACT", "phrase": "tell me a fun fact", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GAME_GUESS_NUMBER", "phrase": "let's play guess the number", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GAME_HIDE_AND_SEEK", "phrase": "play hide and seek", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GAME_MEMORY_CARDS", "phrase": "play memory cards", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GAME_QUICK_DRAW", "phrase": "play quick draw", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GAME_REACTION_TIME", "phrase": "test my reaction time", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GAME_RPS", "phrase": "play rock paper scissors", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GAME_TRIVIA", "phrase": "play trivia", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GAME_WORD_GUESS", "phrase": "play word guess", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GAZE_CLICK", "phrase": "click here", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GAZE_FOCUS", "phrase": "switch to this window", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GAZE_MOVE", "phrase": "move the cursor here", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GAZE_WHAT", "phrase": "what am i looking at", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GESTURE_CONTROL", "phrase": "turn on gesture control", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GESTURE_PRECISION", "phrase": "precision mode", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GESTURE_RECENTER", "phrase": "recenter the cursor", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GESTURE_TUNE", "phrase": "make the cursor faster", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GOLD_DASHBOARD", "phrase": "show the gold dashboard", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GOLD_PRICE", "phrase": "what is the gold price", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GOODNIGHT", "phrase": "good night nikki", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GREETING_TIME_OF_DAY", "phrase": "good morning", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GUARD_LOG", "phrase": "guard log", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GUARD_MODE_OFF", "phrase": "guard mode off", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "GUARD_MODE_ON", "phrase": "guard mode on", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "HAND_PLAY", "phrase": "hand play", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "HAPPY_BIRTHDAY", "phrase": "happy birthday nikki", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "HELP", "phrase": "help", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "HOW_DO_YOU_FEEL", "phrase": "how do you feel", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "HOW_IS_YOUR_DAY", "phrase": "how is your day", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "INTERVIEW_STATS", "phrase": "show my interview stats", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "INTERVIEW_TOPICS", "phrase": "what interview topics do you have", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "JOKE", "phrase": "tell me a joke", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "LARGE_TARGET_OFF", "phrase": "large target mode off", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "LARGE_TARGET_ON", "phrase": "large target mode on", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "LEARNING_COVERED", "phrase": "i covered closures in python", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "LEARNING_COVERED_LAST", "phrase": "i finished the exercise", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "LEARNING_EXERCISE", "phrase": "give me an exercise", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "LEARNING_GAPS", "phrase": "what are my learning gaps", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "LEARNING_PROGRESS", "phrase": "how is my learning going", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "LIST_REMINDERS", "phrase": "what are my reminders", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "LOG_WATER", "phrase": "i drank water", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MCP_BACKUP_FOLDER", "phrase": "backup my documents", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MCP_BRIGHTNESS", "phrase": "set brightness to 80", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MCP_DIAGNOSE_ERROR", "phrase": "diagnose error", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MCP_FLUSH_DNS", "phrase": "flush dns", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MCP_GIT_STATUS", "phrase": "git status", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MCP_KILL_BY_NAME", "phrase": "kill python", "risk": "high", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MCP_KILL_PROCESS", "phrase": "kill process 1234", "risk": "high", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MCP_ORGANIZE_DOWNLOADS", "phrase": "organize my downloads", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MCP_PING", "phrase": "ping google.com", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MCP_RUN_TESTS", "phrase": "run tests", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MCP_SEARCH_FILES", "phrase": "search files *.txt in Documents", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MCP_SYSTEM_HEALTH", "phrase": "system health", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MCP_WIFI_STATUS", "phrase": "wifi status", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MEDIA_NEXT", "phrase": "next song", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MEDIA_PREVIOUS", "phrase": "previous song", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MEETING_COLLECT", "phrase": "collect the meeting notes", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MEETING_JOIN", "phrase": "join my meeting", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MONTHLY_REVIEW", "phrase": "monthly review", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MORNING_BRIEFING", "phrase": "morning briefing", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MOVE_TASK", "phrase": "move buy milk to tomorrow", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "MY_IP", "phrase": "what is my ip", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "NAME_TELL", "phrase": "what is your name", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "NEWS_TODAY", "phrase": "what's the news today", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "NOTE_ADD", "phrase": "take a note buy milk", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "OPEN_APP", "phrase": "open notepad", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "OPEN_EMAIL", "phrase": "open my email", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "OPEN_ROUTINE", "phrase": "start my routine", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "OPEN_WEBSITE", "phrase": "open github.com", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PAUSE_LEARNING", "phrase": "pause learning python", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PET_BALL", "phrase": "play ball", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PET_DANCE", "phrase": "can you do dance, nikki?", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PET_FOLLOW_ME", "phrase": "follow me", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PET_GET_DOWN", "phrase": "get down", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PET_MOVE_CORNER", "phrase": "sit in the left side corner for 40 minutes", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PET_MOVE_LEFT", "phrase": "and you move left side", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PET_MOVE_RIGHT", "phrase": "can you move right side?", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PET_PHONE", "phrase": "use your phone", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PET_SIT_CHAIR", "phrase": "sit on the chair", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PET_SIT_ON_WINDOW", "phrase": "sit on the window", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PET_SLEEP", "phrase": "can you sleep?", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PET_STAND_UP", "phrase": "stand up", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PET_STOP_FOLLOW", "phrase": "stop following me", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PET_WAIT", "phrase": "can you wait for me?", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PLAN_TODAY_NOW", "phrase": "help me plan today", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PLAY_MUSIC", "phrase": "play some music", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PRACTICE_WEAK_TOPIC", "phrase": "practice my weak topic", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PRAISE", "phrase": "good job", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PREFERENCE_STATEMENT", "phrase": "i prefer short explanations", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "PROJECT_STATUS", "phrase": "how is the nikki project going", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "QUIT", "phrase": "quit", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "RECALL_ABOUT", "phrase": "what do you remember about python", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "RECALL_PREFERENCE", "phrase": "which database do i prefer", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "RECOMMEND_NEXT", "phrase": "what should i do next", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "REFERENCE_CONTINUE_TASK", "phrase": "continue the previous task", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "REFERENCE_REPEAT", "phrase": "run that again", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "RELATIONSHIP_STATUS", "phrase": "how is our relationship", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "REMEMBER_FACT", "phrase": "remember that my favourite colour is blue", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "REMIND_APP", "phrase": "remind me to stretch when i open chrome", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "REMIND_ONESHOT", "phrase": "remind me to call mom in 10 minutes", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "REMIND_RECURRING", "phrase": "remind me to drink water every hour", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "REPEAT_THAT", "phrase": "repeat that", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "RESUME_SUGGESTIONS", "phrase": "resume suggestions", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "REVISE_LAST_INTERVIEW", "phrase": "revise my last interview", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "ROUTINE_DAY_TOUR", "phrase": "simulate daily routine", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "ROUTINE_EVENING", "phrase": "evening routine", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "ROUTINE_LUNCH", "phrase": "lunch routine", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "ROUTINE_MORNING", "phrase": "morning routine", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "ROUTINE_NIGHT", "phrase": "night routine", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SET_BREAK_EVERY", "phrase": "i take a break every 50 minutes", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SET_PROJECT_PHASE", "phrase": "nikki is in the testing phase", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SET_USER_GOAL", "phrase": "my goal is to run 5k", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SET_WORK_HOURS", "phrase": "i work from 9 to 6", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SHOW_DASHBOARD", "phrase": "show my dashboard", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SNOOZE_REMINDER", "phrase": "snooze", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "START_INTERVIEW", "phrase": "start a 5 minute interview", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "START_LEARNING", "phrase": "i want to learn python", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "STOP_ALL_SUGGESTIONS", "phrase": "stop all suggestions", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "STOP_EVERYTHING", "phrase": "nikki, stop everything", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "STOP_INTERVIEW", "phrase": "stop the interview", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "STOP_MUSIC", "phrase": "stop the music", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "STOP_SUGGESTING", "phrase": "stop suggesting that", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SUGGESTED_TASKS", "phrase": "show suggested tasks", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SUGGESTION_REPORT", "phrase": "how helpful are your suggestions", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SYSTEM_BATTERY", "phrase": "battery", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SYSTEM_DATE", "phrase": "what's the date", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SYSTEM_DISK", "phrase": "how much disk space do i have", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SYSTEM_FULL_REPORT", "phrase": "full system report", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SYSTEM_NETWORK", "phrase": "am i connected to the internet", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SYSTEM_PHOTO", "phrase": "take a photo", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SYSTEM_PROCESSES", "phrase": "top processes", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SYSTEM_RECORD_START", "phrase": "record my screen", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SYSTEM_RECORD_STOP", "phrase": "stop recording", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SYSTEM_SCREENSHOT", "phrase": "take a screenshot", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SYSTEM_STATUS", "phrase": "system status", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SYSTEM_TIME", "phrase": "what time is it", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SYSTEM_UPTIME", "phrase": "how long has my computer been on", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SYSTEM_VOLUME_DOWN", "phrase": "volume down", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SYSTEM_VOLUME_MUTE", "phrase": "mute the volume", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "SYSTEM_VOLUME_UP", "phrase": "volume up", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "TALK_REPORT", "phrase": "talk report", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "TERMINAL_EXECUTE", "phrase": "in terminal run pytest", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "TERMINAL_INTERRUPT", "phrase": "stop terminal", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "THANK_YOU", "phrase": "thank you", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "TIMER_SET", "phrase": "set a timer for ten minutes", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "TIME_AT_HOME", "phrase": "what time is it at home", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "TIME_CHECK", "phrase": "am i spending too much time on this", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "TIME_IN", "phrase": "what time is it in tokyo", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "TODO_ADD", "phrase": "add buy milk to my todo list", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "TODO_DONE", "phrase": "mark buy milk as done", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "TOOK_BREAK", "phrase": "i took a break", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "TRACK_PROJECT", "phrase": "track project nikki", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "TRANSLATE", "phrase": "translate hello to hindi", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "UI_CLICK_CONTROL", "phrase": "click the save button in notepad", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "UI_LIST_CONTROLS", "phrase": "what buttons are in notepad", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "UI_READ_CONTROL", "phrase": "read the title in notepad", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "UI_REPORT", "phrase": "ui report", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "UI_TYPE_INTO", "phrase": "type hello into notepad", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "UNTRACK_PROJECT", "phrase": "untrack project nikki", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "USER_EMPATHY", "phrase": "i'm feeling sad", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "USER_GOALS_STATUS", "phrase": "what are my goals", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "USER_NAME_TELL", "phrase": "what is my name", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "USER_PROJECTS", "phrase": "what am i working on", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "VISION_ANALYZE_SCREEN", "phrase": "can you see my screen", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WEATHER_CURRENT", "phrase": "what's the weather", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WEATHER_LOCATION", "phrase": "what's the weather in london", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WEB_GOAL", "phrase": "open amazon and search for wireless earbuds", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WEB_SEARCH", "phrase": "search for python tutorials", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WEEKLY_REVIEW", "phrase": "weekly review", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WHAT_AM_I_DOING", "phrase": "what am i doing right now", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WHAT_CAN_WE_DO_HERE", "phrase": "what can we do here", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WHAT_CAN_YOU_DO", "phrase": "what can you do", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WHAT_DID_I_DO", "phrase": "what did i do today", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WHERE_DO_I_LIVE", "phrase": "where do i live", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WHO_IS", "phrase": "who is elon musk", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WHY_SAID_THAT", "phrase": "why did you say that", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WINDOW_CLOSE", "phrase": "close notepad", "risk": "medium", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WINDOW_FOCUS", "phrase": "switch to notepad", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WINDOW_MAXIMIZE", "phrase": "maximize notepad", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WINDOW_MINIMIZE", "phrase": "minimize notepad", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WINDOW_RESTORE", "phrase": "restore notepad", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WINDOW_SAVE", "phrase": "save file in notepad", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WINDOW_SNAP", "phrase": "snap notepad to left", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WORK_CANCEL", "phrase": "drop the alms deployment task", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WORK_CONTINUE", "phrase": "continue where we stopped", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WORK_PAUSE", "phrase": "let's stop here for today", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WORK_PREFS", "phrase": "what are my work preferences", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WORK_PROGRESS", "phrase": "we finished the api design", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WORK_START", "phrase": "i'm working on the accesshub camera optimization", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "WORK_STATUS", "phrase": "where were we", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}
+{"intent": "YOUTUBE_SEARCH", "phrase": "play believer on youtube", "risk": "low", "source": "existing_intent_example", "source_ref": "nikki/core/intent_examples.py:EXAMPLES"}

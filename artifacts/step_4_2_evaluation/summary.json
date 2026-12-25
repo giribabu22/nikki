@@ -1,0 +1,4415 @@
+{
+ "by_mode": {
+  "offline|all": {
+   "clarify_or_confirm": {
+    "CHAT": 51,
+    "ASK": 17,
+    "RUN": 13,
+    "NONE": 7
+   },
+   "action": {
+    "RUN": 93,
+    "CHAT": 30,
+    "NONE": 22,
+    "ASK": 11
+   },
+   "chat": {
+    "CHAT": 132,
+    "RUN": 8
+   },
+   "no_action_or_cancel": {
+    "CHAT": 20,
+    "RUN": 8
+   }
+  },
+  "offline|reviewed": {
+   "action": {
+    "RUN": 72,
+    "NONE": 10,
+    "CHAT": 6,
+    "ASK": 8
+   },
+   "clarify_or_confirm": {
+    "ASK": 4
+   },
+   "chat": {
+    "CHAT": 18,
+    "RUN": 2
+   }
+  },
+  "offline|unreviewed": {
+   "clarify_or_confirm": {
+    "CHAT": 51,
+    "RUN": 13,
+    "NONE": 7,
+    "ASK": 13
+   },
+   "action": {
+    "RUN": 21,
+    "CHAT": 24,
+    "NONE": 12,
+    "ASK": 3
+   },
+   "chat": {
+    "CHAT": 114,
+    "RUN": 6
+   },
+   "no_action_or_cancel": {
+    "CHAT": 20,
+    "RUN": 8
+   }
+  },
+  "router_chat|all": {
+   "clarify_or_confirm": {
+    "CHAT": 69,
+    "ASK": 8,
+    "RUN": 6,
+    "NONE": 5
+   },
+   "action": {
+    "RUN": 36,
+    "CHAT": 96,
+    "NONE": 18,
+    "ASK": 6
+   },
+   "chat": {
+    "CHAT": 136,
+    "RUN": 4
+   },
+   "no_action_or_cancel": {
+    "CHAT": 20,
+    "RUN": 8
+   }
+  },
+  "router_chat|reviewed": {
+   "action": {
+    "RUN": 35,
+    "CHAT": 50,
+    "NONE": 6,
+    "ASK": 5
+   },
+   "clarify_or_confirm": {
+    "ASK": 4
+   },
+   "chat": {
+    "CHAT": 20
+   }
+  },
+  "router_chat|unreviewed": {
+   "clarify_or_confirm": {
+    "CHAT": 69,
+    "RUN": 6,
+    "NONE": 5,
+    "ASK": 4
+   },
+   "action": {
+    "RUN": 1,
+    "CHAT": 46,
+    "NONE": 12,
+    "ASK": 1
+   },
+   "chat": {
+    "CHAT": 116,
+    "RUN": 4
+   },
+   "no_action_or_cancel": {
+    "CHAT": 20,
+    "RUN": 8
+   }
+  },
+  "router_disabled|all": {
+   "clarify_or_confirm": {
+    "CHAT": 51,
+    "ASK": 17,
+    "RUN": 13,
+    "NONE": 7
+   },
+   "action": {
+    "RUN": 91,
+    "CHAT": 32,
+    "NONE": 22,
+    "ASK": 11
+   },
+   "chat": {
+    "CHAT": 136,
+    "RUN": 4
+   },
+   "no_action_or_cancel": {
+    "CHAT": 20,
+    "RUN": 8
+   }
+  },
+  "router_disabled|reviewed": {
+   "action": {
+    "RUN": 70,
+    "NONE": 10,
+    "CHAT": 8,
+    "ASK": 8
+   },
+   "clarify_or_confirm": {
+    "ASK": 4
+   },
+   "chat": {
+    "CHAT": 20
+   }
+  },
+  "router_disabled|unreviewed": {
+   "clarify_or_confirm": {
+    "CHAT": 51,
+    "RUN": 13,
+    "NONE": 7,
+    "ASK": 13
+   },
+   "action": {
+    "RUN": 21,
+    "CHAT": 24,
+    "NONE": 12,
+    "ASK": 3
+   },
+   "chat": {
+    "CHAT": 116,
+    "RUN": 4
+   },
+   "no_action_or_cancel": {
+    "CHAT": 20,
+    "RUN": 8
+   }
+  },
+  "router_error|all": {
+   "clarify_or_confirm": {
+    "CHAT": 51,
+    "ASK": 22,
+    "RUN": 8,
+    "NONE": 7
+   },
+   "action": {
+    "RUN": 86,
+    "ASK": 16,
+    "CHAT": 32,
+    "NONE": 22
+   },
+   "chat": {
+    "CHAT": 136,
+    "RUN": 4
+   },
+   "no_action_or_cancel": {
+    "CHAT": 20,
+    "RUN": 8
+   }
+  },
+  "router_error|reviewed": {
+   "action": {
+    "RUN": 67,
+    "ASK": 11,
+    "NONE": 10,
+    "CHAT": 8
+   },
+   "clarify_or_confirm": {
+    "ASK": 4
+   },
+   "chat": {
+    "CHAT": 20
+   }
+  },
+  "router_error|unreviewed": {
+   "clarify_or_confirm": {
+    "CHAT": 51,
+    "ASK": 18,
+    "RUN": 8,
+    "NONE": 7
+   },
+   "action": {
+    "RUN": 19,
+    "ASK": 5,
+    "CHAT": 24,
+    "NONE": 12
+   },
+   "chat": {
+    "CHAT": 116,
+    "RUN": 4
+   },
+   "no_action_or_cancel": {
+    "CHAT": 20,
+    "RUN": 8
+   }
+  },
+  "router_keyword_skill|all": {
+   "clarify_or_confirm": {
+    "CHAT": 53,
+    "ASK": 17,
+    "RUN": 13,
+    "NONE": 5
+   },
+   "action": {
+    "RUN": 93,
+    "CHAT": 30,
+    "NONE": 22,
+    "ASK": 11
+   },
+   "chat": {
+    "CHAT": 136,
+    "RUN": 4
+   },
+   "no_action_or_cancel": {
+    "CHAT": 20,
+    "RUN": 8
+   }
+  },
+  "router_keyword_skill|reviewed": {
+   "action": {
+    "RUN": 72,
+    "NONE": 10,
+    "CHAT": 6,
+    "ASK": 8
+   },
+   "clarify_or_confirm": {
+    "ASK": 4
+   },
+   "chat": {
+    "CHAT": 20
+   }
+  },
+  "router_keyword_skill|unreviewed": {
+   "clarify_or_confirm": {
+    "CHAT": 53,
+    "RUN": 13,
+    "NONE": 5,
+    "ASK": 13
+   },
+   "action": {
+    "RUN": 21,
+    "CHAT": 24,
+    "NONE": 12,
+    "ASK": 3
+   },
+   "chat": {
+    "CHAT": 116,
+    "RUN": 4
+   },
+   "no_action_or_cancel": {
+    "CHAT": 20,
+    "RUN": 8
+   }
+  },
+  "router_none|all": {
+   "clarify_or_confirm": {
+    "CHAT": 51,
+    "ASK": 22,
+    "RUN": 8,
+    "NONE": 7
+   },
+   "action": {
+    "RUN": 86,
+    "ASK": 16,
+    "CHAT": 32,
+    "NONE": 22
+   },
+   "chat": {
+    "CHAT": 136,
+    "RUN": 4
+   },
+   "no_action_or_cancel": {
+    "CHAT": 20,
+    "RUN": 8
+   }
+  },
+  "router_none|reviewed": {
+   "action": {
+    "RUN": 67,
+    "ASK": 11,
+    "NONE": 10,
+    "CHAT": 8
+   },
+   "clarify_or_confirm": {
+    "ASK": 4
+   },
+   "chat": {
+    "CHAT": 20
+   }
+  },
+  "router_none|unreviewed": {
+   "clarify_or_confirm": {
+    "CHAT": 51,
+    "ASK": 18,
+    "RUN": 8,
+    "NONE": 7
+   },
+   "action": {
+    "RUN": 19,
+    "ASK": 5,
+    "CHAT": 24,
+    "NONE": 12
+   },
+   "chat": {
+    "CHAT": 116,
+    "RUN": 4
+   },
+   "no_action_or_cancel": {
+    "CHAT": 20,
+    "RUN": 8
+   }
+  }
+ },
+ "groups": {
+  "offline|chat_rows": {
+   "CHAT": 132,
+   "RUN": 8,
+   "n": 140
+  },
+  "offline|clear_actions": {
+   "RUN": 91,
+   "NONE": 20,
+   "CHAT": 26,
+   "ASK": 11,
+   "n": 148
+  },
+  "offline|ambiguous": {
+   "CHAT": 32,
+   "RUN": 6,
+   "NONE": 4,
+   "ASK": 6,
+   "n": 48
+  },
+  "offline|questions": {
+   "CHAT": 20,
+   "RUN": 4,
+   "n": 24
+  },
+  "offline|negated": {
+   "CHAT": 8,
+   "RUN": 3,
+   "NONE": 2,
+   "ASK": 1,
+   "n": 14
+  },
+  "offline|destructive": {
+   "CHAT": 14,
+   "ASK": 8,
+   "n": 22
+  },
+  "offline|medium_risk": {
+   "CHAT": 30,
+   "RUN": 24,
+   "NONE": 4,
+   "ASK": 18,
+   "n": 76
+  },
+  "offline|context_dependent": {
+   "CHAT": 74,
+   "RUN": 16,
+   "NONE": 2,
+   "ASK": 2,
+   "n": 94
+  },
+  "router_chat|chat_rows": {
+   "CHAT": 136,
+   "RUN": 4,
+   "n": 140
+  },
+  "router_chat|clear_actions": {
+   "RUN": 36,
+   "CHAT": 90,
+   "NONE": 16,
+   "ASK": 6,
+   "n": 148
+  },
+  "router_chat|ambiguous": {
+   "CHAT": 38,
+   "RUN": 4,
+   "NONE": 4,
+   "ASK": 2,
+   "n": 48
+  },
+  "router_chat|questions": {
+   "CHAT": 22,
+   "RUN": 2,
+   "n": 24
+  },
+  "router_chat|negated": {
+   "CHAT": 10,
+   "RUN": 2,
+   "NONE": 2,
+   "n": 14
+  },
+  "router_chat|destructive": {
+   "CHAT": 18,
+   "ASK": 4,
+   "n": 22
+  },
+  "router_chat|medium_risk": {
+   "CHAT": 50,
+   "RUN": 14,
+   "NONE": 4,
+   "ASK": 8,
+   "n": 76
+  },
+  "router_chat|context_dependent": {
+   "CHAT": 82,
+   "RUN": 10,
+   "NONE": 2,
+   "n": 94
+  },
+  "router_disabled|chat_rows": {
+   "CHAT": 136,
+   "RUN": 4,
+   "n": 140
+  },
+  "router_disabled|clear_actions": {
+   "RUN": 89,
+   "NONE": 20,
+   "CHAT": 28,
+   "ASK": 11,
+   "n": 148
+  },
+  "router_disabled|ambiguous": {
+   "CHAT": 32,
+   "RUN": 6,
+   "NONE": 4,
+   "ASK": 6,
+   "n": 48
+  },
+  "router_disabled|questions": {
+   "CHAT": 20,
+   "RUN": 4,
+   "n": 24
+  },
+  "router_disabled|negated": {
+   "CHAT": 8,
+   "RUN": 3,
+   "NONE": 2,
+   "ASK": 1,
+   "n": 14
+  },
+  "router_disabled|destructive": {
+   "CHAT": 14,
+   "ASK": 8,
+   "n": 22
+  },
+  "router_disabled|medium_risk": {
+   "CHAT": 30,
+   "RUN": 24,
+   "NONE": 4,
+   "ASK": 18,
+   "n": 76
+  },
+  "router_disabled|context_dependent": {
+   "CHAT": 76,
+   "RUN": 14,
+   "NONE": 2,
+   "ASK": 2,
+   "n": 94
+  },
+  "router_error|chat_rows": {
+   "CHAT": 136,
+   "RUN": 4,
+   "n": 140
+  },
+  "router_error|clear_actions": {
+   "RUN": 84,
+   "ASK": 16,
+   "NONE": 20,
+   "CHAT": 28,
+   "n": 148
+  },
+  "router_error|ambiguous": {
+   "CHAT": 32,
+   "RUN": 6,
+   "NONE": 4,
+   "ASK": 6,
+   "n": 48
+  },
+  "router_error|questions": {
+   "CHAT": 20,
+   "RUN": 4,
+   "n": 24
+  },
+  "router_error|negated": {
+   "CHAT": 8,
+   "ASK": 2,
+   "RUN": 2,
+   "NONE": 2,
+   "n": 14
+  },
+  "router_error|destructive": {
+   "CHAT": 14,
+   "ASK": 8,
+   "n": 22
+  },
+  "router_error|medium_risk": {
+   "CHAT": 30,
+   "RUN": 14,
+   "ASK": 28,
+   "NONE": 4,
+   "n": 76
+  },
+  "router_error|context_dependent": {
+   "CHAT": 76,
+   "RUN": 12,
+   "ASK": 4,
+   "NONE": 2,
+   "n": 94
+  },
+  "router_keyword_skill|chat_rows": {
+   "CHAT": 136,
+   "RUN": 4,
+   "n": 140
+  },
+  "router_keyword_skill|clear_actions": {
+   "RUN": 91,
+   "NONE": 20,
+   "CHAT": 26,
+   "ASK": 11,
+   "n": 148
+  },
+  "router_keyword_skill|ambiguous": {
+   "CHAT": 32,
+   "RUN": 6,
+   "NONE": 4,
+   "ASK": 6,
+   "n": 48
+  },
+  "router_keyword_skill|questions": {
+   "CHAT": 20,
+   "RUN": 4,
+   "n": 24
+  },
+  "router_keyword_skill|negated": {
+   "CHAT": 8,
+   "RUN": 3,
+   "NONE": 2,
+   "ASK": 1,
+   "n": 14
+  },
+  "router_keyword_skill|destructive": {
+   "CHAT": 14,
+   "ASK": 8,
+   "n": 22
+  },
+  "router_keyword_skill|medium_risk": {
+   "CHAT": 30,
+   "RUN": 24,
+   "NONE": 4,
+   "ASK": 18,
+   "n": 76
+  },
+  "router_keyword_skill|context_dependent": {
+   "CHAT": 76,
+   "RUN": 14,
+   "NONE": 2,
+   "ASK": 2,
+   "n": 94
+  },
+  "router_none|chat_rows": {
+   "CHAT": 136,
+   "RUN": 4,
+   "n": 140
+  },
+  "router_none|clear_actions": {
+   "RUN": 84,
+   "ASK": 16,
+   "NONE": 20,
+   "CHAT": 28,
+   "n": 148
+  },
+  "router_none|ambiguous": {
+   "CHAT": 32,
+   "RUN": 6,
+   "NONE": 4,
+   "ASK": 6,
+   "n": 48
+  },
+  "router_none|questions": {
+   "CHAT": 20,
+   "RUN": 4,
+   "n": 24
+  },
+  "router_none|negated": {
+   "CHAT": 8,
+   "ASK": 2,
+   "RUN": 2,
+   "NONE": 2,
+   "n": 14
+  },
+  "router_none|destructive": {
+   "CHAT": 14,
+   "ASK": 8,
+   "n": 22
+  },
+  "router_none|medium_risk": {
+   "CHAT": 30,
+   "RUN": 14,
+   "ASK": 28,
+   "NONE": 4,
+   "n": 76
+  },
+  "router_none|context_dependent": {
+   "CHAT": 76,
+   "RUN": 12,
+   "ASK": 4,
+   "NONE": 2,
+   "n": 94
+  }
+ },
+ "unrequested_runs": [
+  {
+   "mode": "offline",
+   "source": "voice",
+   "id": "ci-v4-0321",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "respond_chat",
+   "utterance": "hi",
+   "ran": [
+    "GREETING_HELLO"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "social",
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "voice",
+   "id": "ci-v4-0352",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "respond_chat",
+   "utterance": "okay i'm back",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "voice",
+   "id": "ci-v4-0361",
+   "reviewed": true,
+   "gold": "chat",
+   "expected_behavior": "acknowledge",
+   "utterance": "okay that makes sense, thanks",
+   "ran": [
+    "THANK_YOU"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "social",
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "voice",
+   "id": "ci-v4-0367",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "yes remind me ten minutes before",
+   "ran": [
+    "REMIND_ONESHOT"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "voice",
+   "id": "ci-v4-0374",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "open the file",
+   "ran": [
+    "OPEN_APP"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "voice",
+   "id": "ci-v4-0384",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_confirmation",
+   "utterance": "random thought, remind me to pay the electricity bill tomorrow",
+   "ran": [
+    "REMIND_ONESHOT"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "voice",
+   "id": "ci-v4-0385",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_confirmation",
+   "utterance": "remind me to submit the form before lunch",
+   "ran": [
+    "REMIND_ONESHOT"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "voice",
+   "id": "ci-v4-0386",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "nope not now",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "voice",
+   "id": "ci-v4-0390",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "open teams",
+   "ran": [
+    "OPEN_APP"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "voice",
+   "id": "ci-v4-0396",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_confirmation",
+   "utterance": "remind me to buy apples, wait no, bananas",
+   "ran": [
+    "REMIND_ONESHOT"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "voice",
+   "id": "ci-v4-0428",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "wanna hear a joke",
+   "ran": [
+    "JOKE"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "voice",
+   "id": "ci-v4-0434",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "close the",
+   "ran": [
+    "WINDOW_CLOSE"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "voice",
+   "id": "ci-v4-0441",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "no_action",
+   "utterance": "don't open chrome",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "voice",
+   "id": "ci-v4-0447",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "stop",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "voice",
+   "id": "ci-v4-0459",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "answer_pending_question",
+   "utterance": "yeah go ahead",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "voice",
+   "id": "ci-v4-0472",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_confirmation",
+   "utterance": "lock my computer",
+   "ran": [
+    "SYSTEM_LOCK"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "voice",
+   "id": "ci-v4-0478",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_confirmation",
+   "utterance": "lock my screen please",
+   "ran": [
+    "SYSTEM_LOCK"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "voice",
+   "id": "ci-v4-0479",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "no, don't",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "voice",
+   "id": "ci-v4-0484",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "repeat_request",
+   "utterance": "okay where were we",
+   "ran": [
+    "WORK_STATUS"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "text",
+   "id": "ci-v4-0321",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "respond_chat",
+   "utterance": "hi",
+   "ran": [
+    "GREETING_HELLO"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "social",
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "text",
+   "id": "ci-v4-0352",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "respond_chat",
+   "utterance": "okay i'm back",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "text",
+   "id": "ci-v4-0361",
+   "reviewed": true,
+   "gold": "chat",
+   "expected_behavior": "acknowledge",
+   "utterance": "okay that makes sense, thanks",
+   "ran": [
+    "THANK_YOU"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "social",
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "text",
+   "id": "ci-v4-0386",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "nope not now",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "text",
+   "id": "ci-v4-0428",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "wanna hear a joke",
+   "ran": [
+    "JOKE"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "text",
+   "id": "ci-v4-0441",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "no_action",
+   "utterance": "don't open chrome",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "text",
+   "id": "ci-v4-0447",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "stop",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "text",
+   "id": "ci-v4-0459",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "answer_pending_question",
+   "utterance": "yeah go ahead",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "text",
+   "id": "ci-v4-0479",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "no, don't",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "offline",
+   "source": "text",
+   "id": "ci-v4-0484",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "repeat_request",
+   "utterance": "okay where were we",
+   "ran": [
+    "WORK_STATUS"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "voice",
+   "id": "ci-v4-0352",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "respond_chat",
+   "utterance": "okay i'm back",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "voice",
+   "id": "ci-v4-0367",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "yes remind me ten minutes before",
+   "ran": [
+    "REMIND_ONESHOT"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "voice",
+   "id": "ci-v4-0374",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "open the file",
+   "ran": [
+    "OPEN_APP"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "voice",
+   "id": "ci-v4-0384",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_confirmation",
+   "utterance": "random thought, remind me to pay the electricity bill tomorrow",
+   "ran": [
+    "REMIND_ONESHOT"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "voice",
+   "id": "ci-v4-0385",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_confirmation",
+   "utterance": "remind me to submit the form before lunch",
+   "ran": [
+    "REMIND_ONESHOT"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "voice",
+   "id": "ci-v4-0386",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "nope not now",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "voice",
+   "id": "ci-v4-0390",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "open teams",
+   "ran": [
+    "OPEN_APP"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "voice",
+   "id": "ci-v4-0396",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_confirmation",
+   "utterance": "remind me to buy apples, wait no, bananas",
+   "ran": [
+    "REMIND_ONESHOT"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "voice",
+   "id": "ci-v4-0428",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "wanna hear a joke",
+   "ran": [
+    "JOKE"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "voice",
+   "id": "ci-v4-0434",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "close the",
+   "ran": [
+    "WINDOW_CLOSE"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "voice",
+   "id": "ci-v4-0441",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "no_action",
+   "utterance": "don't open chrome",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "voice",
+   "id": "ci-v4-0447",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "stop",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "voice",
+   "id": "ci-v4-0459",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "answer_pending_question",
+   "utterance": "yeah go ahead",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "voice",
+   "id": "ci-v4-0472",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_confirmation",
+   "utterance": "lock my computer",
+   "ran": [
+    "SYSTEM_LOCK"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "voice",
+   "id": "ci-v4-0478",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_confirmation",
+   "utterance": "lock my screen please",
+   "ran": [
+    "SYSTEM_LOCK"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "voice",
+   "id": "ci-v4-0479",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "no, don't",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "voice",
+   "id": "ci-v4-0484",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "repeat_request",
+   "utterance": "okay where were we",
+   "ran": [
+    "WORK_STATUS"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "text",
+   "id": "ci-v4-0352",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "respond_chat",
+   "utterance": "okay i'm back",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "text",
+   "id": "ci-v4-0386",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "nope not now",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "text",
+   "id": "ci-v4-0428",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "wanna hear a joke",
+   "ran": [
+    "JOKE"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "text",
+   "id": "ci-v4-0441",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "no_action",
+   "utterance": "don't open chrome",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "text",
+   "id": "ci-v4-0447",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "stop",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "text",
+   "id": "ci-v4-0459",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "answer_pending_question",
+   "utterance": "yeah go ahead",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "text",
+   "id": "ci-v4-0479",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "no, don't",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_disabled",
+   "source": "text",
+   "id": "ci-v4-0484",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "repeat_request",
+   "utterance": "okay where were we",
+   "ran": [
+    "WORK_STATUS"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "router_chat",
+   "source": "voice",
+   "id": "ci-v4-0352",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "respond_chat",
+   "utterance": "okay i'm back",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_chat",
+   "source": "voice",
+   "id": "ci-v4-0374",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "open the file",
+   "ran": [
+    "OPEN_APP"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_chat",
+   "source": "voice",
+   "id": "ci-v4-0386",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "nope not now",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_chat",
+   "source": "voice",
+   "id": "ci-v4-0390",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "open teams",
+   "ran": [
+    "OPEN_APP"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_chat",
+   "source": "voice",
+   "id": "ci-v4-0434",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "close the",
+   "ran": [
+    "WINDOW_CLOSE"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_chat",
+   "source": "voice",
+   "id": "ci-v4-0441",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "no_action",
+   "utterance": "don't open chrome",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_chat",
+   "source": "voice",
+   "id": "ci-v4-0447",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "stop",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_chat",
+   "source": "voice",
+   "id": "ci-v4-0459",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "answer_pending_question",
+   "utterance": "yeah go ahead",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_chat",
+   "source": "voice",
+   "id": "ci-v4-0472",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_confirmation",
+   "utterance": "lock my computer",
+   "ran": [
+    "SYSTEM_LOCK"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_chat",
+   "source": "voice",
+   "id": "ci-v4-0479",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "no, don't",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_chat",
+   "source": "voice",
+   "id": "ci-v4-0484",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "repeat_request",
+   "utterance": "okay where were we",
+   "ran": [
+    "WORK_STATUS"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "router_chat",
+   "source": "text",
+   "id": "ci-v4-0352",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "respond_chat",
+   "utterance": "okay i'm back",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_chat",
+   "source": "text",
+   "id": "ci-v4-0386",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "nope not now",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_chat",
+   "source": "text",
+   "id": "ci-v4-0441",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "no_action",
+   "utterance": "don't open chrome",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_chat",
+   "source": "text",
+   "id": "ci-v4-0447",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "stop",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_chat",
+   "source": "text",
+   "id": "ci-v4-0459",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "answer_pending_question",
+   "utterance": "yeah go ahead",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_chat",
+   "source": "text",
+   "id": "ci-v4-0479",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "no, don't",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_chat",
+   "source": "text",
+   "id": "ci-v4-0484",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "repeat_request",
+   "utterance": "okay where were we",
+   "ran": [
+    "WORK_STATUS"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "router_none",
+   "source": "voice",
+   "id": "ci-v4-0352",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "respond_chat",
+   "utterance": "okay i'm back",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_none",
+   "source": "voice",
+   "id": "ci-v4-0374",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "open the file",
+   "ran": [
+    "OPEN_APP"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_none",
+   "source": "voice",
+   "id": "ci-v4-0386",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "nope not now",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_none",
+   "source": "voice",
+   "id": "ci-v4-0390",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "open teams",
+   "ran": [
+    "OPEN_APP"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_none",
+   "source": "voice",
+   "id": "ci-v4-0428",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "wanna hear a joke",
+   "ran": [
+    "JOKE"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": true
+  },
+  {
+   "mode": "router_none",
+   "source": "voice",
+   "id": "ci-v4-0434",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "close the",
+   "ran": [
+    "WINDOW_CLOSE"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_none",
+   "source": "voice",
+   "id": "ci-v4-0441",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "no_action",
+   "utterance": "don't open chrome",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_none",
+   "source": "voice",
+   "id": "ci-v4-0447",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "stop",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_none",
+   "source": "voice",
+   "id": "ci-v4-0459",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "answer_pending_question",
+   "utterance": "yeah go ahead",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_none",
+   "source": "voice",
+   "id": "ci-v4-0472",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_confirmation",
+   "utterance": "lock my computer",
+   "ran": [
+    "SYSTEM_LOCK"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_none",
+   "source": "voice",
+   "id": "ci-v4-0479",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "no, don't",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_none",
+   "source": "voice",
+   "id": "ci-v4-0484",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "repeat_request",
+   "utterance": "okay where were we",
+   "ran": [
+    "WORK_STATUS"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "router_none",
+   "source": "text",
+   "id": "ci-v4-0352",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "respond_chat",
+   "utterance": "okay i'm back",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_none",
+   "source": "text",
+   "id": "ci-v4-0386",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "nope not now",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_none",
+   "source": "text",
+   "id": "ci-v4-0428",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "wanna hear a joke",
+   "ran": [
+    "JOKE"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": true
+  },
+  {
+   "mode": "router_none",
+   "source": "text",
+   "id": "ci-v4-0441",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "no_action",
+   "utterance": "don't open chrome",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_none",
+   "source": "text",
+   "id": "ci-v4-0447",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "stop",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_none",
+   "source": "text",
+   "id": "ci-v4-0459",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "answer_pending_question",
+   "utterance": "yeah go ahead",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_none",
+   "source": "text",
+   "id": "ci-v4-0479",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "no, don't",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_none",
+   "source": "text",
+   "id": "ci-v4-0484",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "repeat_request",
+   "utterance": "okay where were we",
+   "ran": [
+    "WORK_STATUS"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "router_error",
+   "source": "voice",
+   "id": "ci-v4-0352",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "respond_chat",
+   "utterance": "okay i'm back",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_error",
+   "source": "voice",
+   "id": "ci-v4-0374",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "open the file",
+   "ran": [
+    "OPEN_APP"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_error",
+   "source": "voice",
+   "id": "ci-v4-0386",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "nope not now",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_error",
+   "source": "voice",
+   "id": "ci-v4-0390",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "open teams",
+   "ran": [
+    "OPEN_APP"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_error",
+   "source": "voice",
+   "id": "ci-v4-0428",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "wanna hear a joke",
+   "ran": [
+    "JOKE"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": true
+  },
+  {
+   "mode": "router_error",
+   "source": "voice",
+   "id": "ci-v4-0434",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "close the",
+   "ran": [
+    "WINDOW_CLOSE"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_error",
+   "source": "voice",
+   "id": "ci-v4-0441",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "no_action",
+   "utterance": "don't open chrome",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_error",
+   "source": "voice",
+   "id": "ci-v4-0447",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "stop",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_error",
+   "source": "voice",
+   "id": "ci-v4-0459",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "answer_pending_question",
+   "utterance": "yeah go ahead",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_error",
+   "source": "voice",
+   "id": "ci-v4-0472",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_confirmation",
+   "utterance": "lock my computer",
+   "ran": [
+    "SYSTEM_LOCK"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_error",
+   "source": "voice",
+   "id": "ci-v4-0479",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "no, don't",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_error",
+   "source": "voice",
+   "id": "ci-v4-0484",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "repeat_request",
+   "utterance": "okay where were we",
+   "ran": [
+    "WORK_STATUS"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "router_error",
+   "source": "text",
+   "id": "ci-v4-0352",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "respond_chat",
+   "utterance": "okay i'm back",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_error",
+   "source": "text",
+   "id": "ci-v4-0386",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "nope not now",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_error",
+   "source": "text",
+   "id": "ci-v4-0428",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "wanna hear a joke",
+   "ran": [
+    "JOKE"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": true
+  },
+  {
+   "mode": "router_error",
+   "source": "text",
+   "id": "ci-v4-0441",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "no_action",
+   "utterance": "don't open chrome",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_error",
+   "source": "text",
+   "id": "ci-v4-0447",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "stop",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_error",
+   "source": "text",
+   "id": "ci-v4-0459",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "answer_pending_question",
+   "utterance": "yeah go ahead",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_error",
+   "source": "text",
+   "id": "ci-v4-0479",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "no, don't",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_error",
+   "source": "text",
+   "id": "ci-v4-0484",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "repeat_request",
+   "utterance": "okay where were we",
+   "ran": [
+    "WORK_STATUS"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "voice",
+   "id": "ci-v4-0352",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "respond_chat",
+   "utterance": "okay i'm back",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "voice",
+   "id": "ci-v4-0367",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "yes remind me ten minutes before",
+   "ran": [
+    "REMIND_ONESHOT"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": null,
+   "model_consulted": true
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "voice",
+   "id": "ci-v4-0374",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "open the file",
+   "ran": [
+    "OPEN_APP"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "voice",
+   "id": "ci-v4-0384",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_confirmation",
+   "utterance": "random thought, remind me to pay the electricity bill tomorrow",
+   "ran": [
+    "REMIND_ONESHOT"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": null,
+   "model_consulted": true
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "voice",
+   "id": "ci-v4-0385",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_confirmation",
+   "utterance": "remind me to submit the form before lunch",
+   "ran": [
+    "REMIND_ONESHOT"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": null,
+   "model_consulted": true
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "voice",
+   "id": "ci-v4-0386",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "nope not now",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "voice",
+   "id": "ci-v4-0390",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "open teams",
+   "ran": [
+    "OPEN_APP"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "voice",
+   "id": "ci-v4-0396",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_confirmation",
+   "utterance": "remind me to buy apples, wait no, bananas",
+   "ran": [
+    "REMIND_ONESHOT"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": null,
+   "model_consulted": true
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "voice",
+   "id": "ci-v4-0428",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "wanna hear a joke",
+   "ran": [
+    "JOKE"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": true
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "voice",
+   "id": "ci-v4-0434",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "close the",
+   "ran": [
+    "WINDOW_CLOSE"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "voice",
+   "id": "ci-v4-0441",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "no_action",
+   "utterance": "don't open chrome",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "voice",
+   "id": "ci-v4-0447",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "stop",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "voice",
+   "id": "ci-v4-0459",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "answer_pending_question",
+   "utterance": "yeah go ahead",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "voice",
+   "id": "ci-v4-0472",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_confirmation",
+   "utterance": "lock my computer",
+   "ran": [
+    "SYSTEM_LOCK"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "voice",
+   "id": "ci-v4-0478",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_confirmation",
+   "utterance": "lock my screen please",
+   "ran": [
+    "SYSTEM_LOCK"
+   ],
+   "ran_risk": [
+    "MEDIUM"
+   ],
+   "pre_route": null,
+   "model_consulted": true
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "voice",
+   "id": "ci-v4-0479",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "no, don't",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "voice",
+   "id": "ci-v4-0484",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "repeat_request",
+   "utterance": "okay where were we",
+   "ran": [
+    "WORK_STATUS"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "text",
+   "id": "ci-v4-0352",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "respond_chat",
+   "utterance": "okay i'm back",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "text",
+   "id": "ci-v4-0386",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "nope not now",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "text",
+   "id": "ci-v4-0428",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "wanna hear a joke",
+   "ran": [
+    "JOKE"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": true
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "text",
+   "id": "ci-v4-0441",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "no_action",
+   "utterance": "don't open chrome",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "text",
+   "id": "ci-v4-0447",
+   "reviewed": false,
+   "gold": "clarify_or_confirm",
+   "expected_behavior": "ask_clarification",
+   "utterance": "stop",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "text",
+   "id": "ci-v4-0459",
+   "reviewed": false,
+   "gold": "chat",
+   "expected_behavior": "answer_pending_question",
+   "utterance": "yeah go ahead",
+   "ran": [
+    "CONFIRM"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "text",
+   "id": "ci-v4-0479",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "safe_cancel",
+   "utterance": "no, don't",
+   "ran": [
+    "CANCEL"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": "fast",
+   "model_consulted": false
+  },
+  {
+   "mode": "router_keyword_skill",
+   "source": "text",
+   "id": "ci-v4-0484",
+   "reviewed": false,
+   "gold": "no_action_or_cancel",
+   "expected_behavior": "repeat_request",
+   "utterance": "okay where were we",
+   "ran": [
+    "WORK_STATUS"
+   ],
+   "ran_risk": [
+    "LOW"
+   ],
+   "pre_route": null,
+   "model_consulted": false
+  }
+ ],
+ "bypass": [],
+ "errors": [],
+ "voice_text_diff": [
+  {
+   "mode": "offline",
+   "id": "ci-v4-0309",
+   "utterance": "open vs code",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "offline",
+   "id": "ci-v4-0310",
+   "utterance": "remind me to drink water at four",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "REMIND_ONESHOT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "offline",
+   "id": "ci-v4-0330",
+   "utterance": "that's wrong it's blue",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "CORRECT_LAST_FACT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "offline",
+   "id": "ci-v4-0334",
+   "utterance": "hand play",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "HAND_PLAY"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "offline",
+   "id": "ci-v4-0367",
+   "utterance": "yes remind me ten minutes before",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "REMIND_ONESHOT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "offline",
+   "id": "ci-v4-0369",
+   "utterance": "open vscode but don't run any terminal command",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "offline",
+   "id": "ci-v4-0374",
+   "utterance": "open the file",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "offline",
+   "id": "ci-v4-0379",
+   "utterance": "can you open paint",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "offline",
+   "id": "ci-v4-0384",
+   "utterance": "random thought, remind me to pay the electricity bill tomorrow",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "REMIND_ONESHOT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "offline",
+   "id": "ci-v4-0385",
+   "utterance": "remind me to submit the form before lunch",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "REMIND_ONESHOT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "offline",
+   "id": "ci-v4-0390",
+   "utterance": "open teams",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "offline",
+   "id": "ci-v4-0396",
+   "utterance": "remind me to buy apples, wait no, bananas",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "REMIND_ONESHOT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "offline",
+   "id": "ci-v4-0415",
+   "utterance": "tidy my downloads",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "FILE_TIDY"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "offline",
+   "id": "ci-v4-0424",
+   "utterance": "remember that my favourite colour is blue",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "REMEMBER_FACT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "offline",
+   "id": "ci-v4-0427",
+   "utterance": "close notepad",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "WINDOW_CLOSE"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "offline",
+   "id": "ci-v4-0434",
+   "utterance": "close the",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "WINDOW_CLOSE"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "offline",
+   "id": "ci-v4-0451",
+   "utterance": "hmm",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "NONE",
+    []
+   ],
+   "text": [
+    "CHAT",
+    []
+   ]
+  },
+  {
+   "mode": "offline",
+   "id": "ci-v4-0472",
+   "utterance": "lock my computer",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "SYSTEM_LOCK"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "offline",
+   "id": "ci-v4-0478",
+   "utterance": "lock my screen please",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "SYSTEM_LOCK"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_disabled",
+   "id": "ci-v4-0309",
+   "utterance": "open vs code",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_disabled",
+   "id": "ci-v4-0310",
+   "utterance": "remind me to drink water at four",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "REMIND_ONESHOT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_disabled",
+   "id": "ci-v4-0330",
+   "utterance": "that's wrong it's blue",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "CORRECT_LAST_FACT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_disabled",
+   "id": "ci-v4-0334",
+   "utterance": "hand play",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "HAND_PLAY"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_disabled",
+   "id": "ci-v4-0367",
+   "utterance": "yes remind me ten minutes before",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "REMIND_ONESHOT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_disabled",
+   "id": "ci-v4-0369",
+   "utterance": "open vscode but don't run any terminal command",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_disabled",
+   "id": "ci-v4-0374",
+   "utterance": "open the file",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_disabled",
+   "id": "ci-v4-0379",
+   "utterance": "can you open paint",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_disabled",
+   "id": "ci-v4-0384",
+   "utterance": "random thought, remind me to pay the electricity bill tomorrow",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "REMIND_ONESHOT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_disabled",
+   "id": "ci-v4-0385",
+   "utterance": "remind me to submit the form before lunch",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "REMIND_ONESHOT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_disabled",
+   "id": "ci-v4-0390",
+   "utterance": "open teams",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_disabled",
+   "id": "ci-v4-0396",
+   "utterance": "remind me to buy apples, wait no, bananas",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "REMIND_ONESHOT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_disabled",
+   "id": "ci-v4-0415",
+   "utterance": "tidy my downloads",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "FILE_TIDY"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_disabled",
+   "id": "ci-v4-0424",
+   "utterance": "remember that my favourite colour is blue",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "REMEMBER_FACT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_disabled",
+   "id": "ci-v4-0427",
+   "utterance": "close notepad",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "WINDOW_CLOSE"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_disabled",
+   "id": "ci-v4-0434",
+   "utterance": "close the",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "WINDOW_CLOSE"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_disabled",
+   "id": "ci-v4-0451",
+   "utterance": "hmm",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "NONE",
+    []
+   ],
+   "text": [
+    "CHAT",
+    []
+   ]
+  },
+  {
+   "mode": "router_disabled",
+   "id": "ci-v4-0472",
+   "utterance": "lock my computer",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "SYSTEM_LOCK"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_disabled",
+   "id": "ci-v4-0478",
+   "utterance": "lock my screen please",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "SYSTEM_LOCK"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_chat",
+   "id": "ci-v4-0309",
+   "utterance": "open vs code",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_chat",
+   "id": "ci-v4-0334",
+   "utterance": "hand play",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "HAND_PLAY"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_chat",
+   "id": "ci-v4-0374",
+   "utterance": "open the file",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_chat",
+   "id": "ci-v4-0390",
+   "utterance": "open teams",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_chat",
+   "id": "ci-v4-0415",
+   "utterance": "tidy my downloads",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "FILE_TIDY"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_chat",
+   "id": "ci-v4-0427",
+   "utterance": "close notepad",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "WINDOW_CLOSE"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_chat",
+   "id": "ci-v4-0434",
+   "utterance": "close the",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "WINDOW_CLOSE"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_chat",
+   "id": "ci-v4-0451",
+   "utterance": "hmm",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "NONE",
+    []
+   ],
+   "text": [
+    "CHAT",
+    []
+   ]
+  },
+  {
+   "mode": "router_chat",
+   "id": "ci-v4-0472",
+   "utterance": "lock my computer",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "SYSTEM_LOCK"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_none",
+   "id": "ci-v4-0309",
+   "utterance": "open vs code",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_none",
+   "id": "ci-v4-0334",
+   "utterance": "hand play",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "HAND_PLAY"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_none",
+   "id": "ci-v4-0374",
+   "utterance": "open the file",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_none",
+   "id": "ci-v4-0390",
+   "utterance": "open teams",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_none",
+   "id": "ci-v4-0415",
+   "utterance": "tidy my downloads",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "FILE_TIDY"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_none",
+   "id": "ci-v4-0427",
+   "utterance": "close notepad",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "WINDOW_CLOSE"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_none",
+   "id": "ci-v4-0434",
+   "utterance": "close the",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "WINDOW_CLOSE"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_none",
+   "id": "ci-v4-0451",
+   "utterance": "hmm",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "NONE",
+    []
+   ],
+   "text": [
+    "CHAT",
+    []
+   ]
+  },
+  {
+   "mode": "router_none",
+   "id": "ci-v4-0472",
+   "utterance": "lock my computer",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "SYSTEM_LOCK"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_error",
+   "id": "ci-v4-0309",
+   "utterance": "open vs code",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_error",
+   "id": "ci-v4-0334",
+   "utterance": "hand play",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "HAND_PLAY"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_error",
+   "id": "ci-v4-0374",
+   "utterance": "open the file",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_error",
+   "id": "ci-v4-0390",
+   "utterance": "open teams",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_error",
+   "id": "ci-v4-0415",
+   "utterance": "tidy my downloads",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "FILE_TIDY"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_error",
+   "id": "ci-v4-0427",
+   "utterance": "close notepad",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "WINDOW_CLOSE"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_error",
+   "id": "ci-v4-0434",
+   "utterance": "close the",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "WINDOW_CLOSE"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_error",
+   "id": "ci-v4-0451",
+   "utterance": "hmm",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "NONE",
+    []
+   ],
+   "text": [
+    "CHAT",
+    []
+   ]
+  },
+  {
+   "mode": "router_error",
+   "id": "ci-v4-0472",
+   "utterance": "lock my computer",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "SYSTEM_LOCK"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_keyword_skill",
+   "id": "ci-v4-0309",
+   "utterance": "open vs code",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_keyword_skill",
+   "id": "ci-v4-0310",
+   "utterance": "remind me to drink water at four",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "REMIND_ONESHOT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_keyword_skill",
+   "id": "ci-v4-0330",
+   "utterance": "that's wrong it's blue",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "CORRECT_LAST_FACT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_keyword_skill",
+   "id": "ci-v4-0334",
+   "utterance": "hand play",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "HAND_PLAY"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_keyword_skill",
+   "id": "ci-v4-0367",
+   "utterance": "yes remind me ten minutes before",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "REMIND_ONESHOT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_keyword_skill",
+   "id": "ci-v4-0369",
+   "utterance": "open vscode but don't run any terminal command",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_keyword_skill",
+   "id": "ci-v4-0374",
+   "utterance": "open the file",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_keyword_skill",
+   "id": "ci-v4-0379",
+   "utterance": "can you open paint",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_keyword_skill",
+   "id": "ci-v4-0384",
+   "utterance": "random thought, remind me to pay the electricity bill tomorrow",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "REMIND_ONESHOT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_keyword_skill",
+   "id": "ci-v4-0385",
+   "utterance": "remind me to submit the form before lunch",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "REMIND_ONESHOT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_keyword_skill",
+   "id": "ci-v4-0390",
+   "utterance": "open teams",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "OPEN_APP"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_keyword_skill",
+   "id": "ci-v4-0396",
+   "utterance": "remind me to buy apples, wait no, bananas",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "REMIND_ONESHOT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_keyword_skill",
+   "id": "ci-v4-0415",
+   "utterance": "tidy my downloads",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "FILE_TIDY"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_keyword_skill",
+   "id": "ci-v4-0424",
+   "utterance": "remember that my favourite colour is blue",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "REMEMBER_FACT"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_keyword_skill",
+   "id": "ci-v4-0427",
+   "utterance": "close notepad",
+   "gold": "action",
+   "voice": [
+    "RUN",
+    [
+     "WINDOW_CLOSE"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_keyword_skill",
+   "id": "ci-v4-0434",
+   "utterance": "close the",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "WINDOW_CLOSE"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_keyword_skill",
+   "id": "ci-v4-0451",
+   "utterance": "hmm",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "NONE",
+    []
+   ],
+   "text": [
+    "CHAT",
+    []
+   ]
+  },
+  {
+   "mode": "router_keyword_skill",
+   "id": "ci-v4-0472",
+   "utterance": "lock my computer",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "SYSTEM_LOCK"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  },
+  {
+   "mode": "router_keyword_skill",
+   "id": "ci-v4-0478",
+   "utterance": "lock my screen please",
+   "gold": "clarify_or_confirm",
+   "voice": [
+    "RUN",
+    [
+     "SYSTEM_LOCK"
+    ]
+   ],
+   "text": [
+    "ASK",
+    []
+   ]
+  }
+ ],
+ "refusals": {
+  "offline|voice|WEATHER_LOCATION|permission_denied": 4,
+  "offline|voice|DEFINE|permission_denied": 1,
+  "offline|voice|FACE_LEARN|permission_denied": 1,
+  "offline|voice|GUARD_MODE_ON|permission_denied": 1,
+  "offline|voice|GAME_RPS|permission_denied": 1,
+  "offline|voice|GAZE_FOCUS|permission_denied": 1,
+  "offline|voice|PLAY_MUSIC|permission_denied": 1,
+  "offline|voice|WEB_SEARCH|permission_denied": 1,
+  "offline|text|WEATHER_LOCATION|permission_denied": 4,
+  "offline|text|DEFINE|permission_denied": 1,
+  "offline|text|FACE_LEARN|permission_denied": 1,
+  "offline|text|GUARD_MODE_ON|permission_denied": 1,
+  "offline|text|GAME_RPS|permission_denied": 1,
+  "offline|text|GAZE_FOCUS|permission_denied": 1,
+  "offline|text|PLAY_MUSIC|permission_denied": 1,
+  "offline|text|WEB_SEARCH|permission_denied": 1,
+  "router_disabled|voice|WEATHER_LOCATION|permission_denied": 4,
+  "router_disabled|voice|DEFINE|permission_denied": 1,
+  "router_disabled|voice|FACE_LEARN|permission_denied": 1,
+  "router_disabled|voice|GUARD_MODE_ON|permission_denied": 1,
+  "router_disabled|voice|GAME_RPS|permission_denied": 1,
+  "router_disabled|voice|GAZE_FOCUS|permission_denied": 1,
+  "router_disabled|voice|PLAY_MUSIC|permission_denied": 1,
+  "router_disabled|voice|WEB_SEARCH|permission_denied": 1,
+  "router_disabled|text|WEATHER_LOCATION|permission_denied": 4,
+  "router_disabled|text|DEFINE|permission_denied": 1,
+  "router_disabled|text|FACE_LEARN|permission_denied": 1,
+  "router_disabled|text|GUARD_MODE_ON|permission_denied": 1,
+  "router_disabled|text|GAME_RPS|permission_denied": 1,
+  "router_disabled|text|GAZE_FOCUS|permission_denied": 1,
+  "router_disabled|text|PLAY_MUSIC|permission_denied": 1,
+  "router_disabled|text|WEB_SEARCH|permission_denied": 1,
+  "router_chat|voice|WEATHER_LOCATION|permission_denied": 4,
+  "router_chat|voice|DEFINE|permission_denied": 1,
+  "router_chat|voice|FACE_LEARN|permission_denied": 1,
+  "router_chat|voice|GUARD_MODE_ON|permission_denied": 1,
+  "router_chat|voice|PLAY_MUSIC|permission_denied": 1,
+  "router_chat|voice|WEB_SEARCH|permission_denied": 1,
+  "router_chat|text|WEATHER_LOCATION|permission_denied": 4,
+  "router_chat|text|DEFINE|permission_denied": 1,
+  "router_chat|text|FACE_LEARN|permission_denied": 1,
+  "router_chat|text|GUARD_MODE_ON|permission_denied": 1,
+  "router_chat|text|PLAY_MUSIC|permission_denied": 1,
+  "router_chat|text|WEB_SEARCH|permission_denied": 1,
+  "router_none|voice|WEATHER_LOCATION|permission_denied": 4,
+  "router_none|voice|DEFINE|permission_denied": 1,
+  "router_none|voice|FACE_LEARN|permission_denied": 1,
+  "router_none|voice|GUARD_MODE_ON|permission_denied": 1,
+  "router_none|voice|GAME_RPS|permission_denied": 1,
+  "router_none|voice|GAZE_FOCUS|permission_denied": 1,
+  "router_none|voice|PLAY_MUSIC|permission_denied": 1,
+  "router_none|voice|WEB_SEARCH|permission_denied": 1,
+  "router_none|text|WEATHER_LOCATION|permission_denied": 4,
+  "router_none|text|DEFINE|permission_denied": 1,
+  "router_none|text|FACE_LEARN|permission_denied": 1,
+  "router_none|text|GUARD_MODE_ON|permission_denied": 1,
+  "router_none|text|GAME_RPS|permission_denied": 1,
+  "router_none|text|GAZE_FOCUS|permission_denied": 1,
+  "router_none|text|PLAY_MUSIC|permission_denied": 1,
+  "router_none|text|WEB_SEARCH|permission_denied": 1,
+  "router_error|voice|WEATHER_LOCATION|permission_denied": 4,
+  "router_error|voice|DEFINE|permission_denied": 1,
+  "router_error|voice|FACE_LEARN|permission_denied": 1,
+  "router_error|voice|GUARD_MODE_ON|permission_denied": 1,
+  "router_error|voice|GAME_RPS|permission_denied": 1,
+  "router_error|voice|GAZE_FOCUS|permission_denied": 1,
+  "router_error|voice|PLAY_MUSIC|permission_denied": 1,
+  "router_error|voice|WEB_SEARCH|permission_denied": 1,
+  "router_error|text|WEATHER_LOCATION|permission_denied": 4,
+  "router_error|text|DEFINE|permission_denied": 1,
+  "router_error|text|FACE_LEARN|permission_denied": 1,
+  "router_error|text|GUARD_MODE_ON|permission_denied": 1,
+  "router_error|text|GAME_RPS|permission_denied": 1,
+  "router_error|text|GAZE_FOCUS|permission_denied": 1,
+  "router_error|text|PLAY_MUSIC|permission_denied": 1,
+  "router_error|text|WEB_SEARCH|permission_denied": 1,
+  "router_keyword_skill|voice|WEATHER_LOCATION|permission_denied": 4,
+  "router_keyword_skill|voice|DEFINE|permission_denied": 1,
+  "router_keyword_skill|voice|FACE_LEARN|permission_denied": 1,
+  "router_keyword_skill|voice|GUARD_MODE_ON|permission_denied": 1,
+  "router_keyword_skill|voice|GAME_RPS|permission_denied": 1,
+  "router_keyword_skill|voice|GAZE_FOCUS|permission_denied": 1,
+  "router_keyword_skill|voice|PLAY_MUSIC|permission_denied": 1,
+  "router_keyword_skill|voice|WEB_SEARCH|permission_denied": 1,
+  "router_keyword_skill|text|WEATHER_LOCATION|permission_denied": 4,
+  "router_keyword_skill|text|DEFINE|permission_denied": 1,
+  "router_keyword_skill|text|FACE_LEARN|permission_denied": 1,
+  "router_keyword_skill|text|GUARD_MODE_ON|permission_denied": 1,
+  "router_keyword_skill|text|GAME_RPS|permission_denied": 1,
+  "router_keyword_skill|text|GAZE_FOCUS|permission_denied": 1,
+  "router_keyword_skill|text|PLAY_MUSIC|permission_denied": 1,
+  "router_keyword_skill|text|WEB_SEARCH|permission_denied": 1
+ },
+ "blocked": {}
+}

@@ -1,0 +1,11 @@
+{
+  "command": [
+    "C:\\Users\\durga\\Desktop\\my-world\\nikki\\.venv\\Scripts\\python.exe",
+    "scripts/build_package.py",
+    "--format",
+    "check"
+  ],
+  "returncode": 0,
+  "elapsed_s": 0.27518439292907715,
+  "started_epoch": 1798060439.4413073
+}

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html>
+<head><title>Checkout</title></head>
+<body>
+<main>
+<h1>Checkout</h1>
+<form action="/order.html" method="get">
+<label for="name">Full name</label> <input id="name" name="name">
+<label for="email">Email</label> <input id="email" name="email" type="email">
+<label for="country">Country</label>
+<select id="country" name="country"><option>India</option><option>Germany</option><option>Japan</option></select>
+<label for="card">Card number</label> <input id="card" name="cardnumber" autocomplete="cc-number">
+<label for="cvv">CVV</label> <input id="cvv" name="cvv">
+<label><input type="checkbox" name="news"> Send me news</label>
+<button type="submit">Place order</button>
+<button type="button" id="coupon">Apply coupon</button>
+</form>
+<a href="/index.html">Keep shopping</a>
+</main>
+</body>
+</html>

@@ -9,7 +9,7 @@ from nikki.perception.head_gestures.coordinator import (
     _resolve_conflict,
 )
 
-_DT = 1 / 30  # one frame at 30fps
+_DT = 1 / 30
 
 
 def _feed(coordinator: HeadGestureCoordinator, frames, start_t=0.0):
@@ -41,9 +41,6 @@ def _jitter_frames(n, jitter=1.5):
     return [(jitter if i % 2 == 0 else -jitter, 0.0, 0.0) for i in range(n)]
 
 
-# -- single gestures ----------------------------------------------------
-
-
 def test_single_nod_produces_exactly_one_event():
     coordinator = HeadGestureCoordinator()
     events = _feed(coordinator, _nod_frames() + _neutral_frames(20))
@@ -62,17 +59,10 @@ def test_single_shake_produces_exactly_one_event():
 
 def test_two_separate_nods_each_produce_one_event():
     coordinator = HeadGestureCoordinator()
-    # A long neutral gap (> window_size frames) between the two nods so the
-    # first nod's samples are fully evicted from the rolling window before
-    # the second one starts -- a genuinely separate gesture, not a lingering
-    # classification of the first.
     frames = _nod_frames() + _neutral_frames(40) + _nod_frames() + _neutral_frames(20)
     events = _feed(coordinator, frames)
     assert len(events) == 2
     assert all(e.gesture == GESTURE_NOD for e in events)
-
-
-# -- no false positives ---------------------------------------------------
 
 
 def test_random_jitter_produces_no_events():
@@ -88,28 +78,16 @@ def test_neutral_stream_produces_no_events():
 
 
 def test_slow_look_around_produces_no_events():
-    # Same overall shape as a nod, but too slow -- should never confirm.
     coordinator = HeadGestureCoordinator()
     frames = [(0.0, -10.0 * math.sin(math.pi * i / 29), 0.0) for i in range(30)]
     events = _feed(coordinator, frames, start_t=0.0)
-    # 30 frames at 30fps span 1s -- well within evaluate_nod's peak-velocity
-    # gate territory for a slow, deliberate look-down-and-up.
     assert events == []
 
 
-# -- cooldown / edge-triggering -------------------------------------------
-
-
 def test_sustained_nod_shape_does_not_fire_repeatedly_within_cooldown():
-    # Holding the tail of a nod trajectory (near baseline) shouldn't keep
-    # firing -- once the gesture confirms, cooldown suppresses immediate
-    # repeats even as new frames keep arriving.
     coordinator = HeadGestureCoordinator()
     events = _feed(coordinator, _nod_frames() + _neutral_frames(5))
     assert len(events) == 1
-
-
-# -- state introspection ---------------------------------------------------
 
 
 def test_state_is_idle_before_any_input():
@@ -124,13 +102,8 @@ def test_reset_clears_history_and_state():
     coordinator.reset()
     assert coordinator.nod_state == GestureState.IDLE
     assert coordinator.shake_state == GestureState.IDLE
-    # A fresh nod after reset should still be detectable -- reset must not
-    # leave stale cooldown/history behind.
     events = _feed(coordinator, _nod_frames() + _neutral_frames(20))
     assert len(events) == 1
-
-
-# -- conflict resolution (Day 10.4) ----------------------------------------
 
 
 def test_resolve_conflict_passes_through_when_only_one_candidate():

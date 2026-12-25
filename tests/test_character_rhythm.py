@@ -11,13 +11,12 @@ from types import SimpleNamespace
 from nikki.ai import goals, mood_weighting
 from nikki.ai.needs import Needs
 from nikki.ui import bubble as ui
+from nikki.ui import ui_wander
 
 
 def _needs():
     return Needs(path=Path(tempfile.mkdtemp()) / "needs.json")
 
-
-# -- her day -----------------------------------------------------------------
 
 def _signals(hour, **overrides):
     values = dict(
@@ -52,8 +51,6 @@ def test_every_goal_has_a_style():
     assert goals.style_for(None) == goals.style_for("SOMETHING_NEW") == goals.STYLES[goals.WANDER]
 
 
-# -- moods with reasons --------------------------------------------------------
-
 def test_drift_never_picks_a_caused_mood_without_a_cause():
     rng = random.Random(3)
     picks = {mood_weighting.drift_mood("happy", 12, _needs(), set(), rng=rng) for _ in range(500)}
@@ -75,8 +72,6 @@ def test_ordinary_moods_tend_to_hold_and_caused_ones_resolve():
     assert held > 250
     assert all(mood_weighting.drift_mood("grumpy", 12, _needs(), set(), rng=rng) != "grumpy" for _ in range(100))
 
-
-# -- an activity shapes what she does ---------------------------------------
 
 def _bubble(goal, mood="happy"):
     b = ui.Bubble.__new__(ui.Bubble)
@@ -115,7 +110,7 @@ def test_resting_means_staying_put(monkeypatch):
     b._start_new_wander()
     assert b._walks == []
     assert b._actions == ["sit_down"]
-    assert b._timer_ms == [15_000]
+    assert b._timer_ms == [ui_wander._ACTIVITY_RECHECK_MS]
 
 
 def test_wandering_still_walks():

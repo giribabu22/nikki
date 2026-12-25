@@ -14,8 +14,11 @@ from nikki.ui import ui_hand_play, ui_reactions
 
 def _bare_bubble(monkeypatch, **overrides):
     monkeypatch.setattr(ui_hand_play.tts, "say", lambda *_a, **_k: None)
+    monkeypatch.setattr(ui_hand_play.QGuiApplication, "primaryScreen", staticmethod(lambda: None))
     b = ui.Bubble.__new__(ui.Bubble)
+    b.status = "idle"
     b.mood = "happy"
+    b._dancing_until = 0.0
     b._drag_offset = None
     b._facing = 1
     b._turning = False
@@ -61,11 +64,8 @@ def _set_actions(b):
     return [c for c in b._calls if isinstance(c, tuple) and c[0] == "set_action"]
 
 
-# -- pointer target ------------------------------------------------------------------
-
-
 def test_reports_cursor_on_her_with_the_offset_to_her_center(monkeypatch):
-    b = _bare_bubble(monkeypatch)  # frame (100, 500, 96x104): center (147, 551)
+    b = _bare_bubble(monkeypatch)
     monkeypatch.setattr(ui_hand_play.QCursor, "pos", staticmethod(lambda: QPoint(140, 550)))
     b._report_hand_target()
     assert b.worker.state.hand_play.pointer_target == (True, True, 7.0, 1.0)
@@ -94,16 +94,13 @@ def test_reports_neither_when_far_or_hidden(monkeypatch):
     assert hidden.worker.state.hand_play.pointer_target == (False, False, 0.0, 0.0)
 
 
-# -- rotate ----------------------------------------------------------------------------
-
-
 def test_turn_plays_the_turn_clip_then_flips(monkeypatch):
     monkeypatch.setattr(sprites, "TURN", ["t0.png", "t1.png"])
     b = _bare_bubble(monkeypatch)
     b._on_hand_turn(direction=-1)
     turn = _set_actions(b)[0]
     assert turn[1] == "turn"
-    assert b._facing == 1  # not until the clip finishes
+    assert b._facing == 1
     turn[2]()
     assert b._facing == -1
     assert b._turning is False
@@ -115,14 +112,11 @@ def test_turn_toward_the_current_facing_does_nothing(monkeypatch):
     assert b._calls == []
 
 
-# -- scale -----------------------------------------------------------------------------
-
-
 def test_scale_resizes_from_her_feet_and_saves_when_done(monkeypatch):
     b = _bare_bubble(monkeypatch)
     b._on_hand_scale(factor=1.5)
     assert (b._geo["w"], b._geo["h"]) == (int(sprites.FRAME_SIZE[0] * 1.5), int(sprites.FRAME_SIZE[1] * 1.5))
-    assert b._geo["y"] + b._geo["h"] == 500 + 104  # bottom edge didn't move
+    assert b._geo["y"] + b._geo["h"] == 500 + 104
     assert b._saved_sizes == []
     b._on_hand_scale(factor=1.5, done=True)
     assert b._saved_sizes == [1.5]
@@ -142,9 +136,6 @@ def test_scale_done_without_a_resize_keeps_the_preset(monkeypatch):
     assert b._saved_sizes == []
 
 
-# -- animate ---------------------------------------------------------------------------
-
-
 def test_animate_steps_through_poses_the_skin_has(monkeypatch):
     for _name, attr, _hold in ui_hand_play._HAND_POSES:
         monkeypatch.setattr(sprites, attr, [])
@@ -155,15 +146,12 @@ def test_animate_steps_through_poses_the_skin_has(monkeypatch):
     b._on_hand_animate(step=1)
     assert (b._forced_action, b._forced_clip) == ("happy", ["h.png"])
     b._on_hand_animate(step=1)
-    assert (b._forced_action, b._forced_clip) == ("bow", ["b1.png"])  # held on its last frame
+    assert (b._forced_action, b._forced_clip) == ("bow", ["b1.png"])
     b._on_hand_animate(step=1)
-    assert b._forced_action == "idle"  # wrapped around
+    assert b._forced_action == "idle"
     b._on_hand_animate(step=-1)
     assert b._forced_action == "bow"
     assert ("apply_pose", "bow") in b._calls
-
-
-# -- lifecycle -------------------------------------------------------------------------
 
 
 def test_stopping_saves_size_and_ends_the_pose(monkeypatch):
@@ -176,9 +164,6 @@ def test_stopping_saves_size_and_ends_the_pose(monkeypatch):
     assert b._hand_play_mode is None
     assert b._saved_sizes == [1.2]
     assert "cancel_pose" in b._calls
-
-
-# -- held-shape reactions --------------------------------------------------------------
 
 
 def test_every_hand_play_shape_has_a_reaction_row():

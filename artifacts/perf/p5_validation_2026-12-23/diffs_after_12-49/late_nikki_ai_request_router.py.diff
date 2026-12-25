@@ -1,0 +1,443 @@
+--- /c/Users/durga/AppData/Local/Temp/claude/s/858937751965/scratchpad/snap/nikki/ai/request_router.py	2026-12-23 17:44:41.092071600 +0530
++++ /c/Users/durga/AppData/Local/Temp/claude/s/858937751965/scratchpad/cur/nikki/ai/request_router.py	2026-12-23 17:44:41.155920000 +0530
+@@ -1,6 +1,9 @@
+ from __future__ import annotations
+ 
+ import collections
++import json
++import math
++import os
+ import re
+ import shutil
+ import subprocess
+@@ -12,20 +15,29 @@
+ 
+ import requests
+ 
+-from nikki.core import debug_log, settings
++from nikki.core import debug_log, resources, settings
+ from nikki.core.child_env import child_env
+ 
+ OLLAMA_URL = "http://127.0.0.1:11434"
+ BUDGET_S = 3.0
+-KEEP_ALIVE = "30m"
++KEEP_ALIVE = "5m"
+ GPU_PREFERRED = ("qwen2.5:7b-instruct", "qwen2.5:7b")
+ CPU_FALLBACK = ("qwen2.5:3b", "qwen2.5:3b-instruct")
+ GPU_FREE_NEEDED_MB = 5500
+ _MODEL_TTL_S = 300.0
+ _HISTORY_TURNS = 4
++_NUM_PREDICT = 120
++_MIN_NUM_CTX = 1024
++_CONTEXT_WARN_RATIO = 0.85
++_BUDGET_MARGIN_TOKENS = 128
+ 
+ _EXCLUDED_TOOLS = frozenset({"ask_user", "propose_later"})
+ _REFERS_RE = re.compile(r"\b(?:it|that|this|these|those|him|his|her|hers|them|their|there|same)\b", re.IGNORECASE)
++_SHORTLIST_DEFAULT_LIMIT = 12
++_SHORTLIST_MIN_LIMIT = 4
++_SHORTLIST_FALSE = frozenset({"0", "false", "no", "off"})
++_SHORTLIST_PINNED = frozenset({"use_skill"})
++_SHORTLIST_TOKEN_RE = re.compile(r"[a-z0-9]+")
+ 
+ SYSTEM_PROMPT = (
+     "You decide what Nikki, a Windows desktop assistant, should do with the user's message. "
+@@ -114,6 +126,165 @@
+     return planner._permitted(tools)
+ 
+ 
++def _shortlist_enabled() -> bool:
++    raw = os.getenv("NIKKI_ROUTER_SHORTLIST", "").strip().lower()
++    if not raw:
++        return True
++    return raw not in _SHORTLIST_FALSE
++
++
++def _shortlist_limit(limit: int | None) -> int:
++    if limit is not None:
++        return max(_SHORTLIST_MIN_LIMIT, int(limit))
++    raw = os.getenv("NIKKI_ROUTER_SHORTLIST_LIMIT", "").strip()
++    if raw:
++        try:
++            parsed = int(raw)
++            if parsed >= _SHORTLIST_MIN_LIMIT:
++                return parsed
++        except ValueError:
++            pass
++    return _SHORTLIST_DEFAULT_LIMIT
++
++
++def _shortlist_tokens(text: str) -> set[str]:
++    from nikki.ai import topic
++
++    return {
++        tok for tok in _SHORTLIST_TOKEN_RE.findall((text or "").lower())
++        if len(tok) > 1 and tok not in topic._STOP
++    }
++
++
++def _param_text(schema: Any) -> str:
++    if not isinstance(schema, dict):
++        return ""
++    parts: list[str] = []
++    props = schema.get("properties")
++    if isinstance(props, dict):
++        for key, prop in props.items():
++            parts.append(str(key).replace("_", " "))
++            if isinstance(prop, dict):
++                enum_vals = prop.get("enum")
++                if isinstance(enum_vals, list):
++                    parts.extend(str(v) for v in enum_vals if v is not None)
++                if "properties" in prop or "items" in prop:
++                    parts.append(_param_text(prop))
++    items = schema.get("items")
++    if isinstance(items, dict):
++        parts.append(_param_text(items))
++    return " ".join(parts)
++
++
++def _semantic_abilities(text: str, context: str) -> list[tuple[float, set[str]]]:
++    try:
++        from nikki.ai import capabilities
++
++        if not capabilities.semantic_ready():
++            return []
++        ranked = capabilities.scored(text, context)
++        offer = capabilities.SEMANTIC_OFFER
++    except Exception:
++        return []
++    out: list[tuple[float, set[str]]] = []
++    for score, ability in ranked[:8]:
++        if score < offer:
++            break
++        label = f"{ability.name.replace('_', ' ')} {ability.description}"
++        tokens = _shortlist_tokens(label)
++        if tokens:
++            out.append((float(score), tokens))
++    return out
++
++
++def _score_tool(
++    tool: dict,
++    q_tokens: set[str],
++    sem_abilities: list[tuple[float, set[str]]],
++) -> float:
++    fn = tool.get("function") if isinstance(tool, dict) else None
++    if not isinstance(fn, dict):
++        return 0.0
++    name_text = str(fn.get("name") or "").replace("_", " ").lower()
++    desc_text = str(fn.get("description") or "").lower()
++    param_text = _param_text(fn.get("parameters")).lower()
++    name_tokens = _shortlist_tokens(name_text)
++    desc_tokens = _shortlist_tokens(desc_text)
++    param_tokens = _shortlist_tokens(param_text)
++
++    score = 0.0
++    for tok in q_tokens:
++        if tok in name_tokens:
++            score += 6.0
++        elif len(tok) >= 4 and tok in name_text:
++            score += 4.0
++        if tok in param_tokens:
++            score += 3.0
++        elif len(tok) >= 4 and tok in param_text:
++            score += 1.0
++        if tok in desc_tokens:
++            score += 2.0
++        elif len(tok) >= 4 and tok in desc_text:
++            score += 1.0
++
++    if sem_abilities:
++        best_sem = 0.0
++        for ab_score, ab_tokens in sem_abilities:
++            name_hits = len(ab_tokens & name_tokens)
++            desc_hits = len(ab_tokens & desc_tokens)
++            if name_hits or desc_hits:
++                bonus = ab_score * (2.0 * name_hits + 0.5 * desc_hits)
++                if bonus > best_sem:
++                    best_sem = bonus
++        score += min(5.0, best_sem)
++
++    return score
++
++
++def shortlist_tools(
++    text: str,
++    tools: list[dict],
++    *,
++    context: str = "",
++    limit: int | None = None,
++) -> list[dict]:
++    """Deterministically narrow router tools while keeping original order and recall safety."""
++    if not _shortlist_enabled():
++        return tools
++    cap = _shortlist_limit(limit)
++    if not tools or len(tools) <= cap:
++        return tools
++    cleaned = (text or "").strip()
++    if not cleaned:
++        return tools
++    if (context or "").strip() and _REFERS_RE.search(cleaned):
++        return tools
++    q_tokens = _shortlist_tokens(cleaned)
++    sem_abilities = _semantic_abilities(cleaned, context)
++    if not q_tokens and not sem_abilities:
++        return tools
++
++    pinned: list[int] = []
++    scored: list[tuple[float, int]] = []
++    for idx, tool in enumerate(tools):
++        fn = tool.get("function") if isinstance(tool, dict) else None
++        name = str((fn or {}).get("name") or "")
++        if name in _SHORTLIST_PINNED:
++            pinned.append(idx)
++            continue
++        scored.append((_score_tool(tool, q_tokens, sem_abilities), idx))
++
++    if not scored or max(s for s, _i in scored) <= 0.0:
++        return tools
++
++    keep = set(pinned[:cap])
++    remaining = max(0, cap - len(keep))
++    scored.sort(key=lambda pair: (-pair[0], pair[1]))
++    for _s, idx in scored[:remaining]:
++        keep.add(idx)
++    return [tools[idx] for idx in sorted(keep)]
++
++
+ def _installed_models() -> list[str]:
+     from nikki.ai import ollama_manager
+ 
+@@ -185,7 +356,41 @@
+     return any(_same(p, m) for p in GPU_PREFERRED for m in loaded)
+ 
+ 
+-def warm(model: str | None = None) -> threading.Event | None:
++def keep_alive() -> str:
++    """Ollama keep_alive duration for the request router (override or profile)."""
++    raw = os.getenv("NIKKI_ROUTER_KEEP_ALIVE", "").strip()
++    if raw:
++        return raw
++    return resources.execution_profile().router_keep_alive
++
++
++def evict(model: Optional[str] = None, *, timeout: float = 3.0) -> bool:
++    """Safely ask Ollama to unload a router model immediately. Never raises."""
++    try:
++        name = (model if model is not None else router_model()).strip()
++    except Exception as exc:
++        debug_log.log("ai_router", action="evict_failed", model=model or "", error=type(exc).__name__)
++        return False
++    if not name:
++        return False
++    try:
++        resp = requests.post(
++            f"{OLLAMA_URL}/api/generate",
++            json={"model": name, "keep_alive": 0},
++            timeout=timeout,
++        )
++        resp.raise_for_status()
++        debug_log.log("ai_router", action="evicted", model=name)
++        return True
++    except Exception as exc:
++        debug_log.log("ai_router", action="evict_failed", model=name, error=type(exc).__name__)
++        return False
++
++
++def warm(model: str | None = None, *, force: bool = False) -> threading.Event | None:
++    if not force and not resources.execution_profile().warm_router_on_startup:
++        debug_log.log("ai_router", action="warm", status="deferred", model=model or "")
++        return None
+     try:
+         from nikki.ai import capabilities
+ 
+@@ -195,6 +400,7 @@
+     name = model or router_model()
+     if not name:
+         return None
++    ka = keep_alive()
+     with _lock:
+         if name in _warming:
+             return _warm_events.get(name)
+@@ -204,8 +410,8 @@
+ 
+     def _run() -> None:
+         try:
+-            requests.post(f"{OLLAMA_URL}/api/generate", json={"model": name, "keep_alive": KEEP_ALIVE}, timeout=120)
+-            debug_log.log("ai_router", action="warmed", model=name)
++            requests.post(f"{OLLAMA_URL}/api/generate", json={"model": name, "keep_alive": ka}, timeout=120)
++            debug_log.log("ai_router", action="warmed", model=name, keep_alive=ka)
+         except Exception as exc:
+             debug_log.log("ai_router", action="warm_failed", model=name, error=str(exc))
+         finally:
+@@ -217,7 +423,50 @@
+     return done_ev
+ 
+ 
+-def _messages(text: str, history: Optional[list[dict]], topic: str = "") -> list[dict]:
++def context_tokens() -> int:
++    """Explicit Ollama context window for the router (profile-aware)."""
++    raw = os.getenv("NIKKI_ROUTER_NUM_CTX", "").strip()
++    if raw:
++        try:
++            parsed = int(raw)
++            if parsed >= _MIN_NUM_CTX:
++                return parsed
++        except ValueError:
++            pass
++    return resources.execution_profile().router_num_ctx
++
++
++def _estimate_tokens(value: Any) -> int:
++    """Conservative char-based token estimate (no tokenizer dependency)."""
++    if value is None:
++        return 0
++    if isinstance(value, str):
++        chars = len(value)
++    else:
++        chars = len(json.dumps(value, ensure_ascii=False))
++    return math.ceil(chars / 4)
++
++
++def _build_messages(text: str, topic_line: str, turns: list[tuple[str, str]]) -> list[dict]:
++    if not turns:
++        content = f"{topic_line}New message, decide only about this: {text}" if topic_line else text
++        return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": content}]
++    lines = "\n".join(f"{'User' if role == 'user' else 'Nikki'}: {content}" for role, content in turns)
++    content = topic_line + (
++        "Earlier conversation, already handled. Use it only to resolve words like it, that, him, her or there "
++        f"in the new message; never act on it:\n{lines}\n\nNew message, decide only about this: {text}"
++    )
++    return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": content}]
++
++
++def _messages(
++    text: str,
++    history: Optional[list[dict]],
++    topic: str = "",
++    *,
++    max_ctx: int | None = None,
++    tools: Optional[list[dict]] = None,
++) -> list[dict]:
+     if not (_REFERS_RE.search(text) or topic):
+         history = None
+     topic_line = f"Conversation topic so far: {topic}.\n\n" if topic else ""
+@@ -228,28 +477,62 @@
+             turns.append((role, " ".join(content.split())[:200]))
+     if turns and turns[-1][0] == "user" and turns[-1][1].lower() == " ".join(text.split()).lower():
+         turns.pop()
+-    if not turns:
+-        content = f"{topic_line}New message, decide only about this: {text}" if topic_line else text
+-        return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": content}]
+-    lines = "\n".join(f"{'User' if role == 'user' else 'Nikki'}: {content}" for role, content in turns)
+-    content = topic_line + (
+-        "Earlier conversation, already handled. Use it only to resolve words like it, that, him, her or there "
+-        f"in the new message; never act on it:\n{lines}\n\nNew message, decide only about this: {text}"
++    ctx = context_tokens() if max_ctx is None else max_ctx
++    tool_tokens = _estimate_tokens(tools) if tools else 0
++    budget = ctx - _NUM_PREDICT - _BUDGET_MARGIN_TOKENS - tool_tokens
++    messages = _build_messages(text, topic_line, turns)
++    trimmed = 0
++    while turns and _estimate_tokens(messages) > budget:
++        turns.pop(0)
++        trimmed += 1
++        messages = _build_messages(text, topic_line, turns)
++    est_total = _estimate_tokens(messages) + tool_tokens + _NUM_PREDICT
++    if trimmed:
++        debug_log.log(
++            "ai_router", action="context_budget", status="trimmed_history",
++            trimmed=trimmed, num_ctx=ctx, est_tokens=est_total,
++        )
++    elif tools is not None and est_total > ctx:
++        debug_log.log(
++            "ai_router", action="context_budget", status="est_overflow",
++            num_ctx=ctx, est_tokens=est_total,
++        )
++    return messages
++
++
++def _note_prompt_tokens(model: str, data: dict, num_ctx: int) -> None:
++    raw = data.get("prompt_eval_count")
++    if not isinstance(raw, int) or raw <= 0:
++        return
++    projected = raw + _NUM_PREDICT
++    if projected > num_ctx:
++        status = "overflow"
++    elif projected >= int(num_ctx * _CONTEXT_WARN_RATIO):
++        status = "near_limit"
++    else:
++        return
++    debug_log.log(
++        "ai_router", action="context_budget", status=status, model=model,
++        num_ctx=num_ctx, prompt_tokens=raw, num_predict=_NUM_PREDICT,
+     )
+-    return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": content}]
+ 
+ 
+ def _ollama_chat(model: str, messages: list[dict], tools: list[dict], timeout: float) -> dict:
++    num_ctx = context_tokens()
+     resp = requests.post(
+         f"{OLLAMA_URL}/api/chat",
+         json={
+-            "model": model, "messages": messages, "tools": tools, "stream": False, "keep_alive": KEEP_ALIVE,
+-            "options": {"temperature": 0, "num_predict": 120},
++            "model": model, "messages": messages, "tools": tools, "stream": False, "keep_alive": keep_alive(),
++            "options": {"temperature": 0, "num_predict": _NUM_PREDICT, "num_ctx": num_ctx},
+         },
+         timeout=timeout,
+     )
+     resp.raise_for_status()
+-    return resp.json().get("message") or {}
++    data = resp.json()
++    if isinstance(data, dict):
++        _note_prompt_tokens(model, data, num_ctx)
++        return data.get("message") or {}
++    return {}
+ 
+ 
+ def parse_all(message: dict, names: set[str]) -> list[tuple[str, dict]]:
+@@ -283,21 +566,35 @@
+     name = model if model is not None else router_model()
+     if not name:
+         return None
+-    if require_loaded and chat_fn is _ollama_chat and not any(_same(name, m) for m in loaded_models()):
+-        done_ev = warm(name)
+-        if done_ev is not None:
+-            done_ev.wait(timeout=min(1.5, float(timeout)))
+-        if not any(_same(name, m) for m in loaded_models()):
+-            _note(text, "not_loaded", "", 0.0, name)
+-            return None
++    if chat_fn is _ollama_chat:
++        profile = resources.execution_profile()
++        need_gpu_check = not profile.allow_cpu_router
++        if need_gpu_check or require_loaded:
++            loaded = loaded_models()
++            is_loaded = any(_same(name, m) for m in loaded)
++            if need_gpu_check and not is_loaded and gpu_free_mb() < profile.gpu_free_needed_mb:
++                _note(text, "gpu_unavailable", "", 0.0, name)
++                return None
++            if require_loaded and not is_loaded:
++                done_ev = warm(name, force=True)
++                if done_ev is not None:
++                    done_ev.wait(timeout=min(1.5, float(timeout)))
++                if not any(_same(name, m) for m in loaded_models()):
++                    _note(text, "not_loaded", "", 0.0, name)
++                    return None
+     tools = route_tools()
+-    skill = _skill_tool(text, _previous_user(history, text))
++    prev_user = _previous_user(history, text)
++    skill = _skill_tool(text, prev_user)
+     if skill is not None:
+         tools = tools + [skill]
++    before_count = len(tools)
++    tools = shortlist_tools(text, tools, context=prev_user)
++    if len(tools) < before_count:
++        debug_log.log("ai_router", action="shortlist", before=before_count, after=len(tools))
+     names = {t["function"]["name"] for t in tools}
+     started = time.monotonic()
+     try:
+-        message = chat_fn(name, _messages(text, history, topic), tools, timeout)
++        message = chat_fn(name, _messages(text, history, topic, tools=tools), tools, timeout)
+     except Exception as exc:
+         debug_log.log("ai_router", action="error", model=name, error=type(exc).__name__)
+         _note(text, "error", "", time.monotonic() - started, name)

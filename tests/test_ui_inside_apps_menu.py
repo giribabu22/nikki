@@ -63,14 +63,14 @@ def test_menu_when_on_runs_each_command_through_the_normal_path(monkeypatch):
     for action in actions:
         action.slot()
     assert submitted == [phrase for _label, phrase in MenuMixin._INSIDE_APPS_MENU]
-    assert opened == ["chat"]  # "Click or type something..." opens the typing bar
+    assert opened == ["chat"]
 
 
 @pytest.mark.parametrize("phrase", [p for _l, p in MenuMixin._INSIDE_APPS_MENU])
 def test_every_menu_phrase_reaches_a_read_only_ui_intent(phrase):
     intent, _ = REGISTRY.match(phrase)
     assert intent.name in ("UI_LIST_CONTROLS", "UI_READ_CONTROL", "UI_REPORT")
-    assert intent.risk.value == "low"  # nothing in the menu clicks or types without asking
+    assert intent.risk.value == "low"
 
 
 def test_menu_when_off_points_to_setup(monkeypatch):

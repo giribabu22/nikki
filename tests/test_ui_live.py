@@ -80,11 +80,8 @@ def explorer(tmp_path):
     try:
         yield win
     finally:
-        if win32_windows.window_info(win.hwnd) is not None:  # close only the window we opened
+        if win32_windows.window_info(win.hwnd) is not None:
             auto.ControlFromHandle(win.hwnd).GetWindowPattern().Close()
-
-
-# -- Discovery -------------------------------------------------------------------
 
 
 def test_lists_the_forms_controls_and_spots_the_password_field(form):
@@ -94,9 +91,6 @@ def test_lists_the_forms_controls_and_spots_the_password_field(form):
     controls = {c["name"]: c for c in res.data["controls"]}
     assert {"Notes", "Password", "Status", "Apply", "Delete everything", "Hang"} <= controls.keys()
     assert controls["Password"]["is_password"] and not controls["Notes"]["is_password"]
-
-
-# -- Typing and reading ----------------------------------------------------------
 
 
 def test_type_verify_refuse_overwrite_then_replace(form):
@@ -124,9 +118,6 @@ def test_read_only_field_is_read_but_not_typed_into(form):
 
     assert ui.read_control(form.win, "status").data["value"] == "ready"
     assert ui.type_into_control(form.win, "status", "x", replace=True).data["error"] == "read_only"
-
-
-# -- Clicking ----------------------------------------------------------------------
 
 
 def test_click_is_verified_against_the_real_window(form):
@@ -170,9 +161,6 @@ def test_title_bar_buttons_are_refused(form, caption):
     assert _title(form.win) == FORM_TITLE
 
 
-# -- Reliability -------------------------------------------------------------------
-
-
 def test_hung_app_times_out_keeps_other_threads_running_and_recovers(form, explorer, monkeypatch):
     from nikki.automation import ui_automation as ui
 
@@ -181,7 +169,7 @@ def test_hung_app_times_out_keeps_other_threads_running_and_recovers(form, explo
     ticks = []
     stop = threading.Event()
 
-    def ticker():  # stands in for the Qt thread: must keep running throughout
+    def ticker():
         while not stop.is_set():
             ticks.append(time.monotonic())
             time.sleep(0.05)
@@ -194,10 +182,10 @@ def test_hung_app_times_out_keeps_other_threads_running_and_recovers(form, explo
     stop.set()
     assert not hung.ok and hung.data["error"] == "timeout"
     assert not still_hung.ok and still_hung.data["error"] == "timeout"
-    assert elapsed < 8.0  # two deadlines, not two 12-second hangs
+    assert elapsed < 8.0
     gaps = [b - a for a, b in zip(ticks, ticks[1:])]
-    assert gaps and max(gaps) < 0.5  # nothing held the interpreter while the app hung
-    other = ui.list_controls(explorer)  # a fresh helper serves the next app at once
+    assert gaps and max(gaps) < 0.5
+    other = ui.list_controls(explorer)
     assert other.ok
 
 
@@ -220,9 +208,6 @@ def test_explorer_folder_click_is_verified_by_navigation(explorer):
     assert res.ok and res.verified
     assert _title(explorer).startswith("sub_a")
     assert ui.click_control(explorer, "close").data["error"] == "window_chrome"
-
-
-# -- The whole voice pipeline ---------------------------------------------------------
 
 
 @pytest.fixture
@@ -254,7 +239,7 @@ def test_voice_yes_after_the_window_changed_does_nothing(form, voice):
 
     voice.say("type hello into the notes in nikki test form")
     assert voice.spoken[-1] == 'Should I type "hello" into the notes in Powershell?'
-    ui.click_control(form.win, "option a")  # the window changes before the answer
+    ui.click_control(form.win, "option a")
     voice.say("yes")
     assert "changed since I asked" in voice.spoken[-1]
     assert ui.read_control(form.win, "notes").data["value"] == ""

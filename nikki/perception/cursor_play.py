@@ -12,16 +12,21 @@ from __future__ import annotations
 import math
 from collections import deque
 
-WINDOW_S = 2.0  # how far back the movement is measured
-MIN_NEAR_S = 1.2  # must stay near at least this long within the window
-MIN_TRAVEL_PX = 300.0  # and move at least this far while near
+WINDOW_S = 2.0
+MIN_NEAR_S = 1.2
+MIN_TRAVEL_PX = 300.0
 COOLDOWN_S = 45.0
 
 
 class CursorPlayDetector:
     def __init__(self) -> None:
-        self._samples: deque[tuple[float, float, float]] = deque()  # (t, x, y) while near
+        self._samples: deque[tuple[float, float, float]] = deque()
         self._last_fired = float("-inf")
+
+    def reset(self) -> None:
+        """Forget the movement so far (the cursor was busy carrying her,
+        not playing) without touching the cooldown."""
+        self._samples.clear()
 
     def feed(self, now: float, x: float, y: float, near: bool) -> bool:
         """One cursor sample. True exactly when an invitation to play is

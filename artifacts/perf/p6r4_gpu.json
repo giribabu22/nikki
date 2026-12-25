@@ -1,0 +1,64 @@
+{
+  "schema": "nikki-perf-baseline/1",
+  "mode": "gpu",
+  "label": "p6r4-gpu",
+  "created": "2026-12-23T13:37:33+00:00",
+  "git": {
+    "commit": "689e0881",
+    "tracked_changes": 6759,
+    "source": "working tree"
+  },
+  "system": {
+    "os": "Windows-10-10.0.26300-SP0",
+    "python": "3.11.15",
+    "cpu": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+    "cpu_physical": 14,
+    "cpu_logical": 20,
+    "ram_total_gb": 31.7,
+    "ram_available_gb": 4.9,
+    "power_plan": "Balanced",
+    "battery": {
+      "percent": 0,
+      "plugged": true
+    }
+  },
+  "gpu": {
+    "available": true,
+    "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "memory_total": 8188.0,
+    "memory_used": 0.0,
+    "memory_free": 7956.0,
+    "pstate": "P3",
+    "clocks_sm": 1890.0,
+    "clocks_max_sm": 3105.0,
+    "power_draw": 10.23,
+    "utilization_gpu": 0.0,
+    "temperature_gpu": 63.0,
+    "reasons_mask": 36,
+    "throttle": [
+      "sw_power_cap",
+      "sw_thermal"
+    ]
+  },
+  "gpu_performance": {
+    "active_reasons": [
+      "SW Power Cap",
+      "SW Thermal Slowdown"
+    ]
+  },
+  "ollama": {
+    "running": false,
+    "models": []
+  },
+  "metrics": {
+    "gpu.vram_used_mib": 0.0,
+    "gpu.vram_total_mib": 8188.0,
+    "gpu.clocks_sm_mhz": 1890.0
+  },
+  "gpu_verdict": {
+    "state": "unverified",
+    "provisional": true,
+    "busy_samples": 0
+  },
+  "provisional": true
+}

@@ -37,9 +37,9 @@ def test_the_transcript_is_trimmed_to_the_newest_lines_past_the_cap(files, monke
 
     lines = log.read_text(encoding="utf-8").splitlines()
     assert log.stat().st_size <= 200
-    assert lines[-1] == "line number 059"  # the newest survives
-    assert "line number 000" not in lines  # the oldest went
-    assert all(line.startswith("line number ") for line in lines)  # cut on a line boundary
+    assert lines[-1] == "line number 059"
+    assert "line number 000" not in lines
+    assert all(line.startswith("line number ") for line in lines)
 
 
 def test_a_file_under_the_cap_is_left_alone(files, monkeypatch):
@@ -66,4 +66,22 @@ def test_forget_all_erases_transcript_and_word_counts(files):
     history.record("my secret plan")
     history.forget_all()
     assert not log.exists() and not freq.exists()
-    history.forget_all()  # nothing there: no error
+    history.forget_all()
+
+
+def test_forget_today_removes_only_todays_entries_and_updates_word_counts(files):
+    from datetime import datetime
+
+    log, freq = files
+    yday_ts = datetime(2026, 12, 13, 15, 0).timestamp()
+    today_ts = datetime(2026, 12, 14, 10, 0).timestamp()
+
+    history.record("open chrome", now=yday_ts)
+    history.record("open secret", now=today_ts)
+
+    removed = history.forget_today(now=today_ts)
+    assert removed == 1
+    assert log.read_text(encoding="utf-8") == "open chrome\n"
+    counts = json.loads(freq.read_text(encoding="utf-8"))
+    assert counts == {"open": 1, "chrome": 1}
+    assert history.forget_today(now=today_ts) == 0

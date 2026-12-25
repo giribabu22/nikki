@@ -1,0 +1,9 @@
+{
+ "purpose": "Evaluation-only files. Never use them, or paraphrases generated from them, as training data. scripts/conversation_benchmark.py check reports any change.",
+ "frozen_on": "2026-12-21",
+ "files": {
+  "tests/fixtures/ai_routing_cases.jsonl": "9c29ae7316ce1084c0488c04f47a47c8b5ad87cc858052a0ca2f9686d3069489",
+  "tests/fixtures/routing_cases.jsonl": "d9eb8aa19bc8340e64b046cd0283407c1b31041333b988feaf500c864224cb2a",
+  "tests/fixtures/conversation_benchmark/unseen_v1.jsonl": "500d204f1143b9c972bddc87f5b87ad8e81eead4bca35a8375d338542cea8557"
+ }
+}

@@ -1,0 +1,67 @@
+[
+  {
+    "check": "binds-loopback-only",
+    "ok": true,
+    "evidence": "listen=[('127.0.0.1', 63726)]"
+  },
+  {
+    "check": "no-token-rejected",
+    "ok": true,
+    "evidence": "status=401"
+  },
+  {
+    "check": "wrong-token-rejected",
+    "ok": true,
+    "evidence": "status=401"
+  },
+  {
+    "check": "non-bearer-scheme-rejected",
+    "ok": true,
+    "evidence": "status=401"
+  },
+  {
+    "check": "valid-token-accepted",
+    "ok": true,
+    "evidence": "status=200"
+  },
+  {
+    "check": "health-has-no-token-echo",
+    "ok": true,
+    "evidence": ""
+  },
+  {
+    "check": "api-cannot-approve-high-tier",
+    "ok": true,
+    "evidence": "status=403 body={\"detail\":\"Local voice or dialog approval required\"}"
+  },
+  {
+    "check": "high-tier-still-pending-after-api-attempt",
+    "ok": true,
+    "evidence": "decision=pending decided_via=None"
+  },
+  {
+    "check": "api-can-deny-high-tier",
+    "ok": true,
+    "evidence": "status=200"
+  },
+  {
+    "check": "api-cannot-approve-forbidden",
+    "ok": true,
+    "evidence": "status=409"
+  },
+  {
+    "check": "dialog-cannot-approve-forbidden",
+    "ok": true,
+    "evidence": "decide_returned=False"
+  },
+  {
+    "check": "memory-api-blocked-without-personal-info",
+    "ok": true,
+    "evidence": "status=403"
+  },
+  {
+    "check": "server-stops-cleanly",
+    "ok": true,
+    "evidence": ""
+  }
+]

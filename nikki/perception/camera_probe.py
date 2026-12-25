@@ -1,4 +1,4 @@
-"""Dev utility: `python -m nikki.camera_probe` -- opens each camera index in
+"""Dev utility: `python -m nikki.perception.camera_probe` -- opens each camera index in
 turn and shows a live preview window labeled with its index, so you can see
 which index is actually your external webcam (vs. the laptop's built-in one)
 before setting NIKKI_CAMERA_INDEX in .env. Not imported by the app itself.
@@ -14,8 +14,8 @@ import sys
 
 import cv2
 
-_MAX_INDEX = 5  # probe 0..5; more than almost anyone will ever have plugged in
-_PREVIEW_SECONDS = 4  # per index, per backend -- long enough to glance and compare
+_MAX_INDEX = 5
+_PREVIEW_SECONDS = 4
 
 
 def _try_open(index: int, backend, backend_name: str) -> None:

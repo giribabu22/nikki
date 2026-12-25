@@ -1,4 +1,4 @@
-"""Regression test: nikki/ui_speech.py's _say_ambient passes mood/
+"""Regression test: nikki/ui/ui_speech.py's _say_ambient passes mood/
 personality traits AND the Performance Controller's body action + priority
 through to tts.say (Character 2.0 Phase 10 + the performance-sync work)
 instead of a bare tts.say(text). tts.say itself is stubbed so no real
@@ -31,9 +31,7 @@ def test_say_ambient_passes_mood_and_traits_to_tts(monkeypatch):
     monkeypatch.setattr(tts, "say", _record_say(calls))
     b = _bare_bubble(mood="excited")
     b._say_ambient("Woo!")
-    time.sleep(0.05)  # spoken on a daemon thread
-    # The emotion selects the whole performance: voice mood, the matrix's
-    # body action (excited -> cheer), its priority tier, and its intensity.
+    time.sleep(0.05)
     assert calls == [("Woo!", "excited", {"mischievous": 0.7}, "cheer", "reacting", 0.9)]
 
 
@@ -43,7 +41,7 @@ def test_say_ambient_mood_override_wins_for_that_one_line(monkeypatch):
     follow the override, not the ambient mood."""
     calls = []
     monkeypatch.setattr(tts, "say", _record_say(calls))
-    b = _bare_bubble(mood="happy")  # ambient mood: happy
+    b = _bare_bubble(mood="happy")
     b._say_ambient("Gotcha!", mood="excited")
     time.sleep(0.05)
     assert calls == [("Gotcha!", "excited", {"mischievous": 0.7}, "cheer", "reacting", 0.9)]

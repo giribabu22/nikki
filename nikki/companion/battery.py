@@ -1,5 +1,10 @@
-"""Battery commentary. Unchanged from the original -- psutil is already
-cross-platform and had nothing to do with Selenium."""
+"""Battery commentary: only when the charge matters to you.
+
+Plugging in or unplugging is something you just did, so she doesn't
+narrate it unless the charge is low enough to be worth a word. "Fully
+charged" is only said after a charge she actually saw happen, not when
+the laptop was already sitting at 100% when she started.
+"""
 from __future__ import annotations
 
 import random
@@ -9,23 +14,25 @@ import psutil
 
 from nikki.interaction import tts
 
+_MENTION_PLUG_IN_BELOW = 30
+_MENTION_UNPLUG_AT_OR_BELOW = 40
+_LOW_AT_OR_BELOW = 15
+
 _CHARGING = [
-    "the charger is plugged in.",
-    "you've got it on charge.",
+    "Good call plugging in, the battery was down to {percent} percent.",
+    "Charging now. It was at {percent} percent.",
 ]
 _UNPLUGGED = [
-    "the charger's been unplugged.",
-    "you're running on battery now.",
+    "Running on battery now, and it's at {percent} percent.",
+    "Off the charger with {percent} percent left.",
 ]
 _LOW = [
-    "my battery is running low, could you find a charger?",
-    "I'm in need of a charger, my battery is critically low.",
+    "The battery's down to {percent} percent. Could you plug in the charger?",
+    "Only {percent} percent battery left. Time to find the charger.",
 ]
 _FULL = [
-    "By the way, the battery's fully charged -- you can unplug the charger whenever.",
+    "By the way, the battery's fully charged. You can unplug the charger whenever.",
 ]
-# The full-charge note is routine: it waits until she hasn't spoken for this
-# long, instead of tacking itself onto the end of whatever she just said.
 _LULL_S = 30.0
 
 
@@ -34,6 +41,7 @@ class BatteryMonitor:
         self._plugged: bool | None = None
         self._low_warned = False
         self._full_warned = False
+        self._saw_charging = False
 
     def check(self) -> None:
         battery = psutil.sensors_battery()
@@ -45,19 +53,25 @@ class BatteryMonitor:
             self._plugged = battery.power_plugged
         elif battery.power_plugged != self._plugged:
             self._plugged = battery.power_plugged
-            self._full_warned = False  # unplugging resets the full-charge notice
-            phrase = random.choice(_CHARGING if self._plugged else _UNPLUGGED)
-            tts.say(f"Battery at {percent} percent, {phrase}")
+            self._full_warned = False
+            self._saw_charging = False
+            if self._plugged and percent < _MENTION_PLUG_IN_BELOW:
+                tts.say(random.choice(_CHARGING).format(percent=percent))
+            elif not self._plugged and _LOW_AT_OR_BELOW < percent <= _MENTION_UNPLUG_AT_OR_BELOW:
+                tts.say(random.choice(_UNPLUGGED).format(percent=percent))
 
-        if not battery.power_plugged and percent <= 15 and not self._low_warned:
-            tts.say(f"{percent} percent battery. {random.choice(_LOW)}")
+        if not battery.power_plugged and percent <= _LOW_AT_OR_BELOW and not self._low_warned:
+            tts.say(random.choice(_LOW).format(percent=percent))
             self._low_warned = True
         elif percent > 20:
             self._low_warned = False
 
-        # Say it once per charging cycle -- before this dedupe, a laptop
-        # parked at 100% got reminded every 60s background tick, all day.
-        if battery.power_plugged and percent >= 100 and not self._full_warned and self._lull():
+        if battery.power_plugged and percent < 100:
+            self._saw_charging = True
+        if (
+            battery.power_plugged and percent >= 100 and self._saw_charging
+            and not self._full_warned and self._lull()
+        ):
             tts.say(random.choice(_FULL))
             self._full_warned = True
 

@@ -20,7 +20,10 @@ import os
 from datetime import date
 
 from nikki.interaction import tts
+from nikki.core import config
 from nikki.core.config import DATA_DIR, OWNER_NAME
+
+_INITIAL_OWNER_NAME = OWNER_NAME
 from nikki.core.save import load_json, save_json_atomic
 
 
@@ -43,8 +46,6 @@ def _easter(year: int) -> date:
     return date(year, month, day)
 
 
-# Lunar-calendar holidays: real dates for the years listed, sourced from
-# published civil calendars (not computed). See the module docstring for why.
 MOVABLE_FEASTS: dict[int, dict[str, date]] = {
     2025: {"Diwali": date(2025, 10, 20), "Eid al-Fitr": date(2025, 3, 30)},
     2026: {"Diwali": date(2026, 11, 8), "Eid al-Fitr": date(2026, 3, 19)},
@@ -60,7 +61,6 @@ _MOVABLE_LINES = {
 BIRTHDAY_MMDD = os.getenv("NIKKI_BIRTHDAY", "").strip()
 CELEBRATED_FILE = DATA_DIR / "celebrated.json"
 
-# Fixed-date holidays. Movable feasts deliberately absent (see docstring).
 HOLIDAYS = {
     (1, 1): "New Year's Day",
     (2, 14): "Valentine's Day",
@@ -110,12 +110,11 @@ def celebration_for(today: date) -> str | None:
 
 
 def was_celebrated(today: date) -> bool:
-    # Phase 13: unified save helper returns {} on missing/corrupt files.
     return load_json(CELEBRATED_FILE, {}).get("last") == today.isoformat()
 
 
 def mark_celebrated(today: date) -> None:
-    save_json_atomic(CELEBRATED_FILE, {"last": today.isoformat()})  # Phase 13
+    save_json_atomic(CELEBRATED_FILE, {"last": today.isoformat()})
 
 
 
@@ -131,7 +130,8 @@ def greet_if_special(today: date | None = None, say=None) -> bool:
     if special is None or was_celebrated(today):
         return False
     if special == "birthday":
-        say(f"Happy birthday, {OWNER_NAME}! Hope today's a great one.")
+        owner = OWNER_NAME if OWNER_NAME != _INITIAL_OWNER_NAME else config.owner_name()
+        say(f"Happy birthday, {owner}! Hope today's a great one.")
     else:
         line = _HOLIDAY_LINES.get(special) or _MOVABLE_LINES.get(special) or f"Happy {special}!"
         say(line)

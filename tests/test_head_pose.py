@@ -111,9 +111,6 @@ def _nose_minus_eye_mid(landmarks):
 
 
 def test_extract_head_pose_level_face_does_not_sit_on_the_pitch_wrap():
-    # Regression: an upright face looking at the camera used to report pitch
-    # ~+/-180, so a 1-degree nod flipped it between -179 and +179 -- a
-    # 358-degree jump that flung the head-steered cursor vertically.
     pitches = [head_pose.extract_head_pose(_project_landmarks(0.0, p, 0.0), 640, 480)[1] for p in (-2, -1, 0, 1, 2)]
     assert pitches == pytest.approx([-2, -1, 0, 1, 2], abs=0.5)
 
@@ -121,22 +118,17 @@ def test_extract_head_pose_level_face_does_not_sit_on_the_pitch_wrap():
 def test_extract_head_pose_looking_up_is_positive_pitch_in_image_terms():
     level = _nose_minus_eye_mid(_project_landmarks(0.0, 0.0, 0.0))
     up_landmarks = _project_landmarks(0.0, 12.0, 0.0)
-    assert _nose_minus_eye_mid(up_landmarks)[1] < level[1]  # the nose rises in the image
+    assert _nose_minus_eye_mid(up_landmarks)[1] < level[1]
     assert head_pose.extract_head_pose(up_landmarks, 640, 480)[1] > 0
 
 
 def test_extract_head_pose_positive_yaw_is_the_face_turned_toward_the_image_left():
     level = _nose_minus_eye_mid(_project_landmarks(0.0, 0.0, 0.0))
     turned = _project_landmarks(12.0, 0.0, 0.0)
-    assert _nose_minus_eye_mid(turned)[0] < level[0]  # the nose swings toward the image's left edge
+    assert _nose_minus_eye_mid(turned)[0] < level[0]
     assert head_pose.extract_head_pose(turned, 640, 480)[0] > 0
 
 
-# -- steering_angles: rigid-landmark yaw/pitch for cursor steering ------------
-
-# A plausible face in millimetres, camera axes (x right, y down, z away from
-# the camera), nose tip at the origin -- including the jaw/mouth landmarks
-# steering_angles must ignore.
 _FACE_MM = {
     head_pose._LEFT_EYE_OUTER: (-45, -35, 25),
     head_pose._RIGHT_EYE_OUTER: (45, -35, 25),
@@ -192,17 +184,15 @@ def test_steering_angles_agree_in_sign_with_extract_head_pose():
         steer = _steering(yaw_deg=yaw, pitch_deg=pitch)
         pose = head_pose.extract_head_pose(_project_landmarks(yaw, pitch, 0.0), 640, 480)[:2]
         for turned, steer_angle, pose_angle in zip((yaw, pitch), steer, pose):
-            if turned:  # an untouched axis is ~0 in both, with no meaningful sign
+            if turned:
                 assert steer_angle * pose_angle > 0
 
 
 def test_steering_angles_ignore_the_jaw():
-    # The reason steering_angles exists: talking moves the chin and mouth
-    # corners, which extract_head_pose reads as the head pitching.
     assert _steering(jaw_drop_mm=15.0) == pytest.approx((0.0, 0.0), abs=1e-6)
     talking_pitch = head_pose.extract_head_pose(_mediapipe_face(jaw_drop_mm=15.0), 640, 480)[1]
     level_pitch = head_pose.extract_head_pose(_mediapipe_face(), 640, 480)[1]
-    assert abs(talking_pitch - level_pitch) > 2.0  # ...which is why the cursor doesn't use it
+    assert abs(talking_pitch - level_pitch) > 2.0
 
 
 def test_steering_angles_none_for_degenerate_landmarks():

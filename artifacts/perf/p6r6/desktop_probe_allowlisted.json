@@ -1,0 +1,44 @@
+[
+  {
+    "scenario": "6-desktop",
+    "check": "launch-via-pipeline",
+    "ok": true,
+    "evidence": "reply='Do you want me to Open an installed app or common folder? || Opening calculator.' pids=[32200] window=Calculator"
+  },
+  {
+    "scenario": "6-desktop",
+    "check": "interact-and-verify-final-ui-state",
+    "ok": false,
+    "evidence": "steps=[('Clear', False, False, 'The closest match is Clear, which I only click when you ask for it by its exact name.'), ('Seven', True, False, \"I clicked Seven, but I couldn't see anything change.\"), ('Plus', True, False, \"I clicked Plus, but I couldn't see anything change.\"), ('Five', True, False, \"I clicked Five, but I couldn't see anything change.\"), ('Equals', True, False, \"I clicked Equals, but I couldn't see anything change.\")] display='Read Display is 12.'"
+  },
+  {
+    "scenario": "8-permission-denial",
+    "check": "click-refused-when-win_control-off",
+    "ok": true,
+    "evidence": "click_ok=False message='Permission to control Windows OS windows has not been granted. You can enable it in the Nikki Control Hub.' display_after='Read Display is 12.'"
+  },
+  {
+    "scenario": "8-permission-denial",
+    "check": "spoken-click-refused-and-explained",
+    "ok": true,
+    "evidence": "reply=\"I don't have permission to do that. You can turn on 'Control app windows' in the Nikki Hub.\" display_after='Read Display is 12.'"
+  },
+  {
+    "scenario": "7-observe-not-assume",
+    "check": "missing-control-reported-not-claimed",
+    "ok": true,
+    "evidence": "ok=False message=\"I couldn't find Nonexistent Button Xyz in Calculator.\""
+  },
+  {
+    "scenario": "7-observe-not-assume",
+    "check": "close-verified-by-observation",
+    "ok": true,
+    "evidence": "result={'app': 'calculator', 'delivered': True, 'closed': True, 'verified': True, 'evidence': 'Window closed.'} window_gone=True"
+  },
+  {
+    "scenario": "cleanup",
+    "check": "calculator-processes-terminated",
+    "ok": true,
+    "evidence": "started_by_probe_still_running=[]"
+  }
+]

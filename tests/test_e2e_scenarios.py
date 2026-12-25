@@ -49,7 +49,7 @@ def _state(**overrides):
 
 def _wired_bubble(bus: EventBus):
     """A bare Bubble (no real Qt init) wired to `bus` the same way
-    ui.py's Bubble.__init__ wires the real one for reactions: every event
+    bubble.py's Bubble.__init__ wires the real one for reactions: every event
     in reactions.REACTIONS routes to _dispatch_reaction. This is the piece
     that makes these tests genuinely end-to-end rather than unit tests of
     _dispatch_reaction in isolation -- a bus.publish() here exercises the
@@ -75,9 +75,6 @@ def _wired_bubble(bus: EventBus):
     return b
 
 
-# -- Scenario 1: matched fast-path command never reaches the AI -------------
-
-
 def test_matched_command_speaks_directly_without_touching_the_llm(monkeypatch):
     spoken = []
     monkeypatch.setattr(commands.tts, "say", lambda text, **_kw: spoken.append(text))
@@ -89,12 +86,9 @@ def test_matched_command_speaks_directly_without_touching_the_llm(monkeypatch):
     state = _state()
     commands.handle("what time is it", None, state)
 
-    assert llm_calls == []  # the exact guarantee: a matched phrase stays on the fast path
+    assert llm_calls == []
     assert len(spoken) == 1
-    assert "time" in spoken[0].lower() or ":" in spoken[0]  # system_control.say_current_time()'s output
-
-
-# -- Scenario 2: full AI conversation -- think, respond, speak with emotion -
+    assert "time" in spoken[0].lower() or ":" in spoken[0]
 
 
 def test_unmatched_phrase_flows_through_ai_to_a_fully_resolved_performance(monkeypatch):
@@ -118,17 +112,9 @@ def test_unmatched_phrase_flows_through_ai_to_a_fully_resolved_performance(monke
     state = _state(mood="excited")
     state.bus.subscribe("state_changed", lambda **payload: published.append(("state_changed", payload)))
 
-    # A phrase that matches no known intent at all (confirmed elsewhere in
-    # this suite, e.g. test_llm.py's own unmatched-fallback regression
-    # tests) -- "let's play a game" matches the number-guessing game intent
-    # instead, which isn't what this scenario is testing.
     commands.handle("i'm feeling tired today", None, state)
 
-    # "Nikki thinks": a thinking status was published before any reply.
     assert ("state_changed", {"status": "thinking"}) in published
-    # "Nikki speaks" with the response, fully resolved through
-    # performance.py's emotion matrix -- not re-derived ad hoc by
-    # commands.py or left at defaults.
     assert len(say_calls) == 1
     text, mood, body, priority, intensity = say_calls[0]
     assert text == "Let's do it!"
@@ -138,29 +124,20 @@ def test_unmatched_phrase_flows_through_ai_to_a_fully_resolved_performance(monke
     assert intensity == performance.intensity_for("excited")
 
 
-# -- Scenario 3: avatar reacts through the REAL bus, not a direct call ------
-
-
 def test_game_win_reaches_the_avatar_through_the_real_bus(monkeypatch):
     spoken = []
     monkeypatch.setattr(tts, "say", lambda text, *a, **k: spoken.append(text))
     bus = EventBus()
     bubble = _wired_bubble(bus)
 
-    # This is the "action completes -> avatar reacts" leg: nothing calls
-    # bubble._dispatch_reaction directly, only bus.publish() -- exactly
-    # what a real game-win event does in the running app.
     bus.publish("game_win")
 
     import time
 
-    time.sleep(0.05)  # the reaction line is spoken on a daemon thread
-    assert spoken  # Nikki spoke a reaction line
-    assert bubble._bounce_start is not None  # and the avatar animated
+    time.sleep(0.05)
+    assert spoken
+    assert bubble._bounce_start is not None
     assert bubble._celebrating_until > time.monotonic()
-
-
-# -- Scenario 4: full loop -- a tap dispatches through the SAME real bus ----
 
 
 def test_tap_reaction_flows_through_the_real_bus_end_to_end(monkeypatch):
@@ -174,16 +151,9 @@ def test_tap_reaction_flows_through_the_real_bus_end_to_end(monkeypatch):
     bubble.worker.submit_tap = lambda: None
 
     assert bubble._bounce_start is None
-    ui_drag.DragMixin._on_tapped(bubble)  # publishes "click" on the real bus
+    ui_drag.DragMixin._on_tapped(bubble)
 
-    # "click"'s reaction table entry is deliberately animation-only, no
-    # spoken line (reactions.py: "click->jump is visual only, no line") --
-    # the observable end-to-end effect of a tap reaching the real bus is
-    # the jump animation firing, not speech.
     assert bubble._bounce_start is not None
-
-
-# -- Failure scenario: AI unavailable still resolves the interaction --------
 
 
 def test_unmatched_phrase_with_llm_unavailable_falls_back_gracefully(monkeypatch):
@@ -195,12 +165,7 @@ def test_unmatched_phrase_with_llm_unavailable_falls_back_gracefully(monkeypatch
     state = _state()
     commands.handle("tell me something completely unpredictable", None, state)
 
-    # The interaction still completes -- Nikki says SOMETHING, never hangs
-    # or raises, even with no AI backend configured.
     assert said
-
-
-# -- Failure scenario: a requested app that doesn't exist ---------------
 
 
 def test_open_missing_app_completes_with_a_clear_spoken_failure(monkeypatch):

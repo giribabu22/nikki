@@ -1,0 +1,71 @@
+﻿1-clean-install	runner-not-elevated	PASS	IsInRole(Administrator)=False
+1-clean-install	setup-exit-code	PASS	rc=0 in 25s
+1-clean-install	exe-installed	PASS	
+1-clean-install	runtime-installed	PASS	
+1-clean-install	template-installed	PASS	
+1-clean-install	nested-package-data-installed	PASS	
+1-clean-install	decoy-not-shipped:data\sub\planted_user.json	PASS	
+1-clean-install	decoy-not-shipped:.env.local	PASS	
+1-clean-install	decoy-not-shipped:_internal\.env	PASS	
+1-clean-install	decoy-not-shipped:.browser_profile\Cookies	PASS	
+1-clean-install	not-shipped:.env	PASS	
+1-clean-install	not-shipped:data	PASS	
+1-clean-install	not-shipped:.browser_profile	PASS	
+1-clean-install	not-shipped:portable.txt	PASS	
+1-clean-install	per-user-registration(HKCU)	PASS	DisplayVersion=4.1.1
+1-clean-install	no-machine-registration(HKLM)	PASS	
+1-clean-install	installed-size	PASS	4292 files, 401.8 MB
+1-clean-install	self-check-rc	PASS	rc=0
+1-clean-install	self-check-frozen	PASS	
+1-clean-install	self-check-not-elevated	PASS	elevated=False
+1-clean-install	writable-root=%LOCALAPPDATA%\Nikki	PASS	C:\Users\durga\AppData\Local\Temp\claude\s\185630680465\scratchpad\p6r5\Local App Data (test user)\Nikki
+1-clean-install	special-chars-in-exe-path	PASS	C:\Users\durga\AppData\Local\Temp\claude\s\185630680465\scratchpad\p6r5\Install Root #1 (P6 R5) ü & co\Nikki Test\Nikki.exe
+1-clean-install	required-modules	PASS	missing=
+1-clean-install	fresh-db-not-created-by-check	PASS	created on first start
+1-clean-install	template-found-in-bundle	PASS	
+1-clean-install	optional-modules(info)	PASS	sounddevice=True speech_recognition=True faster_whisper=True onnxruntime=True phonemizer=False cv2=False mediapipe=False playwright=False fastapi=True uvicorn=True mcp=True pyautogui=True uiautomation=True win32api=True
+1-clean-install	gui-still-running-after-75s	PASS	exit=
+1-clean-install	gui-holds-single-instance-lock	PASS	lock=13916 pid=13916 children=
+1-clean-install	gui-created-db	PASS	
+1-clean-install	no-crash-recorded	PASS	native.log=--- 2026-12-24T02:38:15 pid 13916 4.1.1
+1-clean-install	env-not-auto-created	PASS	first run keeps defaults until Setup is saved
+1-clean-install	db-healthy-and-current-after-first-start	PASS	memory=current workflows=current reminders=current
+2-upgrade	user-files-seeded	PASS	13 files
+2-upgrade	setup-exit-code	PASS	rc=0 in 29s
+2-upgrade	registration-version-updated	PASS	4.1.2
+2-upgrade	stale-runtime-file-removed	PASS	
+2-upgrade	legacy-.env-beside-exe-untouched	PASS	
+2-upgrade	legacy-data-beside-exe-untouched	PASS	
+2-upgrade	user-data-.env-secrets-profile-byte-identical	PASS	
+2-upgrade	self-check-after-upgrade	PASS	writable_root=C:\Users\durga\AppData\Local\Temp\claude\s\185630680465\scratchpad\p6r5\Local App Data (test user)\Nikki
+2-upgrade	self-check-never-prints-secret	PASS	
+2-upgrade	.env-parsed	PASS	keys=2 unparsed=
+3-interrupted-install	installer-killed-mid-copy	PASS	killed with 1506 of 4283 runtime files in place
+3-interrupted-install	install-left-partial(expected)	PASS	0 of 4283 runtime files
+3-interrupted-install	broken-install-does-not-report-healthy	PASS	rc=-1
+3-interrupted-install	user-data-intact-after-kill	PASS	
+3-interrupted-install	rerun-setup-repairs	PASS	rc=0 in 19s
+3-interrupted-install	runtime-complete-after-repair	FAIL	4282 of 4283
+3-interrupted-install	self-check-after-repair	PASS	rc=0
+3-interrupted-install	user-data-intact-after-repair	PASS	
+4-inapp-update-rollback	start_update-backup-verified	PASS	9 files in pre-update-20261224-024040
+4-inapp-update-rollback	backup-excludes-secrets	PASS	
+4-inapp-update-rollback	marker-written-before-installer	PASS	
+4-inapp-update-rollback	real-installer-ran	PASS	4.1.2
+4-inapp-update-rollback	frozen-start-settles-applied	PASS	status=applied running=4.1.1
+4-inapp-update-rollback	rollback-point-recorded	PASS	previous=4.1.0
+4-inapp-update-rollback	gui-ran	PASS	exit=
+4-inapp-update-rollback	frozen-start-detects-unfinished-update	PASS	status=not_applied
+4-inapp-update-rollback	unfinished-update-keeps-rollback-point	PASS	
+4-inapp-update-rollback	rollback-refused-while-running	PASS	rc=1
+4-inapp-update-rollback	frozen-rollback-cli-rc	PASS	rc=0
+4-inapp-update-rollback	data-restored-from-pre-update-backup	PASS	{"shell": false, "files": true}
+4-inapp-update-rollback	newer-data-kept-beside	PASS	
+4-inapp-update-rollback	rollback-marker	PASS	to=4.1.0
+4-inapp-update-rollback	previous-installer-reinstalls(downgrade)	PASS	rc=0 version=4.1.1
+4-inapp-update-rollback	self-check-after-rollback	PASS	pending_update=True
+5-uninstall	uninstaller-rc	PASS	rc=0
+5-uninstall	program-files-removed	PASS	
+5-uninstall	registration-removed	PASS	
+5-uninstall	user-data-.env-secrets-kept-after-uninstall	PASS	32 files kept; 
+5-uninstall	install-dir-leftovers(info)	PASS	\is-0ZFP3MOOIQ.tmp,\is-GJOH2OK46D.tmp

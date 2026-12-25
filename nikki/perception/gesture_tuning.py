@@ -15,7 +15,6 @@ DEADZONE_RANGE = (1.0, 6.0)
 _SPEED_STEP = 1.25
 _DEADZONE_STEP = 0.5
 
-# change -> spoken phrases that ask for it
 CHANGES = {
     "faster": ("cursor faster", "faster cursor", "speed up the cursor", "cursor is too slow", "cursor's too slow"),
     "slower": ("cursor slower", "slower cursor", "slow down the cursor", "cursor is too fast", "cursor's too fast"),

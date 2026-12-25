@@ -1,0 +1,216 @@
+{
+  "active_approved": {},
+  "models": [
+    {
+      "approval_status": "pending_owner_approval",
+      "architecture": "minilm_ctx_lr",
+      "artifact_dir": "artifacts\\dialogue_classifier\\dc-v1-en",
+      "artifact_sha256": {
+        "model.joblib": "a7c34f28964b087bc1bc4da5d2f697b901a78b4bd4f25a2239a517f71c219515"
+      },
+      "dataset_sha256": {
+        "deferred_issues.jsonl": "f863648aa09155e955cb493582b4a110bed3f713ccdfe5b42177283f37ead142",
+        "excluded_pending_review.jsonl": "8b715df2f6dc745e11d0746b1134eb66e8437a71fd7c3ad4d45306fe6f075f88",
+        "fresh_unseen.jsonl": "dad819849e5be1e6097688989d67b9e96ebb54adcc725363cf35b8a60a1a502d",
+        "frozen_test.jsonl": "c5ff6c5279368c05a16380626647ef352f7c49fefdbf89695db4a9a1ead50d23",
+        "intent_seed_catalog.jsonl": "d24379303a82bbc7a6cee064ee46dd7a9bfb5f19fc5d4dfa86d6ad40db1525f8",
+        "review_history.jsonl": "26fb0847697ebe9274a5d60a027d64dd8c98fe05e60220ce7697ce6ce3eaf836",
+        "review_queue.jsonl": "507af001fd3653964268f04608e786eb6662aa355f89cc880d80dcd872ff9c77",
+        "train_approved.jsonl": "4d93199de9e658bd6619044c640a854118fc8529ed8666b7d4aa0f5eb8b3f9b4",
+        "train_candidate.jsonl": "11ff64303ac9193b9b8096f31e216a7c7bcabb534fbf17b32fa12e5a38078d91",
+        "validation.jsonl": "0209024d55dbb2d1177c2bd256f8b802d17f65e60a3c56c69f5e25177afec59e"
+      },
+      "dataset_version": "v5",
+      "deployment_status": "shadow_candidate_only",
+      "evaluation_results": {
+        "fresh_unseen": {
+          "abstention_rate": 0.6111,
+          "accuracy_answered": 0.7619,
+          "false_actions": 0,
+          "gates": {
+            "clarify_recall_ge_090": false,
+            "macro_f1_ge_085": false,
+            "no_action_recall_ge_090": false,
+            "zero_false_actions": true
+          },
+          "macro_f1": 0.4173
+        },
+        "frozen_test": {
+          "abstention_rate": 0.7324,
+          "accuracy_answered": 0.5789,
+          "false_actions": 0,
+          "gates": {
+            "clarify_recall_ge_090": false,
+            "macro_f1_ge_085": false,
+            "no_action_recall_ge_090": false,
+            "zero_false_actions": true
+          },
+          "macro_f1": 0.2012
+        },
+        "validation": {
+          "abstention_rate": 0.6049,
+          "accuracy_answered": 0.75,
+          "false_actions": 0,
+          "gates": {
+            "clarify_recall_ge_090": false,
+            "macro_f1_ge_085": false,
+            "no_action_recall_ge_090": false,
+            "zero_false_actions": true
+          },
+          "macro_f1": 0.4428
+        }
+      },
+      "hyperparameters": {
+        "C": 1.0,
+        "calibrated": false,
+        "class_weight": "balanced",
+        "embed_repo": "sentence-transformers/all-MiniLM-L6-v2",
+        "embed_revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+      },
+      "model_name": "nikki_dialogue_act_classifier",
+      "model_version": "dc-v1-en",
+      "previous_model_version": null,
+      "resources": {
+        "device": "cpu",
+        "rss_after_mb": 286.84,
+        "rss_before_mb": 142.8,
+        "rss_delta_mb": 144.04,
+        "single_turn_latency_ms": {
+          "p50_ms": 2.57,
+          "p90_ms": 3.089,
+          "p99_ms": 3.383
+        },
+        "vram_mb": 0
+      },
+      "selected_candidate": "model_a_minilm_ctx_lr_utterance_C1.0",
+      "train_approved_count": 223,
+      "train_class_counts": {
+        "action": 107,
+        "chat": 44,
+        "clarify_or_confirm": 46,
+        "no_action_or_cancel": 26
+      },
+      "trained_at": "2026-12-21T17:06:17Z",
+      "training_config": {
+        "embed_mode": "utterance",
+        "feature_mode": "minilm_plus_ctx",
+        "feature_version": "minilm_l6_v2_plus_ctx10_v1",
+        "scope": "en_and_en_IN_only_pending_native_review",
+        "thresholds": {
+          "action_threshold": 0.7,
+          "chat_threshold": 0.55,
+          "min_margin": 0.05,
+          "threshold": 0.4
+        }
+      },
+      "training_seconds": 4.592,
+      "trigger_fingerprint": "d0f7d7d426838924522a91268e304757b03edc9b18e2d05b0a5171d9f53851f4",
+      "trigger_reason": "step4_initial_baseline_v5"
+    },
+    {
+      "approval_status": "pending_owner_approval",
+      "architecture": "minilm_ctx_lr",
+      "artifact_dir": "C:\\Users\\durga\\Desktop\\my-world\\nikki\\artifacts\\dialogue_classifier\\dc-v7-en-r1",
+      "artifact_sha256": {},
+      "dataset_sha256": {
+        "deferred_issues.jsonl": "f863648aa09155e955cb493582b4a110bed3f713ccdfe5b42177283f37ead142",
+        "excluded_pending_review.jsonl": "8b715df2f6dc745e11d0746b1134eb66e8437a71fd7c3ad4d45306fe6f075f88",
+        "fresh_unseen.jsonl": "dad819849e5be1e6097688989d67b9e96ebb54adcc725363cf35b8a60a1a502d",
+        "frozen_test.jsonl": "c5ff6c5279368c05a16380626647ef352f7c49fefdbf89695db4a9a1ead50d23",
+        "intent_seed_catalog.jsonl": "d24379303a82bbc7a6cee064ee46dd7a9bfb5f19fc5d4dfa86d6ad40db1525f8",
+        "review_history.jsonl": "d739ae88506da652c2513dd86d5a5af6c8555f2d61f8642d132fbbc7c9ae74f4",
+        "review_queue.jsonl": "33986f054be18cb88749310d6e02c2fda2ada8339bee5c151b153ba4c47589b2",
+        "train_approved.jsonl": "08d229aeda97593210e2c73e3232f23031d1721ff26191fe8d41c4cd75b0a2a1",
+        "train_candidate.jsonl": "68c81b925821a9a92156c9f47f343293742f7af1e566dfe64ca34f8455e6d865",
+        "validation.jsonl": "0209024d55dbb2d1177c2bd256f8b802d17f65e60a3c56c69f5e25177afec59e"
+      },
+      "dataset_version": "v7",
+      "deployment_status": "shadow_candidate_only",
+      "evaluation_results": {
+        "fresh_unseen": {
+          "abstention_rate": 0.5,
+          "accuracy_answered": 0.7407,
+          "false_actions": 1,
+          "gates": {
+            "clarify_recall_ge_090": false,
+            "macro_f1_ge_085": false,
+            "no_action_recall_ge_090": false,
+            "zero_false_actions": false
+          },
+          "macro_f1": 0.4077
+        },
+        "frozen_test": {
+          "abstention_rate": 0.6056,
+          "accuracy_answered": 0.6786,
+          "false_actions": 0,
+          "gates": {
+            "clarify_recall_ge_090": false,
+            "macro_f1_ge_085": false,
+            "no_action_recall_ge_090": false,
+            "zero_false_actions": true
+          },
+          "macro_f1": 0.3204
+        },
+        "validation": {
+          "abstention_rate": 0.5309,
+          "accuracy_answered": 0.8421,
+          "false_actions": 0,
+          "gates": {
+            "clarify_recall_ge_090": false,
+            "macro_f1_ge_085": false,
+            "no_action_recall_ge_090": false,
+            "zero_false_actions": true
+          },
+          "macro_f1": 0.5347
+        }
+      },
+      "hyperparameters": {
+        "C": 2.0,
+        "calibrated": false,
+        "class_weight": "balanced",
+        "embed_repo": "sentence-transformers/all-MiniLM-L6-v2",
+        "embed_revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+      },
+      "model_name": "nikki_dialogue_act_classifier",
+      "model_version": "dc-v7-en-r1",
+      "previous_model_version": null,
+      "resources": {
+        "device": "cpu",
+        "rss_after_mb": 287.62,
+        "rss_before_mb": 142.59,
+        "rss_delta_mb": 145.03,
+        "single_turn_latency_ms": {
+          "p50_ms": 4.143,
+          "p90_ms": 5.15,
+          "p99_ms": 6.509
+        },
+        "vram_mb": 0
+      },
+      "selected_candidate": "model_a_minilm_ctx_lr_context_tail_C2.0",
+      "train_approved_count": 304,
+      "train_class_counts": {
+        "action": 139,
+        "chat": 85,
+        "clarify_or_confirm": 51,
+        "no_action_or_cancel": 29
+      },
+      "trained_at": "2026-12-21T17:16:09Z",
+      "training_config": {
+        "embed_mode": "context_tail",
+        "feature_mode": "minilm_plus_ctx",
+        "feature_version": "minilm_l6_v2_plus_ctx10_v1",
+        "scope": "en_and_en_IN_only_pending_native_review",
+        "thresholds": {
+          "action_threshold": 0.7,
+          "chat_threshold": 0.55,
+          "min_margin": 0.1,
+          "threshold": 0.4
+        }
+      },
+      "training_seconds": 6.78,
+      "trigger_fingerprint": "90da01ed0cc436c8c2fcc38c472a1c0275c92ea2dd1c404b2e1a5e85a33ddf2b",
+      "trigger_reason": "new_approved_data_reached_threshold (delta=81 >= 10)"
+    }
+  ],
+  "schema_version": "1.0"
+}

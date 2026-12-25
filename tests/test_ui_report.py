@@ -17,7 +17,7 @@ WIN = WindowInfo(1, "x - Notepad", "notepad.exe", 7, "Notepad", False)
 
 @pytest.fixture
 def journal(tmp_path):
-    return SessionJournal(tmp_path)  # its own folder: nothing carries over between tests
+    return SessionJournal(tmp_path)
 
 
 def _log(journal, intent, ok, verified=False, error=None, ms=500):
@@ -36,16 +36,16 @@ def test_day_stats_from_recorded_actions(journal):
     _log(journal, "UI_CLICK_CONTROL", False, error="timeout", ms=8000)
     _log(journal, "UI_LIST_CONTROLS", True, verified=True, ms=900)
     _log(journal, "UI_READ_CONTROL", False, error="not_found", ms=700)
-    journal.record("action", "opened notepad", {"intent": "OPEN_APP"})  # not UI: ignored
+    journal.record("action", "opened notepad", {"intent": "OPEN_APP"})
 
     (_, stats), = ui_report.report(journal, days=1)
     assert stats["requests"] == 7
     assert stats["actions"] == 5
     assert (stats["done"], stats["unverified"]) == (1, 1)
-    assert stats["refused"] == 2  # has_text + destructive
+    assert stats["refused"] == 2
     assert stats["timeouts"] == 1 and stats["not_found"] == 1
     assert stats["median_ms"] in range(550, 750)
-    assert 850 <= stats["p90_ms"] < 8000  # the 900 ms entry (timed off a real clock)
+    assert 850 <= stats["p90_ms"] < 8000
 
 
 def test_describe_in_plain_words(journal):

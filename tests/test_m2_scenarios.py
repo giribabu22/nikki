@@ -24,7 +24,7 @@ class _Sim:
         self.availability = Availability()
         self.in_meeting = False
         self.last_spoke = T0 - 3600.0
-        self.said = []  # (minute, text)
+        self.said = []
 
     def beat(self, minute):
         now = T0 + minute * MIN
@@ -70,17 +70,14 @@ def test_a_40_minute_absence_says_nothing_into_the_empty_room():
             sim.availability._update("locked", False, now=T0 + minute * MIN)
         sim.beat(minute)
 
-    assert [m for m, _ in sim.said if m < 40] == []  # nothing while away
+    assert [m for m, _ in sim.said if m < 40] == []
     texts = [t for _, t in sim.said]
     assert texts[0] == "While you were away, you had reminders: stretch, and drink water."
     assert texts[1] == "Good morning! What are we starting with?"
     assert set(texts[2:]) == {"That's our tenth game together!", "Afternoon already!"}
-    # Six sources fired; four lines, all heard. The habit line expired
-    # while you were away -- it only mattered at the time.
     assert len(sim.said) == 4
     assert sim.agenda.stats["expired"] == 1
     assert sim.agenda.stats["merged"] == 1
-    # One thing at a time: never two lines in the same minute.
     minutes = [m for m, _ in sim.said]
     assert minutes == sorted(set(minutes))
 
@@ -92,13 +89,13 @@ def test_a_reminder_due_mid_meeting_waits_for_its_end_then_the_check_in_follows(
         if minute == 10:
             _reminder(sim, minute, "send the notes")
         if minute == 30:
-            sim.in_meeting = False  # what ui_agenda does on meeting_ended:
+            sim.in_meeting = False
             sim.propose(minute, "meeting_checkin", "How did standup go?", 0.6, 30,
                         thread=(threads.MEETING_CHECKIN, {"meeting": "standup"}))
         sim.beat(minute)
 
     assert [m for m, _ in sim.said if m < 30] == []
-    assert sim.said[0] == (30, "Earlier, you had a reminder: send the notes.")  # you were in the meeting, not away
+    assert sim.said[0] == (30, "Earlier, you had a reminder: send the notes.")
     assert sim.said[1] == (31, "How did standup go?")
 
 
@@ -107,7 +104,7 @@ def test_break_return_waits_for_an_actual_absence():
     sim.propose(0, "break_return", "Welcome back. Hope that break helped.", 0.4, 60, after_away=True)
     for minute in range(0, 10):
         sim.beat(minute)
-    assert sim.said == []  # still at the desk: no "welcome back"
+    assert sim.said == []
     sim.availability._update("idle", True, now=T0 + 10 * MIN)
     for minute in range(10, 20):
         if minute == 15:

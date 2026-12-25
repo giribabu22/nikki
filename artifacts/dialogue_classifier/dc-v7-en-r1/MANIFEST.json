@@ -1,0 +1,108 @@
+{
+  "approval_status": "pending_owner_approval",
+  "artifact_sha256": {
+    "model.joblib": "1e329a969f04a261c41de44f896c5f5bac1e356493bd0cc525dbd2b04650e156"
+  },
+  "classes": [
+    "action",
+    "chat",
+    "clarify_or_confirm",
+    "no_action_or_cancel"
+  ],
+  "dataset_dir": "C:\\Users\\durga\\Desktop\\my-world\\nikki\\datasets\\conversation_intelligence\\v7",
+  "dataset_sha256": {
+    "deferred_issues.jsonl": "f863648aa09155e955cb493582b4a110bed3f713ccdfe5b42177283f37ead142",
+    "excluded_pending_review.jsonl": "8b715df2f6dc745e11d0746b1134eb66e8437a71fd7c3ad4d45306fe6f075f88",
+    "fresh_unseen.jsonl": "dad819849e5be1e6097688989d67b9e96ebb54adcc725363cf35b8a60a1a502d",
+    "frozen_test.jsonl": "c5ff6c5279368c05a16380626647ef352f7c49fefdbf89695db4a9a1ead50d23",
+    "intent_seed_catalog.jsonl": "d24379303a82bbc7a6cee064ee46dd7a9bfb5f19fc5d4dfa86d6ad40db1525f8",
+    "review_history.jsonl": "d739ae88506da652c2513dd86d5a5af6c8555f2d61f8642d132fbbc7c9ae74f4",
+    "review_queue.jsonl": "33986f054be18cb88749310d6e02c2fda2ada8339bee5c151b153ba4c47589b2",
+    "train_approved.jsonl": "08d229aeda97593210e2c73e3232f23031d1721ff26191fe8d41c4cd75b0a2a1",
+    "train_candidate.jsonl": "68c81b925821a9a92156c9f47f343293742f7af1e566dfe64ca34f8455e6d865",
+    "validation.jsonl": "0209024d55dbb2d1177c2bd256f8b802d17f65e60a3c56c69f5e25177afec59e"
+  },
+  "dataset_version": "v7",
+  "deployment_status": "shadow_candidate_only",
+  "embed_mode": "context_tail",
+  "embedder_available": true,
+  "embedder_error": null,
+  "feature_mode": "minilm_plus_ctx",
+  "feature_version": "minilm_l6_v2_plus_ctx10_v1",
+  "fresh_unseen_summary": {
+    "abstention_rate": 0.5,
+    "accuracy_answered": 0.7407,
+    "false_actions": 1,
+    "gates": {
+      "clarify_recall_ge_090": false,
+      "macro_f1_ge_085": false,
+      "no_action_recall_ge_090": false,
+      "zero_false_actions": false
+    },
+    "macro_f1": 0.4077
+  },
+  "frozen_test_summary": {
+    "abstention_rate": 0.6056,
+    "accuracy_answered": 0.6786,
+    "false_actions": 0,
+    "gates": {
+      "clarify_recall_ge_090": false,
+      "macro_f1_ge_085": false,
+      "no_action_recall_ge_090": false,
+      "zero_false_actions": true
+    },
+    "macro_f1": 0.3204
+  },
+  "hyperparameters": {
+    "C": 2.0,
+    "calibrated": false,
+    "class_weight": "balanced",
+    "embed_repo": "sentence-transformers/all-MiniLM-L6-v2",
+    "embed_revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+  },
+  "model_family": "minilm_ctx_lr",
+  "model_name": "nikki_dialogue_act_classifier",
+  "model_version": "dc-v7-en-r1",
+  "previous_model_version": null,
+  "resources": {
+    "device": "cpu",
+    "rss_after_mb": 287.62,
+    "rss_before_mb": 142.59,
+    "rss_delta_mb": 145.03,
+    "single_turn_latency_ms": {
+      "p50_ms": 4.143,
+      "p90_ms": 5.15,
+      "p99_ms": 6.509
+    },
+    "vram_mb": 0
+  },
+  "scope": "en_and_en_IN_only_pending_native_review",
+  "selected_candidate": "model_a_minilm_ctx_lr_context_tail_C2.0",
+  "thresholds": {
+    "action_threshold": 0.7,
+    "chat_threshold": 0.55,
+    "min_margin": 0.1,
+    "threshold": 0.4
+  },
+  "train_approved_count": 304,
+  "train_class_counts": {
+    "action": 139,
+    "chat": 85,
+    "clarify_or_confirm": 51,
+    "no_action_or_cancel": 29
+  },
+  "trained_at": "2026-12-21T17:16:09Z",
+  "training_seconds": 6.78,
+  "validation_summary": {
+    "abstention_rate": 0.5309,
+    "accuracy_answered": 0.8421,
+    "false_actions": 0,
+    "gates": {
+      "clarify_recall_ge_090": false,
+      "macro_f1_ge_085": false,
+      "no_action_recall_ge_090": false,
+      "zero_false_actions": true
+    },
+    "macro_f1": 0.5347
+  }
+}

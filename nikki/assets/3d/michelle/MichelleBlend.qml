@@ -8,7 +8,6 @@ Node {
     id: node
     property string currentAction: "idle"
 
-    // Resources
     property url textureData: "maps/textureData.png"
     property url textureData8: "maps/textureData8.png"
     property url textureData10: "maps/textureData10.png"
@@ -181,7 +180,6 @@ Node {
         ]
     }
 
-    // Nodes:
     Node {
         id: character
         objectName: "Character"
@@ -209,367 +207,416 @@ Node {
                 rotation: Qt.quaternion(0.999996, -0.00282771, 0, 0)
                 scale: Qt.vector3d(1, 1, 1)
                 Node {
-                    id: mixamorig_Spine1
-                    objectName: "mixamorig:Spine1"
                     position: Qt.vector3d(0, 6.58679, -2.98023e-08)
-                    rotation: Qt.quaternion(1, 1.95578e-08, 0, 0)
+                    rotation: node._posture_spine
                     Node {
-                        id: mixamorig_Spine2
-                        objectName: "mixamorig:Spine2"
-                        position: Qt.vector3d(0, 7.52773, -4.84288e-08)
-                        rotation: Qt.quaternion(1, -1.39698e-08, 0, 0)
+                        position: Qt.vector3d(-0, -6.58679, 2.98023e-08)
                         Node {
-                            id: mixamorig_Neck
-                            objectName: "mixamorig:Neck"
-                            position: Qt.vector3d(0, 8.46874, 4.06057e-07)
-                            rotation: Qt.quaternion(0.999996, 0.00282771, 0, 0)
-                            scale: Qt.vector3d(1, 1, 1)
-                            Node {  // look pivot at the head joint (scripts/blend_3d_models.py)
-                                position: Qt.vector3d(0, 5.9989, -1.15896)
-                                rotation: node._lookRotation
+                            id: mixamorig_Spine1
+                            objectName: "mixamorig:Spine1"
+                            position: Qt.vector3d(0, 6.58679, -2.98023e-08)
+                            rotation: Qt.quaternion(1, 1.95578e-08, 0, 0)
+                            Node {
+                                id: mixamorig_Spine2
+                                objectName: "mixamorig:Spine2"
+                                position: Qt.vector3d(0, 7.52773, -4.84288e-08)
+                                rotation: Qt.quaternion(1, -1.39698e-08, 0, 0)
                                 Node {
-                                    position: Qt.vector3d(-0, -5.9989, 1.15896)
+                                    id: mixamorig_Neck
+                                    objectName: "mixamorig:Neck"
+                                    position: Qt.vector3d(0, 8.46874, 4.06057e-07)
+                                    rotation: Qt.quaternion(0.999996, 0.00282771, 0, 0)
+                                    scale: Qt.vector3d(1, 1, 1)
                                     Node {
-                                        id: mixamorig_Head
-                                        objectName: "mixamorig:Head"
                                         position: Qt.vector3d(0, 5.9989, -1.15896)
-                                        rotation: Qt.quaternion(1, 7.10543e-15, 0, 0)
-                                        scale: Qt.vector3d(1, 1, 1)
+                                        rotation: node._lookRotation
                                         Node {
-                                            id: mixamorig_HeadTop_End
-                                            objectName: "mixamorig:HeadTop_End"
-                                            position: Qt.vector3d(0, 21.7488, -4.20176)
-                                            rotation: Qt.quaternion(1, 7.10543e-15, 0, 0)
-                                            scale: Qt.vector3d(1, 1, 1)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Node {
-                            id: mixamorig_LeftShoulder
-                            objectName: "mixamorig:LeftShoulder"
-                            position: Qt.vector3d(3.41461, 7.34336, -0.0173984)
-                            rotation: Qt.quaternion(-0.41352, -0.571363, -0.41563, 0.57428)
-                            scale: Qt.vector3d(1, 1, 1)
-                            Node {
-                                id: mixamorig_LeftArm
-                                objectName: "mixamorig:LeftArm"
-                                position: Qt.vector3d(2.98023e-06, 7.1897, -8.01068e-05)
-                                rotation: Qt.quaternion(0.988722, -0.149536, -0.00122449, 0.00809586)
-                                scale: Qt.vector3d(1, 1, 1)
-                                Node {
-                                    id: mixamorig_LeftForeArm
-                                    objectName: "mixamorig:LeftForeArm"
-                                    position: Qt.vector3d(-4.32134e-06, 24.2036, 7.20434e-05)
-                                    rotation: Qt.quaternion(0.99991, -0.0085961, -8.82558e-05, 0.0102741)
-                                    scale: Qt.vector3d(1, 1, 1)
-                                    Node {
-                                        id: mixamorig_LeftHand
-                                        objectName: "mixamorig:LeftHand"
-                                        position: Qt.vector3d(4.45917e-05, 21.5951, 6.61928e-05)
-                                        rotation: Qt.quaternion(0.997541, -0.017205, 0.0617326, -0.0283571)
-                                        scale: Qt.vector3d(1, 1, 1)
-                                        Node {
-                                            id: mixamorig_LeftHandThumb1
-                                            objectName: "mixamorig:LeftHandThumb1"
-                                            position: Qt.vector3d(-2.14527, 2.09823, 1.10668)
-                                            rotation: Qt.quaternion(0.938346, 0.170247, 0.0537111, 0.296038)
-                                            scale: Qt.vector3d(1, 1, 1)
+                                            position: Qt.vector3d(-0, -5.9989, 1.15896)
                                             Node {
-                                                id: mixamorig_LeftHandThumb2
-                                                objectName: "mixamorig:LeftHandThumb2"
-                                                position: Qt.vector3d(-0.442215, 2.52024, -0.000102758)
-                                                rotation: Qt.quaternion(0.999534, -0.0305266, -2.23622e-08, -1.78897e-07)
+                                                id: mixamorig_Head
+                                                objectName: "mixamorig:Head"
+                                                position: Qt.vector3d(0, 5.9989, -1.15896)
+                                                rotation: Qt.quaternion(1, 7.10543e-15, 0, 0)
                                                 scale: Qt.vector3d(1, 1, 1)
                                                 Node {
-                                                    id: mixamorig_LeftHandThumb3
-                                                    objectName: "mixamorig:LeftHandThumb3"
-                                                    position: Qt.vector3d(0.0500994, 3.10547, 4.66108e-05)
-                                                    rotation: Qt.quaternion(0.999805, -0.0197673, -8.38354e-08, -2.33808e-07)
+                                                    id: mixamorig_HeadTop_End
+                                                    objectName: "mixamorig:HeadTop_End"
+                                                    position: Qt.vector3d(0, 21.7488, -4.20176)
+                                                    rotation: Qt.quaternion(1, 7.10543e-15, 0, 0)
                                                     scale: Qt.vector3d(1, 1, 1)
-                                                    Node {
-                                                        id: mixamorig_LeftHandThumb4
-                                                        objectName: "mixamorig:LeftHandThumb4"
-                                                        position: Qt.vector3d(0.392127, 2.67708, 1.54972e-06)
-                                                        rotation: Qt.quaternion(1, -1.11759e-07, -4.8615e-07, -3.93949e-07)
-                                                        scale: Qt.vector3d(1, 1, 1)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        Node {
-                                            id: mixamorig_LeftHandIndex1
-                                            objectName: "mixamorig:LeftHandIndex1"
-                                            position: Qt.vector3d(-2.56105, 7.10006, 0.048574)
-                                            rotation: Qt.quaternion(0.998377, 0.0150378, 0.000827354, 0.0549149)
-                                            scale: Qt.vector3d(1, 1, 1)
-                                            Node {
-                                                id: mixamorig_LeftHandIndex2
-                                                objectName: "mixamorig:LeftHandIndex2"
-                                                position: Qt.vector3d(-0.000567913, 3.00012, -1.86265e-05)
-                                                rotation: Qt.quaternion(0.999967, 0.00816695, 4.85395e-08, 2.25358e-07)
-                                                Node {
-                                                    id: mixamorig_LeftHandIndex3
-                                                    objectName: "mixamorig:LeftHandIndex3"
-                                                    position: Qt.vector3d(0.000474453, 2.74858, 4.29451e-05)
-                                                    rotation: Qt.quaternion(0.999993, -0.00377173, -8.45836e-08, -4.64501e-08)
-                                                    scale: Qt.vector3d(1, 1, 1)
-                                                    Node {
-                                                        id: mixamorig_LeftHandIndex4
-                                                        objectName: "mixamorig:LeftHandIndex4"
-                                                        position: Qt.vector3d(9.29832e-05, 2.33435, -7.7188e-06)
-                                                        rotation: Qt.quaternion(1, 2.39816e-08, -1.90557e-08, -2.61061e-08)
-                                                        scale: Qt.vector3d(1, 1, 1)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        Node {
-                                            id: mixamorig_LeftHandMiddle1
-                                            objectName: "mixamorig:LeftHandMiddle1"
-                                            position: Qt.vector3d(-0.824912, 7.38266, -0.104781)
-                                            rotation: Qt.quaternion(0.99993, -0.00525891, -5.54954e-05, 0.0106051)
-                                            scale: Qt.vector3d(1, 1, 1)
-                                            Node {
-                                                id: mixamorig_LeftHandMiddle2
-                                                objectName: "mixamorig:LeftHandMiddle2"
-                                                position: Qt.vector3d(-0.00189561, 3.37954, 4.42043e-05)
-                                                rotation: Qt.quaternion(0.998643, 0.0520714, -3.80306e-07, 7.69385e-09)
-                                                scale: Qt.vector3d(1, 1, 1)
-                                                Node {
-                                                    id: mixamorig_LeftHandMiddle3
-                                                    objectName: "mixamorig:LeftHandMiddle3"
-                                                    position: Qt.vector3d(0.00551161, 3.19085, 4.62309e-05)
-                                                    rotation: Qt.quaternion(0.997523, -0.0703369, 3.0605e-07, 5.84105e-08)
-                                                    scale: Qt.vector3d(1, 1, 1)
-                                                    Node {
-                                                        id: mixamorig_LeftHandMiddle4
-                                                        objectName: "mixamorig:LeftHandMiddle4"
-                                                        position: Qt.vector3d(-0.00362185, 2.75204, -6.83963e-06)
-                                                        rotation: Qt.quaternion(1, -6.25732e-10, -4.2055e-09, 5.82077e-10)
-                                                        scale: Qt.vector3d(1, 1, 1)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        Node {
-                                            id: mixamorig_LeftHandRing1
-                                            objectName: "mixamorig:LeftHandRing1"
-                                            position: Qt.vector3d(0.887789, 7.53756, 0.0963414)
-                                            rotation: Qt.quaternion(0.999095, -0.0350213, 0.000845736, -0.0241251)
-                                            scale: Qt.vector3d(1, 1, 1)
-                                            Node {
-                                                id: mixamorig_LeftHandRing2
-                                                objectName: "mixamorig:LeftHandRing2"
-                                                position: Qt.vector3d(-0.00429416, 2.84523, 2.9251e-05)
-                                                rotation: Qt.quaternion(0.999207, 0.039822, 1.19537e-07, -4.31661e-08)
-                                                scale: Qt.vector3d(1, 1, 1)
-                                                Node {
-                                                    id: mixamorig_LeftHandRing3
-                                                    objectName: "mixamorig:LeftHandRing3"
-                                                    position: Qt.vector3d(0.000745535, 2.68098, -1.06245e-05)
-                                                    rotation: Qt.quaternion(0.999595, 0.0284682, -2.48735e-07, 5.86389e-08)
-                                                    scale: Qt.vector3d(1, 1, 1)
-                                                    Node {
-                                                        id: mixamorig_LeftHandRing4
-                                                        objectName: "mixamorig:LeftHandRing4"
-                                                        position: Qt.vector3d(0.00354683, 2.28072, -6.4224e-06)
-                                                        rotation: Qt.quaternion(1, 4.07454e-08, 2.241e-08, -1.16415e-09)
-                                                        scale: Qt.vector3d(1, 1, 1)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        Node {
-                                            id: mixamorig_LeftHandPinky1
-                                            objectName: "mixamorig:LeftHandPinky1"
-                                            position: Qt.vector3d(2.49823, 7.3617, 0.0287318)
-                                            rotation: Qt.quaternion(0.999263, 0.00624524, -0.000236469, -0.0378715)
-                                            scale: Qt.vector3d(1, 1, 1)
-                                            Node {
-                                                id: mixamorig_LeftHandPinky2
-                                                objectName: "mixamorig:LeftHandPinky2"
-                                                position: Qt.vector3d(0.000527143, 2.48023, -9.86159e-05)
-                                                rotation: Qt.quaternion(0.99994, 0.0109985, -1.11901e-07, -8.73169e-10)
-                                                scale: Qt.vector3d(1, 1, 1)
-                                                Node {
-                                                    id: mixamorig_LeftHandPinky3
-                                                    objectName: "mixamorig:LeftHandPinky3"
-                                                    position: Qt.vector3d(0.00138307, 1.95107, 2.86722e-05)
-                                                    rotation: Qt.quaternion(0.999157, -0.0410641, 2.56499e-07, -1.0361e-07)
-                                                    scale: Qt.vector3d(1, 1, 1)
-                                                    Node {
-                                                        id: mixamorig_LeftHandPinky4
-                                                        objectName: "mixamorig:LeftHandPinky4"
-                                                        position: Qt.vector3d(-0.00190806, 1.65955, 4.11272e-06)
-                                                        rotation: Qt.quaternion(1, 1.86264e-09, -6.98492e-10, -6.75209e-09)
-                                                        scale: Qt.vector3d(1, 1, 1)
-                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
-                            }
-                        }
-                        Node {
-                            id: mixamorig_RightShoulder
-                            objectName: "mixamorig:RightShoulder"
-                            position: Qt.vector3d(-3.4146, 7.34324, 0.00466894)
-                            rotation: Qt.quaternion(0.41485, 0.573223, -0.414282, 0.572438)
-                            scale: Qt.vector3d(1, 1, 1)
-                            Node {
-                                id: mixamorig_RightArm
-                                objectName: "mixamorig:RightArm"
-                                position: Qt.vector3d(-1.06171e-07, 7.18972, -9.11974e-06)
-                                rotation: Qt.quaternion(0.988745, -0.149585, 0.000398326, -0.00263316)
-                                scale: Qt.vector3d(1, 1, 1)
                                 Node {
-                                    id: mixamorig_RightForeArm
-                                    objectName: "mixamorig:RightForeArm"
-                                    position: Qt.vector3d(1.08778e-06, 24.2027, 4.53671e-06)
-                                    rotation: Qt.quaternion(0.999882, -0.00861323, 0.000109291, -0.012693)
-                                    scale: Qt.vector3d(1, 1, 1)
+                                    position: Qt.vector3d(3.41461, 7.34336, -0.0173984)
+                                    rotation: node._posture_l_shoulder
                                     Node {
-                                        id: mixamorig_RightHand
-                                        objectName: "mixamorig:RightHand"
-                                        position: Qt.vector3d(2.87294e-05, 21.5956, -7.22773e-05)
-                                        rotation: Qt.quaternion(0.997856, -0.0195311, -0.0549554, 0.0296934)
-                                        scale: Qt.vector3d(1, 1, 1)
+                                        position: Qt.vector3d(-3.41461, -7.34336, 0.0173984)
                                         Node {
-                                            id: mixamorig_RightHandThumb1
-                                            objectName: "mixamorig:RightHandThumb1"
-                                            position: Qt.vector3d(2.16542, 2.1353, 1.17453)
-                                            rotation: Qt.quaternion(0.937005, 0.177357, -0.0559684, -0.295691)
+                                            id: mixamorig_LeftShoulder
+                                            objectName: "mixamorig:LeftShoulder"
+                                            position: Qt.vector3d(3.41461, 7.34336, -0.0173984)
+                                            rotation: Qt.quaternion(-0.41352, -0.571363, -0.41563, 0.57428)
                                             scale: Qt.vector3d(1, 1, 1)
                                             Node {
-                                                id: mixamorig_RightHandThumb2
-                                                objectName: "mixamorig:RightHandThumb2"
-                                                position: Qt.vector3d(0.438066, 2.57091, -3.39746e-05)
-                                                rotation: Qt.quaternion(0.999311, -0.0371256, -5.219e-08, 4.58527e-07)
-                                                scale: Qt.vector3d(1, 1, 1)
+                                                position: Qt.vector3d(2.98023e-06, 7.1897, -8.01068e-05)
+                                                rotation: node._posture_l_arm
                                                 Node {
-                                                    id: mixamorig_RightHandThumb3
-                                                    objectName: "mixamorig:RightHandThumb3"
-                                                    position: Qt.vector3d(-0.0520654, 3.05929, 5.93662e-05)
-                                                    rotation: Qt.quaternion(0.999957, -0.00928041, 1.04313e-07, -3.80927e-07)
-                                                    scale: Qt.vector3d(1, 1, 1)
+                                                    position: Qt.vector3d(-2.98023e-06, -7.1897, 8.01068e-05)
                                                     Node {
-                                                        id: mixamorig_RightHandThumb4
-                                                        objectName: "mixamorig:RightHandThumb4"
-                                                        position: Qt.vector3d(-0.385997, 2.62522, -7.98702e-06)
-                                                        rotation: Qt.quaternion(1, -1.86265e-08, -3.72529e-09, 9.31323e-10)
+                                                        id: mixamorig_LeftArm
+                                                        objectName: "mixamorig:LeftArm"
+                                                        position: Qt.vector3d(2.98023e-06, 7.1897, -8.01068e-05)
+                                                        rotation: Qt.quaternion(0.988722, -0.149536, -0.00122449, 0.00809586)
                                                         scale: Qt.vector3d(1, 1, 1)
+                                                        Node {
+                                                            position: Qt.vector3d(-4.32134e-06, 24.2036, 7.20434e-05)
+                                                            rotation: node._posture_l_forearm
+                                                            Node {
+                                                                position: Qt.vector3d(4.32134e-06, -24.2036, -7.20434e-05)
+                                                                Node {
+                                                                    id: mixamorig_LeftForeArm
+                                                                    objectName: "mixamorig:LeftForeArm"
+                                                                    position: Qt.vector3d(-4.32134e-06, 24.2036, 7.20434e-05)
+                                                                    rotation: Qt.quaternion(0.99991, -0.0085961, -8.82558e-05, 0.0102741)
+                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                    Node {
+                                                                        id: mixamorig_LeftHand
+                                                                        objectName: "mixamorig:LeftHand"
+                                                                        position: Qt.vector3d(4.45917e-05, 21.5951, 6.61928e-05)
+                                                                        rotation: Qt.quaternion(0.997541, -0.017205, 0.0617326, -0.0283571)
+                                                                        scale: Qt.vector3d(1, 1, 1)
+                                                                        Node {
+                                                                            id: mixamorig_LeftHandThumb1
+                                                                            objectName: "mixamorig:LeftHandThumb1"
+                                                                            position: Qt.vector3d(-2.14527, 2.09823, 1.10668)
+                                                                            rotation: Qt.quaternion(0.938346, 0.170247, 0.0537111, 0.296038)
+                                                                            scale: Qt.vector3d(1, 1, 1)
+                                                                            Node {
+                                                                                id: mixamorig_LeftHandThumb2
+                                                                                objectName: "mixamorig:LeftHandThumb2"
+                                                                                position: Qt.vector3d(-0.442215, 2.52024, -0.000102758)
+                                                                                rotation: Qt.quaternion(0.999534, -0.0305266, -2.23622e-08, -1.78897e-07)
+                                                                                scale: Qt.vector3d(1, 1, 1)
+                                                                                Node {
+                                                                                    id: mixamorig_LeftHandThumb3
+                                                                                    objectName: "mixamorig:LeftHandThumb3"
+                                                                                    position: Qt.vector3d(0.0500994, 3.10547, 4.66108e-05)
+                                                                                    rotation: Qt.quaternion(0.999805, -0.0197673, -8.38354e-08, -2.33808e-07)
+                                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                                    Node {
+                                                                                        id: mixamorig_LeftHandThumb4
+                                                                                        objectName: "mixamorig:LeftHandThumb4"
+                                                                                        position: Qt.vector3d(0.392127, 2.67708, 1.54972e-06)
+                                                                                        rotation: Qt.quaternion(1, -1.11759e-07, -4.8615e-07, -3.93949e-07)
+                                                                                        scale: Qt.vector3d(1, 1, 1)
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                        Node {
+                                                                            id: mixamorig_LeftHandIndex1
+                                                                            objectName: "mixamorig:LeftHandIndex1"
+                                                                            position: Qt.vector3d(-2.56105, 7.10006, 0.048574)
+                                                                            rotation: Qt.quaternion(0.998377, 0.0150378, 0.000827354, 0.0549149)
+                                                                            scale: Qt.vector3d(1, 1, 1)
+                                                                            Node {
+                                                                                id: mixamorig_LeftHandIndex2
+                                                                                objectName: "mixamorig:LeftHandIndex2"
+                                                                                position: Qt.vector3d(-0.000567913, 3.00012, -1.86265e-05)
+                                                                                rotation: Qt.quaternion(0.999967, 0.00816695, 4.85395e-08, 2.25358e-07)
+                                                                                Node {
+                                                                                    id: mixamorig_LeftHandIndex3
+                                                                                    objectName: "mixamorig:LeftHandIndex3"
+                                                                                    position: Qt.vector3d(0.000474453, 2.74858, 4.29451e-05)
+                                                                                    rotation: Qt.quaternion(0.999993, -0.00377173, -8.45836e-08, -4.64501e-08)
+                                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                                    Node {
+                                                                                        id: mixamorig_LeftHandIndex4
+                                                                                        objectName: "mixamorig:LeftHandIndex4"
+                                                                                        position: Qt.vector3d(9.29832e-05, 2.33435, -7.7188e-06)
+                                                                                        rotation: Qt.quaternion(1, 2.39816e-08, -1.90557e-08, -2.61061e-08)
+                                                                                        scale: Qt.vector3d(1, 1, 1)
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                        Node {
+                                                                            id: mixamorig_LeftHandMiddle1
+                                                                            objectName: "mixamorig:LeftHandMiddle1"
+                                                                            position: Qt.vector3d(-0.824912, 7.38266, -0.104781)
+                                                                            rotation: Qt.quaternion(0.99993, -0.00525891, -5.54954e-05, 0.0106051)
+                                                                            scale: Qt.vector3d(1, 1, 1)
+                                                                            Node {
+                                                                                id: mixamorig_LeftHandMiddle2
+                                                                                objectName: "mixamorig:LeftHandMiddle2"
+                                                                                position: Qt.vector3d(-0.00189561, 3.37954, 4.42043e-05)
+                                                                                rotation: Qt.quaternion(0.998643, 0.0520714, -3.80306e-07, 7.69385e-09)
+                                                                                scale: Qt.vector3d(1, 1, 1)
+                                                                                Node {
+                                                                                    id: mixamorig_LeftHandMiddle3
+                                                                                    objectName: "mixamorig:LeftHandMiddle3"
+                                                                                    position: Qt.vector3d(0.00551161, 3.19085, 4.62309e-05)
+                                                                                    rotation: Qt.quaternion(0.997523, -0.0703369, 3.0605e-07, 5.84105e-08)
+                                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                                    Node {
+                                                                                        id: mixamorig_LeftHandMiddle4
+                                                                                        objectName: "mixamorig:LeftHandMiddle4"
+                                                                                        position: Qt.vector3d(-0.00362185, 2.75204, -6.83963e-06)
+                                                                                        rotation: Qt.quaternion(1, -6.25732e-10, -4.2055e-09, 5.82077e-10)
+                                                                                        scale: Qt.vector3d(1, 1, 1)
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                        Node {
+                                                                            id: mixamorig_LeftHandRing1
+                                                                            objectName: "mixamorig:LeftHandRing1"
+                                                                            position: Qt.vector3d(0.887789, 7.53756, 0.0963414)
+                                                                            rotation: Qt.quaternion(0.999095, -0.0350213, 0.000845736, -0.0241251)
+                                                                            scale: Qt.vector3d(1, 1, 1)
+                                                                            Node {
+                                                                                id: mixamorig_LeftHandRing2
+                                                                                objectName: "mixamorig:LeftHandRing2"
+                                                                                position: Qt.vector3d(-0.00429416, 2.84523, 2.9251e-05)
+                                                                                rotation: Qt.quaternion(0.999207, 0.039822, 1.19537e-07, -4.31661e-08)
+                                                                                scale: Qt.vector3d(1, 1, 1)
+                                                                                Node {
+                                                                                    id: mixamorig_LeftHandRing3
+                                                                                    objectName: "mixamorig:LeftHandRing3"
+                                                                                    position: Qt.vector3d(0.000745535, 2.68098, -1.06245e-05)
+                                                                                    rotation: Qt.quaternion(0.999595, 0.0284682, -2.48735e-07, 5.86389e-08)
+                                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                                    Node {
+                                                                                        id: mixamorig_LeftHandRing4
+                                                                                        objectName: "mixamorig:LeftHandRing4"
+                                                                                        position: Qt.vector3d(0.00354683, 2.28072, -6.4224e-06)
+                                                                                        rotation: Qt.quaternion(1, 4.07454e-08, 2.241e-08, -1.16415e-09)
+                                                                                        scale: Qt.vector3d(1, 1, 1)
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                        Node {
+                                                                            id: mixamorig_LeftHandPinky1
+                                                                            objectName: "mixamorig:LeftHandPinky1"
+                                                                            position: Qt.vector3d(2.49823, 7.3617, 0.0287318)
+                                                                            rotation: Qt.quaternion(0.999263, 0.00624524, -0.000236469, -0.0378715)
+                                                                            scale: Qt.vector3d(1, 1, 1)
+                                                                            Node {
+                                                                                id: mixamorig_LeftHandPinky2
+                                                                                objectName: "mixamorig:LeftHandPinky2"
+                                                                                position: Qt.vector3d(0.000527143, 2.48023, -9.86159e-05)
+                                                                                rotation: Qt.quaternion(0.99994, 0.0109985, -1.11901e-07, -8.73169e-10)
+                                                                                scale: Qt.vector3d(1, 1, 1)
+                                                                                Node {
+                                                                                    id: mixamorig_LeftHandPinky3
+                                                                                    objectName: "mixamorig:LeftHandPinky3"
+                                                                                    position: Qt.vector3d(0.00138307, 1.95107, 2.86722e-05)
+                                                                                    rotation: Qt.quaternion(0.999157, -0.0410641, 2.56499e-07, -1.0361e-07)
+                                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                                    Node {
+                                                                                        id: mixamorig_LeftHandPinky4
+                                                                                        objectName: "mixamorig:LeftHandPinky4"
+                                                                                        position: Qt.vector3d(-0.00190806, 1.65955, 4.11272e-06)
+                                                                                        rotation: Qt.quaternion(1, 1.86264e-09, -6.98492e-10, -6.75209e-09)
+                                                                                        scale: Qt.vector3d(1, 1, 1)
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
+                                    }
+                                }
+                                Node {
+                                    position: Qt.vector3d(-3.4146, 7.34324, 0.00466894)
+                                    rotation: node._posture_r_shoulder
+                                    Node {
+                                        position: Qt.vector3d(3.4146, -7.34324, -0.00466894)
                                         Node {
-                                            id: mixamorig_RightHandIndex1
-                                            objectName: "mixamorig:RightHandIndex1"
-                                            position: Qt.vector3d(2.56697, 7.10503, 0.0394953)
-                                            rotation: Qt.quaternion(0.99781, 0.0171969, -0.00110075, -0.0638608)
+                                            id: mixamorig_RightShoulder
+                                            objectName: "mixamorig:RightShoulder"
+                                            position: Qt.vector3d(-3.4146, 7.34324, 0.00466894)
+                                            rotation: Qt.quaternion(0.41485, 0.573223, -0.414282, 0.572438)
                                             scale: Qt.vector3d(1, 1, 1)
                                             Node {
-                                                id: mixamorig_RightHandIndex2
-                                                objectName: "mixamorig:RightHandIndex2"
-                                                position: Qt.vector3d(-0.00100493, 2.94928, -4.86076e-05)
-                                                rotation: Qt.quaternion(0.99979, 0.0205124, 2.31621e-07, 3.18754e-08)
-                                                scale: Qt.vector3d(1, 1, 1)
+                                                position: Qt.vector3d(-1.06171e-07, 7.18972, -9.11974e-06)
+                                                rotation: node._posture_r_arm
                                                 Node {
-                                                    id: mixamorig_RightHandIndex3
-                                                    objectName: "mixamorig:RightHandIndex3"
-                                                    position: Qt.vector3d(-0.00553989, 2.80157, 5.07236e-05)
-                                                    rotation: Qt.quaternion(0.99823, -0.0594716, -3.19893e-07, -1.94875e-07)
-                                                    scale: Qt.vector3d(1, 1, 1)
+                                                    position: Qt.vector3d(1.06171e-07, -7.18972, 9.11974e-06)
                                                     Node {
-                                                        id: mixamorig_RightHandIndex4
-                                                        objectName: "mixamorig:RightHandIndex4"
-                                                        position: Qt.vector3d(0.00654435, 2.36353, 1.37687e-05)
-                                                        rotation: Qt.quaternion(1, 1.20606e-07, -6.28643e-09, 2.79397e-09)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        Node {
-                                            id: mixamorig_RightHandMiddle1
-                                            objectName: "mixamorig:RightHandMiddle1"
-                                            position: Qt.vector3d(0.8361, 7.26278, -0.110125)
-                                            rotation: Qt.quaternion(0.999842, 0.00516799, -8.78916e-05, -0.0170259)
-                                            Node {
-                                                id: mixamorig_RightHandMiddle2
-                                                objectName: "mixamorig:RightHandMiddle2"
-                                                position: Qt.vector3d(0.00927627, 3.31109, 8.97795e-06)
-                                                rotation: Qt.quaternion(0.999443, 0.0333633, 7.72318e-08, 4.38111e-08)
-                                                scale: Qt.vector3d(1, 1, 1)
-                                                Node {
-                                                    id: mixamorig_RightHandMiddle3
-                                                    objectName: "mixamorig:RightHandMiddle3"
-                                                    position: Qt.vector3d(-4.87566e-05, 3.1892, -7.28667e-06)
-                                                    rotation: Qt.quaternion(0.99915, 0.0412301, -1.88731e-07, -7.15835e-09)
-                                                    scale: Qt.vector3d(1, 1, 1)
-                                                    Node {
-                                                        id: mixamorig_RightHandMiddle4
-                                                        objectName: "mixamorig:RightHandMiddle4"
-                                                        position: Qt.vector3d(-0.00922942, 2.69151, 2.38419e-07)
-                                                        rotation: Qt.quaternion(1, 7.75617e-09, -4.88944e-09, 0)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        Node {
-                                            id: mixamorig_RightHandRing1
-                                            objectName: "mixamorig:RightHandRing1"
-                                            position: Qt.vector3d(-0.985297, 7.49269, -0.0188341)
-                                            rotation: Qt.quaternion(0.999927, -0.00775872, -7.16869e-05, 0.00921284)
-                                            scale: Qt.vector3d(1, 1, 1)
-                                            Node {
-                                                id: mixamorig_RightHandRing2
-                                                objectName: "mixamorig:RightHandRing2"
-                                                position: Qt.vector3d(0.00149369, 2.81555, 2.52649e-05)
-                                                rotation: Qt.quaternion(0.999981, 0.00618748, -1.4785e-08, 4.85461e-08)
-                                                scale: Qt.vector3d(1, 1, 1)
-                                                Node {
-                                                    id: mixamorig_RightHandRing3
-                                                    objectName: "mixamorig:RightHandRing3"
-                                                    position: Qt.vector3d(-5.98431e-05, 2.73568, -7.18608e-05)
-                                                    rotation: Qt.quaternion(0.999977, 0.00680174, -1.38014e-07, -4.69747e-08)
-                                                    scale: Qt.vector3d(1, 1, 1)
-                                                    Node {
-                                                        id: mixamorig_RightHandRing4
-                                                        objectName: "mixamorig:RightHandRing4"
-                                                        position: Qt.vector3d(-0.00143266, 2.35318, 1.77324e-06)
-                                                        rotation: Qt.quaternion(1, 5.47152e-08, -4.39468e-09, -4.19095e-09)
+                                                        id: mixamorig_RightArm
+                                                        objectName: "mixamorig:RightArm"
+                                                        position: Qt.vector3d(-1.06171e-07, 7.18972, -9.11974e-06)
+                                                        rotation: Qt.quaternion(0.988745, -0.149585, 0.000398326, -0.00263316)
                                                         scale: Qt.vector3d(1, 1, 1)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        Node {
-                                            id: mixamorig_RightHandPinky1
-                                            objectName: "mixamorig:RightHandPinky1"
-                                            position: Qt.vector3d(-2.4178, 7.44183, 0.0910633)
-                                            rotation: Qt.quaternion(0.999151, -0.0109067, -0.000434105, 0.0397387)
-                                            scale: Qt.vector3d(1, 1, 1)
-                                            Node {
-                                                id: mixamorig_RightHandPinky2
-                                                objectName: "mixamorig:RightHandPinky2"
-                                                position: Qt.vector3d(-0.00070405, 2.44933, -1.70469e-05)
-                                                rotation: Qt.quaternion(0.99942, 0.0340656, -7.28018e-08, 1.64823e-07)
-                                                scale: Qt.vector3d(1, 1, 1)
-                                                Node {
-                                                    id: mixamorig_RightHandPinky3
-                                                    objectName: "mixamorig:RightHandPinky3"
-                                                    position: Qt.vector3d(-0.0064044, 1.96604, -1.10865e-05)
-                                                    rotation: Qt.quaternion(0.996383, -0.0849779, 9.74428e-08, 7.09718e-08)
-                                                    scale: Qt.vector3d(1, 1, 1)
-                                                    Node {
-                                                        id: mixamorig_RightHandPinky4
-                                                        objectName: "mixamorig:RightHandPinky4"
-                                                        position: Qt.vector3d(0.00710368, 1.61209, -6.79493e-06)
-                                                        rotation: Qt.quaternion(1, 4.06522e-07, 1.86264e-08, -3.44589e-08)
-                                                        scale: Qt.vector3d(1, 1, 1)
+                                                        Node {
+                                                            position: Qt.vector3d(1.08778e-06, 24.2027, 4.53671e-06)
+                                                            rotation: node._posture_r_forearm
+                                                            Node {
+                                                                position: Qt.vector3d(-1.08778e-06, -24.2027, -4.53671e-06)
+                                                                Node {
+                                                                    id: mixamorig_RightForeArm
+                                                                    objectName: "mixamorig:RightForeArm"
+                                                                    position: Qt.vector3d(1.08778e-06, 24.2027, 4.53671e-06)
+                                                                    rotation: Qt.quaternion(0.999882, -0.00861323, 0.000109291, -0.012693)
+                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                    Node {
+                                                                        id: mixamorig_RightHand
+                                                                        objectName: "mixamorig:RightHand"
+                                                                        position: Qt.vector3d(2.87294e-05, 21.5956, -7.22773e-05)
+                                                                        rotation: Qt.quaternion(0.997856, -0.0195311, -0.0549554, 0.0296934)
+                                                                        scale: Qt.vector3d(1, 1, 1)
+                                                                        Node {
+                                                                            id: mixamorig_RightHandThumb1
+                                                                            objectName: "mixamorig:RightHandThumb1"
+                                                                            position: Qt.vector3d(2.16542, 2.1353, 1.17453)
+                                                                            rotation: Qt.quaternion(0.937005, 0.177357, -0.0559684, -0.295691)
+                                                                            scale: Qt.vector3d(1, 1, 1)
+                                                                            Node {
+                                                                                id: mixamorig_RightHandThumb2
+                                                                                objectName: "mixamorig:RightHandThumb2"
+                                                                                position: Qt.vector3d(0.438066, 2.57091, -3.39746e-05)
+                                                                                rotation: Qt.quaternion(0.999311, -0.0371256, -5.219e-08, 4.58527e-07)
+                                                                                scale: Qt.vector3d(1, 1, 1)
+                                                                                Node {
+                                                                                    id: mixamorig_RightHandThumb3
+                                                                                    objectName: "mixamorig:RightHandThumb3"
+                                                                                    position: Qt.vector3d(-0.0520654, 3.05929, 5.93662e-05)
+                                                                                    rotation: Qt.quaternion(0.999957, -0.00928041, 1.04313e-07, -3.80927e-07)
+                                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                                    Node {
+                                                                                        id: mixamorig_RightHandThumb4
+                                                                                        objectName: "mixamorig:RightHandThumb4"
+                                                                                        position: Qt.vector3d(-0.385997, 2.62522, -7.98702e-06)
+                                                                                        rotation: Qt.quaternion(1, -1.86265e-08, -3.72529e-09, 9.31323e-10)
+                                                                                        scale: Qt.vector3d(1, 1, 1)
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                        Node {
+                                                                            id: mixamorig_RightHandIndex1
+                                                                            objectName: "mixamorig:RightHandIndex1"
+                                                                            position: Qt.vector3d(2.56697, 7.10503, 0.0394953)
+                                                                            rotation: Qt.quaternion(0.99781, 0.0171969, -0.00110075, -0.0638608)
+                                                                            scale: Qt.vector3d(1, 1, 1)
+                                                                            Node {
+                                                                                id: mixamorig_RightHandIndex2
+                                                                                objectName: "mixamorig:RightHandIndex2"
+                                                                                position: Qt.vector3d(-0.00100493, 2.94928, -4.86076e-05)
+                                                                                rotation: Qt.quaternion(0.99979, 0.0205124, 2.31621e-07, 3.18754e-08)
+                                                                                scale: Qt.vector3d(1, 1, 1)
+                                                                                Node {
+                                                                                    id: mixamorig_RightHandIndex3
+                                                                                    objectName: "mixamorig:RightHandIndex3"
+                                                                                    position: Qt.vector3d(-0.00553989, 2.80157, 5.07236e-05)
+                                                                                    rotation: Qt.quaternion(0.99823, -0.0594716, -3.19893e-07, -1.94875e-07)
+                                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                                    Node {
+                                                                                        id: mixamorig_RightHandIndex4
+                                                                                        objectName: "mixamorig:RightHandIndex4"
+                                                                                        position: Qt.vector3d(0.00654435, 2.36353, 1.37687e-05)
+                                                                                        rotation: Qt.quaternion(1, 1.20606e-07, -6.28643e-09, 2.79397e-09)
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                        Node {
+                                                                            id: mixamorig_RightHandMiddle1
+                                                                            objectName: "mixamorig:RightHandMiddle1"
+                                                                            position: Qt.vector3d(0.8361, 7.26278, -0.110125)
+                                                                            rotation: Qt.quaternion(0.999842, 0.00516799, -8.78916e-05, -0.0170259)
+                                                                            Node {
+                                                                                id: mixamorig_RightHandMiddle2
+                                                                                objectName: "mixamorig:RightHandMiddle2"
+                                                                                position: Qt.vector3d(0.00927627, 3.31109, 8.97795e-06)
+                                                                                rotation: Qt.quaternion(0.999443, 0.0333633, 7.72318e-08, 4.38111e-08)
+                                                                                scale: Qt.vector3d(1, 1, 1)
+                                                                                Node {
+                                                                                    id: mixamorig_RightHandMiddle3
+                                                                                    objectName: "mixamorig:RightHandMiddle3"
+                                                                                    position: Qt.vector3d(-4.87566e-05, 3.1892, -7.28667e-06)
+                                                                                    rotation: Qt.quaternion(0.99915, 0.0412301, -1.88731e-07, -7.15835e-09)
+                                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                                    Node {
+                                                                                        id: mixamorig_RightHandMiddle4
+                                                                                        objectName: "mixamorig:RightHandMiddle4"
+                                                                                        position: Qt.vector3d(-0.00922942, 2.69151, 2.38419e-07)
+                                                                                        rotation: Qt.quaternion(1, 7.75617e-09, -4.88944e-09, 0)
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                        Node {
+                                                                            id: mixamorig_RightHandRing1
+                                                                            objectName: "mixamorig:RightHandRing1"
+                                                                            position: Qt.vector3d(-0.985297, 7.49269, -0.0188341)
+                                                                            rotation: Qt.quaternion(0.999927, -0.00775872, -7.16869e-05, 0.00921284)
+                                                                            scale: Qt.vector3d(1, 1, 1)
+                                                                            Node {
+                                                                                id: mixamorig_RightHandRing2
+                                                                                objectName: "mixamorig:RightHandRing2"
+                                                                                position: Qt.vector3d(0.00149369, 2.81555, 2.52649e-05)
+                                                                                rotation: Qt.quaternion(0.999981, 0.00618748, -1.4785e-08, 4.85461e-08)
+                                                                                scale: Qt.vector3d(1, 1, 1)
+                                                                                Node {
+                                                                                    id: mixamorig_RightHandRing3
+                                                                                    objectName: "mixamorig:RightHandRing3"
+                                                                                    position: Qt.vector3d(-5.98431e-05, 2.73568, -7.18608e-05)
+                                                                                    rotation: Qt.quaternion(0.999977, 0.00680174, -1.38014e-07, -4.69747e-08)
+                                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                                    Node {
+                                                                                        id: mixamorig_RightHandRing4
+                                                                                        objectName: "mixamorig:RightHandRing4"
+                                                                                        position: Qt.vector3d(-0.00143266, 2.35318, 1.77324e-06)
+                                                                                        rotation: Qt.quaternion(1, 5.47152e-08, -4.39468e-09, -4.19095e-09)
+                                                                                        scale: Qt.vector3d(1, 1, 1)
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                        Node {
+                                                                            id: mixamorig_RightHandPinky1
+                                                                            objectName: "mixamorig:RightHandPinky1"
+                                                                            position: Qt.vector3d(-2.4178, 7.44183, 0.0910633)
+                                                                            rotation: Qt.quaternion(0.999151, -0.0109067, -0.000434105, 0.0397387)
+                                                                            scale: Qt.vector3d(1, 1, 1)
+                                                                            Node {
+                                                                                id: mixamorig_RightHandPinky2
+                                                                                objectName: "mixamorig:RightHandPinky2"
+                                                                                position: Qt.vector3d(-0.00070405, 2.44933, -1.70469e-05)
+                                                                                rotation: Qt.quaternion(0.99942, 0.0340656, -7.28018e-08, 1.64823e-07)
+                                                                                scale: Qt.vector3d(1, 1, 1)
+                                                                                Node {
+                                                                                    id: mixamorig_RightHandPinky3
+                                                                                    objectName: "mixamorig:RightHandPinky3"
+                                                                                    position: Qt.vector3d(-0.0064044, 1.96604, -1.10865e-05)
+                                                                                    rotation: Qt.quaternion(0.996383, -0.0849779, 9.74428e-08, 7.09718e-08)
+                                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                                    Node {
+                                                                                        id: mixamorig_RightHandPinky4
+                                                                                        objectName: "mixamorig:RightHandPinky4"
+                                                                                        position: Qt.vector3d(0.00710368, 1.61209, -6.79493e-06)
+                                                                                        rotation: Qt.quaternion(1, 4.06522e-07, 1.86264e-08, -3.44589e-08)
+                                                                                        scale: Qt.vector3d(1, 1, 1)
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -654,7 +701,6 @@ Node {
         }
     }
 
-    // Animations: one Timeline per action, picked by currentAction.
     Timeline {
         id: idle_timeline
         objectName: "idle"
@@ -662,7 +708,7 @@ Node {
         startFrame: 0
         endFrame: 2500
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -1010,7 +1056,7 @@ Node {
         startFrame: 0
         endFrame: 967
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -1358,7 +1404,7 @@ Node {
         startFrame: 0
         endFrame: 700
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -1706,7 +1752,7 @@ Node {
         startFrame: 0
         endFrame: 67
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -2049,13 +2095,5947 @@ Node {
     }
     TimelineAnimationNode { id: clip_pose_timeline; timeline: pose_timeline; animation: pose_timeline_anim }
     Timeline {
+        id: sit_timeline
+        objectName: "sit"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 4200
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_sit.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_sit.qad"
+        }
+    }
+    TimelineAnimation {
+        id: sit_timeline_anim
+        duration: 4200 / node.tempo
+        from: 0
+        to: 4200
+        running: false
+        loops: Animation.Infinite
+    }
+    TimelineAnimationNode { id: clip_sit_timeline; timeline: sit_timeline; animation: sit_timeline_anim }
+    Timeline {
+        id: sit_sleep_timeline
+        objectName: "sit_sleep"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 4200
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_sitSleep.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_sitSleep.qad"
+        }
+    }
+    TimelineAnimation {
+        id: sit_sleep_timeline_anim
+        duration: 4200 / node.tempo
+        from: 0
+        to: 4200
+        running: false
+        loops: Animation.Infinite
+    }
+    TimelineAnimationNode { id: clip_sit_sleep_timeline; timeline: sit_sleep_timeline; animation: sit_sleep_timeline_anim }
+    Timeline {
+        id: perch_timeline
+        objectName: "perch"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 4800
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_perch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_perch.qad"
+        }
+    }
+    TimelineAnimation {
+        id: perch_timeline_anim
+        duration: 4800 / node.tempo
+        from: 0
+        to: 4800
+        running: false
+        loops: Animation.Infinite
+    }
+    TimelineAnimationNode { id: clip_perch_timeline; timeline: perch_timeline; animation: perch_timeline_anim }
+    Timeline {
+        id: bow_timeline
+        objectName: "bow"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 1800
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_bow.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_bow.qad"
+        }
+    }
+    TimelineAnimation {
+        id: bow_timeline_anim
+        duration: 1800 / node.tempo
+        from: 0
+        to: 1800
+        running: false
+        loops: 1
+        onFinished: if (node.currentAction === "bow") node.currentAction = "idle"
+    }
+    TimelineAnimationNode { id: clip_bow_timeline; timeline: bow_timeline; animation: bow_timeline_anim }
+    Timeline {
+        id: thank_you_timeline
+        objectName: "thank_you"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 1900
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_thankYou.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_thankYou.qad"
+        }
+    }
+    TimelineAnimation {
+        id: thank_you_timeline_anim
+        duration: 1900 / node.tempo
+        from: 0
+        to: 1900
+        running: false
+        loops: 1
+        onFinished: if (node.currentAction === "thank_you") node.currentAction = "idle"
+    }
+    TimelineAnimationNode { id: clip_thank_you_timeline; timeline: thank_you_timeline; animation: thank_you_timeline_anim }
+    Timeline {
+        id: stretch_timeline
+        objectName: "stretch"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 2700
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_stretch.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_stretch.qad"
+        }
+    }
+    TimelineAnimation {
+        id: stretch_timeline_anim
+        duration: 2700 / node.tempo
+        from: 0
+        to: 2700
+        running: false
+        loops: 1
+        onFinished: if (node.currentAction === "stretch") node.currentAction = "idle"
+    }
+    TimelineAnimationNode { id: clip_stretch_timeline; timeline: stretch_timeline; animation: stretch_timeline_anim }
+    Timeline {
+        id: shrug_timeline
+        objectName: "shrug"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 1400
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_shrug.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_shrug.qad"
+        }
+    }
+    TimelineAnimation {
+        id: shrug_timeline_anim
+        duration: 1500 / node.tempo
+        from: 0
+        to: 1400
+        running: false
+        loops: 1
+        easing.type: Easing.OutCubic
+        onFinished: if (node.currentAction === "shrug") node.currentAction = "idle"
+    }
+    TimelineAnimationNode { id: clip_shrug_timeline; timeline: shrug_timeline; animation: shrug_timeline_anim }
+    Timeline {
+        id: proud_timeline
+        objectName: "proud"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 700
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_proud.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_proud.qad"
+        }
+    }
+    TimelineAnimation {
+        id: proud_timeline_anim
+        duration: 1500 / node.tempo
+        from: 0
+        to: 700
+        running: false
+        loops: 1
+        easing.type: Easing.OutCubic
+    }
+    TimelineAnimationNode { id: clip_proud_timeline; timeline: proud_timeline; animation: proud_timeline_anim }
+    Timeline {
+        id: sulk_timeline
+        objectName: "sulk"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 800
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_sulk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_sulk.qad"
+        }
+    }
+    TimelineAnimation {
+        id: sulk_timeline_anim
+        duration: 1500 / node.tempo
+        from: 0
+        to: 800
+        running: false
+        loops: 1
+        easing.type: Easing.OutCubic
+    }
+    TimelineAnimationNode { id: clip_sulk_timeline; timeline: sulk_timeline; animation: sulk_timeline_anim }
+    Timeline {
+        id: tilt_head_timeline
+        objectName: "tilt_head"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 1600
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_tiltHead.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_tiltHead.qad"
+        }
+    }
+    TimelineAnimation {
+        id: tilt_head_timeline_anim
+        duration: 1600 / node.tempo
+        from: 0
+        to: 1600
+        running: false
+        loops: 1
+        onFinished: if (node.currentAction === "tilt_head" || node.currentAction === "tease") node.currentAction = "idle"
+    }
+    TimelineAnimationNode { id: clip_tilt_head_timeline; timeline: tilt_head_timeline; animation: tilt_head_timeline_anim }
+    Timeline {
+        id: celebrate_timeline
+        objectName: "celebrate"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 1800
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_celebrate.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_celebrate.qad"
+        }
+    }
+    TimelineAnimation {
+        id: celebrate_timeline_anim
+        duration: 1800 / node.tempo
+        from: 0
+        to: 1800
+        running: false
+        loops: 1
+        onFinished: if (node.currentAction === "celebrate") node.currentAction = "idle"
+    }
+    TimelineAnimationNode { id: clip_celebrate_timeline; timeline: celebrate_timeline; animation: celebrate_timeline_anim }
+    Timeline {
+        id: thoughtful_timeline
+        objectName: "thoughtful"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 700
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_thoughtful.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_thoughtful.qad"
+        }
+    }
+    TimelineAnimation {
+        id: thoughtful_timeline_anim
+        duration: 1500 / node.tempo
+        from: 0
+        to: 700
+        running: false
+        loops: 1
+        easing.type: Easing.OutCubic
+    }
+    TimelineAnimationNode { id: clip_thoughtful_timeline; timeline: thoughtful_timeline; animation: thoughtful_timeline_anim }
+    Timeline {
+        id: talk_timeline
+        objectName: "talk"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 1950
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_talk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_talk.qad"
+        }
+    }
+    TimelineAnimation {
+        id: talk_timeline_anim
+        duration: 1950 / node.tempo
+        from: 0
+        to: 1950
+        running: false
+        loops: 1
+        onFinished: if (node.currentAction === "talk") node.currentAction = "idle"
+    }
+    TimelineAnimationNode { id: clip_talk_timeline; timeline: talk_timeline; animation: talk_timeline_anim }
+    Timeline {
+        id: apology_timeline
+        objectName: "apology"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 1900
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_apology.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_apology.qad"
+        }
+    }
+    TimelineAnimation {
+        id: apology_timeline_anim
+        duration: 1900 / node.tempo
+        from: 0
+        to: 1900
+        running: false
+        loops: 1
+        onFinished: if (node.currentAction === "apology") node.currentAction = "idle"
+    }
+    TimelineAnimationNode { id: clip_apology_timeline; timeline: apology_timeline; animation: apology_timeline_anim }
+    Timeline {
+        id: jump_timeline
+        objectName: "jump"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 1300
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_jump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_jump.qad"
+        }
+    }
+    TimelineAnimation {
+        id: jump_timeline_anim
+        duration: 1500 / node.tempo
+        from: 0
+        to: 1300
+        running: false
+        loops: 1
+        easing.type: Easing.OutCubic
+        onFinished: if (node.currentAction === "jump" || node.currentAction === "bounce") node.currentAction = "idle"
+    }
+    TimelineAnimationNode { id: clip_jump_timeline; timeline: jump_timeline; animation: jump_timeline_anim }
+    Timeline {
+        id: walk_start_timeline
+        objectName: "walk_start"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 300
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_walkStart.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_walkStart.qad"
+        }
+    }
+    TimelineAnimation {
+        id: walk_start_timeline_anim
+        duration: 1500 / node.tempo
+        from: 0
+        to: 300
+        running: false
+        loops: 1
+        easing.type: Easing.OutCubic
+        onFinished: if (node.currentAction === "walk_start") node.currentAction = "idle"
+    }
+    TimelineAnimationNode { id: clip_walk_start_timeline; timeline: walk_start_timeline; animation: walk_start_timeline_anim }
+    Timeline {
+        id: walk_stop_timeline
+        objectName: "walk_stop"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 700
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_walkStop.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_walkStop.qad"
+        }
+    }
+    TimelineAnimation {
+        id: walk_stop_timeline_anim
+        duration: 1500 / node.tempo
+        from: 0
+        to: 700
+        running: false
+        loops: 1
+        easing.type: Easing.OutCubic
+        onFinished: if (node.currentAction === "walk_stop") node.currentAction = "idle"
+    }
+    TimelineAnimationNode { id: clip_walk_stop_timeline; timeline: walk_stop_timeline; animation: walk_stop_timeline_anim }
+    Timeline {
         id: happy_timeline
         objectName: "happy"
         property real framesPerSecond: 1000
         startFrame: 0
         endFrame: 1833
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -2404,7 +8384,7 @@ Node {
         startFrame: 0
         endFrame: 2567
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -2753,7 +8733,7 @@ Node {
         startFrame: 0
         endFrame: 67
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -3103,7 +9083,7 @@ Node {
         startFrame: 0
         endFrame: 18233
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "position"
@@ -3771,7 +9751,7 @@ Node {
         startFrame: 0
         endFrame: 18233
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "position"
@@ -4440,7 +10420,7 @@ Node {
         startFrame: 0
         endFrame: 18233
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "position"
@@ -5102,38 +11082,3581 @@ Node {
         onFinished: if (node.currentAction === "cheer" || node.currentAction === "Jump") node.currentAction = "idle"
     }
     TimelineAnimationNode { id: clip_cheer_timeline; timeline: cheer_timeline; animation: cheer_timeline_anim }
+    Timeline {
+        id: sim_land_soft_timeline
+        objectName: "sim_land_soft"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 2480
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_simLandSoft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_simLandSoft.qad"
+        }
+    }
+    TimelineAnimation {
+        id: sim_land_soft_timeline_anim
+        duration: 2480 / node.tempo
+        from: 0
+        to: 2480
+        running: false
+        loops: 1
+        onFinished: if (node.currentAction === "sim_land_soft") node.currentAction = "idle"
+    }
+    TimelineAnimationNode { id: clip_sim_land_soft_timeline; timeline: sim_land_soft_timeline; animation: sim_land_soft_timeline_anim }
+    Timeline {
+        id: sim_land_hard_timeline
+        objectName: "sim_land_hard"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 2480
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_simLandHard.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_simLandHard.qad"
+        }
+    }
+    TimelineAnimation {
+        id: sim_land_hard_timeline_anim
+        duration: 2480 / node.tempo
+        from: 0
+        to: 2480
+        running: false
+        loops: 1
+        onFinished: if (node.currentAction === "sim_land_hard") node.currentAction = "idle"
+    }
+    TimelineAnimationNode { id: clip_sim_land_hard_timeline; timeline: sim_land_hard_timeline; animation: sim_land_hard_timeline_anim }
+    Timeline {
+        id: sim_stumble_back_timeline
+        objectName: "sim_stumble_back"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 2480
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_simStumbleBack.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_simStumbleBack.qad"
+        }
+    }
+    TimelineAnimation {
+        id: sim_stumble_back_timeline_anim
+        duration: 2480 / node.tempo
+        from: 0
+        to: 2480
+        running: false
+        loops: 1
+        onFinished: if (node.currentAction === "sim_stumble_back") node.currentAction = "idle"
+    }
+    TimelineAnimationNode { id: clip_sim_stumble_back_timeline; timeline: sim_stumble_back_timeline; animation: sim_stumble_back_timeline_anim }
+    Timeline {
+        id: sim_stumble_side_timeline
+        objectName: "sim_stumble_side"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 2480
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_simStumbleSide.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_simStumbleSide.qad"
+        }
+    }
+    TimelineAnimation {
+        id: sim_stumble_side_timeline_anim
+        duration: 2480 / node.tempo
+        from: 0
+        to: 2480
+        running: false
+        loops: 1
+        onFinished: if (node.currentAction === "sim_stumble_side") node.currentAction = "idle"
+    }
+    TimelineAnimationNode { id: clip_sim_stumble_side_timeline; timeline: sim_stumble_side_timeline; animation: sim_stumble_side_timeline_anim }
+    Timeline {
+        id: sim_jump_timeline
+        objectName: "sim_jump"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 1680
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_simJump.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_simJump.qad"
+        }
+    }
+    TimelineAnimation {
+        id: sim_jump_timeline_anim
+        duration: 1680 / node.tempo
+        from: 0
+        to: 1680
+        running: false
+        loops: 1
+        onFinished: if (node.currentAction === "sim_jump") node.currentAction = "idle"
+    }
+    TimelineAnimationNode { id: clip_sim_jump_timeline; timeline: sim_jump_timeline; animation: sim_jump_timeline_anim }
+    Timeline {
+        id: sim_balance_timeline
+        objectName: "sim_balance"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 39960
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_simBalance.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_simBalance.qad"
+        }
+    }
+    TimelineAnimation {
+        id: sim_balance_timeline_anim
+        duration: 2800 / node.tempo
+        from: 0
+        to: 2800
+        running: false
+        loops: 1
+        onFinished: if (node.currentAction === "sim_balance") node.currentAction = "idle"
+    }
+    TimelineAnimationNode { id: clip_sim_balance_timeline; timeline: sim_balance_timeline; animation: sim_balance_timeline_anim }
+    Timeline {
+        id: sim_dance_timeline
+        objectName: "sim_dance"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 36520
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_simSamba.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_simSamba.qad"
+        }
+    }
+    TimelineAnimation {
+        id: sim_dance_timeline_anim
+        duration: 36520 / node.tempo
+        from: 0
+        to: 36520
+        running: false
+        loops: Animation.Infinite
+    }
+    TimelineAnimationNode { id: clip_sim_dance_timeline; timeline: sim_dance_timeline; animation: sim_dance_timeline_anim }
+    Timeline {
+        id: sim_run_timeline
+        objectName: "sim_run"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 1520
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_simRun.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_simRun.qad"
+        }
+    }
+    TimelineAnimation {
+        id: sim_run_timeline_anim
+        duration: 1520 / node.tempo
+        from: 0
+        to: 1520
+        running: false
+        loops: Animation.Infinite
+    }
+    TimelineAnimationNode { id: clip_sim_run_timeline; timeline: sim_run_timeline; animation: sim_run_timeline_anim }
+    Timeline {
+        id: sim_walk_timeline
+        objectName: "sim_walk"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 1960
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_simWalk.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_simWalk.qad"
+        }
+    }
+    TimelineAnimation {
+        id: sim_walk_timeline_anim
+        duration: 1960 / node.tempo
+        from: 0
+        to: 1960
+        running: false
+        loops: Animation.Infinite
+    }
+    TimelineAnimationNode { id: clip_sim_walk_timeline; timeline: sim_walk_timeline; animation: sim_walk_timeline_anim }
+    Timeline {
+        id: sim_turn_left_timeline
+        objectName: "sim_turn_left"
+        property real framesPerSecond: 1000
+        startFrame: 0
+        endFrame: 2440
+        currentFrame: 0
+        enabled: false
+        KeyframeGroup {
+            target: mixamorig_Head
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Head_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_HeadTop_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_HeadTop_End_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "position"
+            keyframeSource: "animations/mixamorig_Hips_position_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Hips
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Hips_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftArm_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftFoot_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftForeArm_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHand_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex1_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex2_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex3_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandIndex4_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle1_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle2_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle3_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandMiddle4_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky1_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky2_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky3_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandPinky4_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing1_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing2_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing3_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandRing4_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb1_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb2_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb3_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftHandThumb4_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftLeg_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftShoulder_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToe_End_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftToeBase_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_LeftUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_LeftUpLeg_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Neck
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Neck_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightArm_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightFoot
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightFoot_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightForeArm
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightForeArm_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHand
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHand_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex1_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex2_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex3_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandIndex4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandIndex4_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle1_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle2_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle3_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandMiddle4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandMiddle4_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky1_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky2_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky3_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandPinky4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandPinky4_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing1_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing2_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing3_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandRing4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandRing4_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb1_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb2_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb3
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb3_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightHandThumb4
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightHandThumb4_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightLeg_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightShoulder
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightShoulder_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToe_End
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToe_End_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightToeBase
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightToeBase_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_RightUpLeg
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_RightUpLeg_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine1
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine1_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine2
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine2_rotation_simTurnLeft.qad"
+        }
+        KeyframeGroup {
+            target: mixamorig_Spine
+            property: "rotation"
+            keyframeSource: "animations/mixamorig_Spine_rotation_simTurnLeft.qad"
+        }
+    }
+    TimelineAnimation {
+        id: sim_turn_left_timeline_anim
+        duration: 2440 / node.tempo
+        from: 0
+        to: 2440
+        running: false
+        loops: Animation.Infinite
+    }
+    TimelineAnimationNode { id: clip_sim_turn_left_timeline; timeline: sim_turn_left_timeline; animation: sim_turn_left_timeline_anim }
 
-    // -- Head look and pace, on top of whatever clip plays (generated) --
-    property real lookYaw: 0    // degrees, + toward screen-right
-    property real lookPitch: 0  // degrees, + up
-    property real lookRoll: 0   // degrees, + tilts toward screen-right
-    property real tempo: 1.0    // clip speed: her mood's pace
+    property real lookYaw: 0
+    property real lookPitch: 0
+    property real lookRoll: 0
+    property real tempo: 1.0
     readonly property quaternion _lookRotation: Quaternion.fromAxesAndAngles(
         Qt.vector3d(0.00000, 1.00000, -0.00000), lookYaw, Qt.vector3d(-1.00000, -0.00000, -0.00000), lookPitch, Qt.vector3d(0.00000, 0.00000, 1.00000), -lookRoll)
+    property real postureSpine: 0
+    property real postureShoulders: 0
+    property real postureArmsIn: 0
+    Behavior on postureSpine { SmoothedAnimation { velocity: 12 } }
+    Behavior on postureShoulders { SmoothedAnimation { velocity: 12 } }
+    Behavior on postureArmsIn { SmoothedAnimation { velocity: 15 } }
+    property real gestureFwdL: 0
+    property real gestureFwdR: 0
+    property real gestureLiftL: 0
+    property real gestureLiftR: 0
+    property real gestureInL: 0
+    property real gestureInR: 0
+    property real gestureOpen: 0
+    property real gestureShrug: 0
+    Behavior on gestureFwdL { SmoothedAnimation { velocity: 260 } }
+    Behavior on gestureFwdR { SmoothedAnimation { velocity: 260 } }
+    Behavior on gestureLiftL { SmoothedAnimation { velocity: 260 } }
+    Behavior on gestureLiftR { SmoothedAnimation { velocity: 260 } }
+    Behavior on gestureInL { SmoothedAnimation { velocity: 260 } }
+    Behavior on gestureInR { SmoothedAnimation { velocity: 260 } }
+    Behavior on gestureOpen { SmoothedAnimation { velocity: 260 } }
+    Behavior on gestureShrug { SmoothedAnimation { velocity: 260 } }
+    readonly property quaternion _posture_spine: Quaternion.fromAxisAndAngle(Qt.vector3d(-1.00000, 0.00000, 0.00000), postureSpine)
+    readonly property quaternion _posture_l_shoulder: Quaternion.fromAxisAndAngle(Qt.vector3d(0.00000, -0.00566, 0.99999), (postureShoulders + gestureShrug))
+    readonly property quaternion _posture_r_shoulder: Quaternion.fromAxisAndAngle(Qt.vector3d(0.00000, -0.00566, 0.99999), -(postureShoulders + gestureShrug))
+    readonly property quaternion _posture_l_arm: Quaternion.fromAxisAndAngle(Qt.vector3d(-0.99997, -0.00307, 0.00696), -(postureArmsIn - gestureOpen + gestureInL)) .times(Quaternion.fromAxisAndAngle(Qt.vector3d(0.00509, -0.94990, 0.31250), (gestureFwdL - postureSpine)))
+    readonly property quaternion _posture_r_arm: Quaternion.fromAxisAndAngle(Qt.vector3d(0.99998, 0.00307, 0.00494), (postureArmsIn - gestureOpen + gestureInR)) .times(Quaternion.fromAxisAndAngle(Qt.vector3d(-0.00137, 0.94990, -0.31254), (gestureFwdR - postureSpine)))
+    readonly property quaternion _posture_l_forearm: Quaternion.fromAxisAndAngle(Qt.vector3d(-0.01077, -0.01752, -0.99979), -gestureLiftL)
+    readonly property quaternion _posture_r_forearm: Quaternion.fromAxisAndAngle(Qt.vector3d(0.00732, -0.01753, -0.99982), gestureLiftR)
 
-    // -- Crossfade between actions (generated by scripts/blend_3d_models.py) --
     readonly property var _clips: ({
         "Jump": clip_cheer_timeline,
         "SambaDance": clip_dance_timeline,
-        "SitIdle": clip_pose_timeline,
+        "SitIdle": clip_sit_timeline,
         "agree": clip_happy_timeline,
+        "apology": clip_apology_timeline,
+        "bounce": clip_jump_timeline,
+        "bow": clip_bow_timeline,
+        "celebrate": clip_celebrate_timeline,
         "cheer": clip_cheer_timeline,
         "dance": clip_dance_timeline,
         "happy": clip_happy_timeline,
         "headShake": clip_shy_timeline,
         "idle": clip_idle_timeline,
+        "jump": clip_jump_timeline,
         "listen": clip_idle_timeline,
+        "perch": clip_perch_timeline,
         "pose": clip_pose_timeline,
+        "proud": clip_proud_timeline,
         "run": clip_run_timeline,
         "sad_pose": clip_pose_timeline,
+        "shrug": clip_shrug_timeline,
         "shy": clip_shy_timeline,
-        "sit": clip_pose_timeline,
+        "sim_balance": clip_sim_balance_timeline,
+        "sim_dance": clip_sim_dance_timeline,
+        "sim_jump": clip_sim_jump_timeline,
+        "sim_land_hard": clip_sim_land_hard_timeline,
+        "sim_land_soft": clip_sim_land_soft_timeline,
+        "sim_run": clip_sim_run_timeline,
+        "sim_stumble_back": clip_sim_stumble_back_timeline,
+        "sim_stumble_side": clip_sim_stumble_side_timeline,
+        "sim_turn_left": clip_sim_turn_left_timeline,
+        "sim_walk": clip_sim_walk_timeline,
+        "sit": clip_sit_timeline,
+        "sit_sleep": clip_sit_sleep_timeline,
+        "sitting": clip_sit_timeline,
         "sneak_pose": clip_surprise_timeline,
         "stand": clip_idle_timeline,
+        "stretch": clip_stretch_timeline,
+        "sulk": clip_sulk_timeline,
         "surprise": clip_surprise_timeline,
+        "talk": clip_talk_timeline,
+        "tease": clip_tilt_head_timeline,
+        "thank_you": clip_thank_you_timeline,
+        "thoughtful": clip_thoughtful_timeline,
+        "tilt_head": clip_tilt_head_timeline,
         "walk": clip_walk_timeline,
+        "walk_start": clip_walk_start_timeline,
+        "walk_stop": clip_walk_stop_timeline,
         "wave": clip_wave_timeline
     })
+    readonly property var _seatedClips: [clip_sit_sleep_timeline, clip_sit_timeline]
     property var _from: null
     property var _to: clip_idle_timeline
     property real _mix: 1.0
@@ -5165,11 +14688,12 @@ Node {
         if (next === _to)
             return;
         if (_from && _from !== next)
-            _from.animation.stop();  // a third action mid-fade: drop the oldest
+            _from.animation.stop();
         _from = _to;
         _to = next;
         if (!next.animation.running)
             next.animation.restart();
+        _fade.duration = (_seatedClips.indexOf(_from) >= 0 || _seatedClips.indexOf(next) >= 0) ? 900 : 300;
         _mix = 0;
         _fade.restart();
     }

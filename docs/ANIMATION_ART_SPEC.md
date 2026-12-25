@@ -63,7 +63,7 @@ For each new pose `X`:
 4. Wire a real call site (see "Trigger" per pose below) that calls
    `self._set_action("x", sprites.X if sprites.X else <fallback>, on_done=...)`,
    same guarded pattern as `sprites.DANCE if sprites.DANCE else self._walk_clip()`.
-5. Flip the entry in `nikki/animation_registry.py` from `NOT_IMPLEMENTED` to
+5. Flip the entry in `nikki/avatar/animation_registry.py` from `NOT_IMPLEMENTED` to
    `IMPLEMENTED`, mechanism `"sprites.X"`, note pointing at the trigger site --
    `test_animation_registry.py::test_every_sprites_clip_referenced_by_an_implemented_entry_exists`
    will then hold it to actually existing.

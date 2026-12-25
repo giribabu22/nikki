@@ -1,4 +1,4 @@
-"""Tests for nikki/character.py -- Phase 1 (Character 2.0 plan) identity.
+"""Tests for nikki/ai/character.py -- Phase 1 (Character 2.0 plan) identity.
 
 Unlike personality.py's per-install randomized birth chart, CharacterIdentity
 is fixed: these tests mostly pin that fact (same object, same fields, no
@@ -65,7 +65,25 @@ def test_signature_phrase_is_deterministic_with_injected_rng():
 
 
 def test_all_signature_phrase_categories_cover_signature_behavior_set():
-    # Phase 9 (Signature Character Behaviors) names these five categories --
-    # pin that identity's phrase pools are ready for it ahead of time.
     for category in ("greeting", "goodbye", "thinking", "surprise", "curiosity"):
         assert character.signature_phrase(category) is not None
+
+
+def test_signature_phrases_are_warm_and_non_empty():
+    robotic = {
+        "Systems nominal.",
+        "Processing.",
+        "All systems go. What do you need?",
+        "Shutting down. It was good working with you.",
+        "Going dark. Call me when you're back.",
+        "Cross-referencing...",
+        "No anomalies detected.",
+        "All systems normal.",
+    }
+    for category, pool in character.NIKKI.signature_phrases.items():
+        assert pool, f"Category {category} must remain non-empty"
+        for phrase in pool:
+            assert phrase not in robotic
+            assert "systems nominal" not in phrase.lower()
+            assert "going dark" not in phrase.lower()
+            assert "anomalies" not in phrase.lower()

@@ -1,0 +1,159 @@
+{
+  "milestones": {
+    "first_output": 1.394,
+    "brain_status": 5.815,
+    "window_init": 4.826,
+    "window_shown": 5.006,
+    "ready": 5.044,
+    "voice_prewarm": 5.814,
+    "first_speech": 43.064
+  },
+  "metrics": {
+    "live.first_output_s": 1.394,
+    "live.brain_status_s": 5.815,
+    "live.window_init_s": 4.826,
+    "live.window_shown_s": 5.006,
+    "live.ready_s": 5.044,
+    "live.voice_prewarm_s": 5.814,
+    "live.first_speech_s": 43.064,
+    "live.main_rss_mb.idle_mean": 454.085,
+    "live.main_rss_mb.peak": 455.238,
+    "live.main_uss_mb.idle_mean": 329.567,
+    "live.main_private_mb.idle_mean": 989.379,
+    "live.main_cpu_pct.startup_mean": 60.203,
+    "live.main_cpu_pct.idle_mean": 29.774,
+    "live.main_cpu_pct.idle_p95": 63.958,
+    "live.main_cpu_pct.idle_max": 63.958,
+    "live.main_threads.startup_max": 32,
+    "live.main_threads.idle_max": 75,
+    "live.tree_rss_mb.idle_mean": 458.257,
+    "live.tree_cpu_pct.idle_mean": 29.774,
+    "live.ollama_runner_rss_mb.idle_mean": 0.0,
+    "live.sys_available_mb.idle_min": 5120.398,
+    "live.mcp_loaded_during_run": 0,
+    "live.mcp_loaded_by_ready": 0,
+    "live.ui_lag.startup_max_s": 3.246,
+    "live.ui_lag.post_ready_p95_s": 0.002,
+    "live.ui_lag.post_ready_max_s": 29.229,
+    "live.main_thread_health_probe_s": 0.0
+  },
+  "imports": {
+    "torch": {
+      "t": 1.739,
+      "thread": "MainThread"
+    },
+    "onnxruntime": {
+      "t": 1.82,
+      "thread": "MainThread"
+    }
+  },
+  "ui_lag": {
+    "samples": 125,
+    "startup_max_s": 3.2459,
+    "post_ready_p50_s": 0.0004,
+    "post_ready_p95_s": 0.0019,
+    "post_ready_max_s": 29.2293,
+    "post_ready_over_100ms": 1,
+    "spikes": [
+      [
+        1.327,
+        0.3001
+      ],
+      [
+        4.825,
+        3.2459
+      ],
+      [
+        5.78,
+        0.5934
+      ],
+      [
+        42.565,
+        29.2293
+      ]
+    ]
+  },
+  "main_thread": {
+    "startup_samples": 36,
+    "interval_s": 0.1,
+    "local_brain_health_on_main_samples": 0,
+    "local_brain_health_on_main_s": 0.0,
+    "hot_frames": [
+      {
+        "frame": "nikki/ui/bubble.py:<module>",
+        "samples": 5
+      },
+      {
+        "frame": "nikki/core/state.py:<module>",
+        "samples": 5
+      },
+      {
+        "frame": "nikki/core/crash_reporter.py:<module>",
+        "samples": 3
+      },
+      {
+        "frame": "nikki/interaction/tts.py:<module>",
+        "samples": 2
+      },
+      {
+        "frame": "nikki/core/resources.py:total_ram_gb",
+        "samples": 1
+      },
+      {
+        "frame": "nikki/main.py:_configure_qt_surface",
+        "samples": 1
+      },
+      {
+        "frame": "nikki/ui/ui_material.py:_apply_theme",
+        "samples": 1
+      },
+      {
+        "frame": "nikki/ui/ui_splash.py:start",
+        "samples": 1
+      },
+      {
+        "frame": "nikki/core/db.py:<module>",
+        "samples": 1
+      },
+      {
+        "frame": "nikki/core/default_browser.py:<module>",
+        "samples": 1
+      },
+      {
+        "frame": "nikki/ai/llm.py:<module>",
+        "samples": 1
+      },
+      {
+        "frame": "nikki/perception/head_gestures/coordinator.py:<module>",
+        "samples": 1
+      }
+    ]
+  },
+  "guard": {
+    "ok": true,
+    "checks": {
+      "package": true,
+      "writable_root": true,
+      "data_dir": true,
+      "env_path": true
+    },
+    "kind": "guard",
+    "t": 0.357
+  },
+  "probe_threads": 2,
+  "samples": 63,
+  "gpu_samples": 0,
+  "mode": "3d",
+  "profile": "synthetic silent low; all permissions denied; no models",
+  "elapsed_s": 65.88811206817627,
+  "stopped_processes": 2,
+  "scratch": "C:\\Users\\durga\\AppData\\Local\\Temp\\nikki-perf-8afqsjq3",
+  "safety": {
+    "env_unchanged": true,
+    "data_unchanged": true,
+    "data_changed": [],
+    "data_added": [],
+    "data_removed": []
+  },
+  "limits": "Single run; concurrent regression-suite load; no live voice, model, or GPU throughput validation."
+}

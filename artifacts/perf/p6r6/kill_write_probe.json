@@ -1,0 +1,56 @@
+[
+  {
+    "kill_after_s": 1.5,
+    "child_first_line": "READY",
+    "last_progress": "WROTE 175",
+    "check": {
+      "db": "C:\\Users\\durga\\AppData\\Local\\Temp\\p6r6-kill-1pm2lrub\\data\\nikki.db",
+      "integrity": [
+        {
+          "integrity_check": "ok"
+        }
+      ],
+      "fts_integrity": "[]",
+      "memory_rows": 196,
+      "facts_visible": 196,
+      "write_after_crash_ok": true
+    },
+    "scratch": "C:\\Users\\durga\\AppData\\Local\\Temp\\p6r6-kill-1pm2lrub"
+  },
+  {
+    "kill_after_s": 3.0,
+    "child_first_line": "READY",
+    "last_progress": "WROTE 275",
+    "check": {
+      "db": "C:\\Users\\durga\\AppData\\Local\\Temp\\p6r6-kill-4wcrfpq9\\data\\nikki.db",
+      "integrity": [
+        {
+          "integrity_check": "ok"
+        }
+      ],
+      "fts_integrity": "[]",
+      "memory_rows": 275,
+      "facts_visible": 275,
+      "write_after_crash_ok": true
+    },
+    "scratch": "C:\\Users\\durga\\AppData\\Local\\Temp\\p6r6-kill-4wcrfpq9"
+  },
+  {
+    "kill_after_s": 4.5,
+    "child_first_line": "READY",
+    "last_progress": "WROTE 425",
+    "check": {
+      "db": "C:\\Users\\durga\\AppData\\Local\\Temp\\p6r6-kill-rfme_u9g\\data\\nikki.db",
+      "integrity": [
+        {
+          "integrity_check": "ok"
+        }
+      ],
+      "fts_integrity": "[]",
+      "memory_rows": 437,
+      "facts_visible": 437,
+      "write_after_crash_ok": true
+    },
+    "scratch": "C:\\Users\\durga\\AppData\\Local\\Temp\\p6r6-kill-rfme_u9g"
+  }
+]

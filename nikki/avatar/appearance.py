@@ -1,13 +1,13 @@
 """User-customizable appearance (avatar/skin, outfit accessory, size, walking
 speed).
 
-The sprite sheet (nikki/sprites.py) is one fixed, hand-drawn character with
+The sprite sheet (nikki/avatar/sprites.py) is one fixed, hand-drawn character with
 no accessory-layer art -- adding a real wardrobe (hats/clothes/seasonal
 outfits as actual art) is an art task, out of scope here. What this module
 gives instead is the real, working plumbing: a persisted preference store
 (same JSON pattern as personality.py/needs.py) plus a couple of simple
 accessories drawn procedurally with QPainter primitives directly over the
-sprite frame (see ui.py's _paint_accessories) rather than new PNGs, so
+sprite frame (see ui_animation.py's _paint_accessories) rather than new PNGs, so
 "appearance customization" is a real, visible, user-controlled feature
 today instead of a config field nothing reads.
 
@@ -35,17 +35,12 @@ APPEARANCE_FILE = DATA_DIR / "appearance.json"
 ACCESSORIES = (None, "hat", "bowtie")
 SIZE_SCALES = {"small": 0.75, "normal": 1.0, "large": 1.35}
 SPEED_SCALES = {"slow": 0.7, "normal": 1.0, "fast": 1.5}
-AVATAR_MODES = ("3d", "2d")
-# Keys of avatar_3d.MODELS -- repeated here (a test keeps them in step) so
-# loading preferences never imports QtQuick.
-AVATAR_3D_MODELS = ("michelle", "human", "girl", "robot")
-# Hand play's two-hand pinch resize (ui_hand_play.py) lands on any size in
-# this range, not just a menu preset -- stored as size "custom" plus the
-# exact scale.
+AVATAR_MODES = ("2d", "3d")
+AVATAR_3D_MODELS = ("robot", "michelle", "human", "girl")
 CUSTOM_SIZE = "custom"
 CUSTOM_SCALE_RANGE = (0.5, 2.0)
 
-_DEFAULTS = {"accessory": None, "size": "normal", "speed": "normal", "skin": DEFAULT_SKIN, "custom_scale": 1.0, "avatar_mode": "3d", "avatar_3d_model": AVATAR_3D_MODELS[0]}
+_DEFAULTS = {"accessory": None, "size": "normal", "speed": "normal", "skin": DEFAULT_SKIN, "custom_scale": 1.0, "avatar_mode": "2d", "avatar_3d_model": AVATAR_3D_MODELS[0]}
 
 
 class Appearance:
@@ -83,9 +78,19 @@ class Appearance:
         if self._data.get("speed") not in SPEED_SCALES:
             self._data["speed"] = "normal"
         if self._data.get("avatar_mode") not in AVATAR_MODES:
-            self._data["avatar_mode"] = "3d"
+            self._data["avatar_mode"] = "2d"
         if self._data.get("avatar_3d_model") not in AVATAR_3D_MODELS:
             self._data["avatar_3d_model"] = AVATAR_3D_MODELS[0]
+        else:
+            try:
+                from nikki.avatar import avatar_3d
+                installed = avatar_3d.installed_models()
+                if installed and self._data["avatar_3d_model"] not in installed:
+                    self._data["avatar_3d_model"] = (
+                        avatar_3d.DEFAULT_MODEL if avatar_3d.DEFAULT_MODEL in installed else installed[0]
+                    )
+            except Exception:
+                pass
         if self._data.get("skin") not in sprites.available_skins():
             self._data["skin"] = DEFAULT_SKIN if DEFAULT_SKIN in sprites.available_skins() else sprites.BUILTIN_SKIN
 
@@ -105,11 +110,22 @@ class Appearance:
     def skin_name(self) -> str:
         return self._data["skin"]
 
+    @skin_name.setter
+    def skin_name(self, skin: str) -> None:
+        self.set_skin(skin)
+
     @property
     def size_scale(self) -> float:
         if self._data["size"] == CUSTOM_SIZE:
             return float(self._data["custom_scale"])
         return SIZE_SCALES[self._data["size"]]
+
+    @size_scale.setter
+    def size_scale(self, scale: float) -> None:
+        self.set_custom_size(scale)
+
+    def save(self) -> None:
+        self._save()
 
     @property
     def speed_scale(self) -> float:
@@ -148,7 +164,11 @@ class Appearance:
 
     @property
     def avatar_mode(self) -> str:
-        return self._data.get("avatar_mode", "3d")
+        return self._data.get("avatar_mode", "2d")
+
+    @avatar_mode.setter
+    def avatar_mode(self, mode: str) -> None:
+        self.set_avatar_mode(mode)
 
     def set_avatar_mode(self, mode: str) -> None:
         if mode not in AVATAR_MODES:
@@ -159,6 +179,10 @@ class Appearance:
     @property
     def avatar_3d_model(self) -> str:
         return self._data["avatar_3d_model"]
+
+    @avatar_3d_model.setter
+    def avatar_3d_model(self, model: str) -> None:
+        self.set_avatar_3d_model(model)
 
     def set_avatar_3d_model(self, model: str) -> None:
         if model not in AVATAR_3D_MODELS:

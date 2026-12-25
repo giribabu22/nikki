@@ -1,0 +1,16 @@
+{
+  "command": [
+    "C:\\Users\\durga\\Desktop\\my-world\\nikki\\.venv\\Scripts\\python.exe",
+    "-m",
+    "pytest",
+    "tests/test_p6r6_production_validation.py",
+    "--tb=short",
+    "-p",
+    "no:cacheprovider",
+    "--basetemp=C:\\Users\\durga\\Desktop\\my-world\\nikki\\.codex-tmp\\p6r6-review-38ab442db27f4fe9b0bae36966180bc3",
+    "--junitxml=C:\\Users\\durga\\Desktop\\my-world\\nikki\\artifacts\\perf\\p6r6\\revalidation\\acceptance.xml"
+  ],
+  "returncode": 1,
+  "elapsed_s": 3.76711368560791,
+  "started_epoch": 1798060483.7829685
+}

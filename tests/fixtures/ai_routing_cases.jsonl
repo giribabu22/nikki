@@ -1,0 +1,217 @@
+{"text": "play some arijit singh songs", "expect": ["PLAY_MUSIC"], "split": "dev"}
+{"text": "put on something relaxing to listen to", "expect": ["PLAY_MUSIC"], "split": "dev"}
+{"text": "i want to hear lofi while i work", "expect": ["PLAY_MUSIC"], "split": "dev"}
+{"text": "can you play that new coldplay album", "expect": ["PLAY_MUSIC"], "split": "dev"}
+{"text": "i'm in the mood for some old hindi classics", "expect": ["PLAY_MUSIC", "chat"], "split": "dev"}
+{"text": "remind me to call mom at 6 pm", "expect": ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"], "split": "dev"}
+{"text": "don't let me forget the standup in 20 minutes", "expect": ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"], "split": "dev"}
+{"text": "ping me tomorrow morning about the invoice", "expect": ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"], "split": "dev"}
+{"text": "set a timer for 10 minutes", "expect": ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"], "split": "dev"}
+{"text": "remind me every day at 9 to drink water", "expect": ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"], "split": "dev"}
+{"text": "open notepad", "expect": ["OPEN_APP"], "split": "dev"}
+{"text": "can you fire up vs code for me", "expect": ["OPEN_APP"], "split": "dev"}
+{"text": "launch spotify", "expect": ["OPEN_APP"], "split": "dev"}
+{"text": "get me into excel", "expect": ["OPEN_APP"], "split": "dev"}
+{"text": "what's it like outside in hyderabad", "expect": ["WEATHER_CURRENT", "WEATHER_LOCATION"], "split": "dev"}
+{"text": "do i need an umbrella today", "expect": ["WEATHER_CURRENT", "WEATHER_LOCATION"], "split": "dev"}
+{"text": "how hot is it going to be in chennai tomorrow", "expect": ["WEATHER_CURRENT", "WEATHER_LOCATION"], "split": "dev"}
+{"text": "look up the latest news on the rbi rate decision", "expect": ["WEB_SEARCH", "AGENT_TASK", "WEB_GOAL", "WHO_IS", "NEWS_TODAY"], "split": "dev"}
+{"text": "who won the ipl final this year", "expect": ["WEB_SEARCH", "AGENT_TASK", "WEB_GOAL", "WHO_IS", "NEWS_TODAY"], "split": "dev"}
+{"text": "search for python asyncio tutorials", "expect": ["WEB_SEARCH", "AGENT_TASK", "WEB_GOAL", "WHO_IS", "NEWS_TODAY"], "split": "dev"}
+{"text": "jot down that the wifi password is on the fridge", "expect": ["NOTE_ADD", "REMEMBER_FACT"], "split": "dev"}
+{"text": "add buy milk to my todo list", "expect": ["TODO_ADD"], "split": "dev"}
+{"text": "what's on my plate today", "expect": ["PLAN_TODAY_NOW", "DAY_VIEW_SHOW", "LIST_REMINDERS"], "split": "dev"}
+{"text": "how much battery do i have left", "expect": ["SYSTEM_BATTERY", "SYSTEM_STATUS"], "split": "dev"}
+{"text": "turn the volume down a bit", "expect": ["SYSTEM_VOLUME_DOWN"], "split": "dev"}
+{"text": "it's too loud", "expect": ["SYSTEM_VOLUME_DOWN"], "split": "dev"}
+{"text": "mute everything", "expect": ["SYSTEM_VOLUME_MUTE", "mute"], "split": "dev"}
+{"text": "crank it up", "expect": ["SYSTEM_VOLUME_UP"], "split": "dev"}
+{"text": "lock my pc i'm stepping out", "expect": ["SYSTEM_LOCK"], "split": "dev"}
+{"text": "take a screenshot", "expect": ["SYSTEM_SCREENSHOT"], "split": "dev"}
+{"text": "what am i looking at on my screen", "expect": ["VISION_ANALYZE_SCREEN", "GAZE_WHAT"], "split": "dev"}
+{"text": "put chrome on the left half of the screen", "expect": ["WINDOW_SNAP"], "split": "dev"}
+{"text": "close this window", "expect": ["WINDOW_CLOSE"], "split": "dev"}
+{"text": "bring up my vs code window", "expect": ["WINDOW_FOCUS"], "split": "dev"}
+{"text": "go to the next tab", "expect": ["DESKTOP_BROWSER_NEXT_TAB"], "split": "dev"}
+{"text": "reload the page", "expect": ["DESKTOP_BROWSER_REFRESH"], "split": "dev"}
+{"text": "open github in a new tab", "expect": ["DESKTOP_BROWSER_NEW_TAB", "OPEN_WEBSITE", "BROWSE_OPEN"], "split": "dev"}
+{"text": "let's practice a mock interview for a backend role", "expect": ["START_INTERVIEW"], "split": "dev"}
+{"text": "i need to focus for an hour, no distractions", "expect": ["FOCUS_MODE"], "split": "dev"}
+{"text": "remember that my manager's name is ravi", "expect": ["REMEMBER_FACT"], "split": "dev"}
+{"text": "let's play a game", "expect": ["GAME_GUESS_NUMBER", "GAME_TRIVIA", "GAME_RPS", "GAME_WORD_GUESS", "GAME_MEMORY_CARDS", "GAME_REACTION_TIME", "GAME_QUICK_DRAW", "GAME_HIDE_AND_SEEK"], "split": "dev"}
+{"text": "run git status in the terminal", "expect": ["TERMINAL_EXECUTE", "MCP_GIT_STATUS"], "split": "dev"}
+{"text": "find the cheapest flight from hyderabad to goa next friday", "expect": ["AGENT_TASK", "WEB_GOAL"], "split": "dev"}
+{"text": "rename all screenshots on my desktop by date", "expect": ["AGENT_TASK", "WEB_GOAL"], "split": "dev"}
+{"text": "compare prices of the iphone 16 on amazon and flipkart", "expect": ["AGENT_TASK", "WEB_GOAL"], "split": "dev"}
+{"text": "stop the music", "expect": ["STOP_MUSIC"], "split": "dev"}
+{"text": "next song", "expect": ["MEDIA_NEXT"], "split": "dev"}
+{"text": "what time is it", "expect": ["SYSTEM_TIME", "TIME_CHECK"], "split": "dev"}
+{"text": "cancel that reminder", "expect": ["CANCEL_REMINDER", "CANCEL"], "split": "dev"}
+{"text": "hi nikki how are you", "expect": ["chat"], "split": "dev"}
+{"text": "i'm feeling a bit tired today", "expect": ["chat"], "split": "dev"}
+{"text": "tell me a joke", "expect": ["chat", "JOKE"], "split": "dev"}
+{"text": "what's the capital of australia", "expect": ["chat", "WEB_SEARCH", "WHO_IS"], "split": "dev"}
+{"text": "thanks that was helpful", "expect": ["chat"], "split": "dev"}
+{"text": "i don't want any music right now", "expect": ["chat"], "split": "dev"}
+{"text": "what do you think about remote work", "expect": ["chat"], "split": "dev"}
+{"text": "explain recursion in one line", "expect": ["chat"], "split": "dev"}
+{"text": "my friend just opened a new cafe", "expect": ["chat"], "split": "dev"}
+{"text": "i played cricket all evening", "expect": ["chat"], "split": "dev"}
+{"text": "the weather was lovely on my trip last week", "expect": ["chat"], "split": "dev"}
+{"text": "good morning", "expect": ["chat", "GREETING_HELLO", "GREETING_TIME_OF_DAY", "MORNING_BRIEFING"], "split": "dev"}
+{"text": "why is the sky blue", "expect": ["chat"], "split": "dev"}
+{"text": "i'm so stressed about tomorrow's demo", "expect": ["chat"], "split": "dev"}
+{"text": "what should i work on next", "expect": ["RECOMMEND_NEXT"], "split": "dev"}
+{"text": "help me plan my day", "expect": ["PLAN_TODAY_NOW"], "split": "dev"}
+{"text": "show my notes", "expect": ["DAY_VIEW_SHOW"], "split": "dev"}
+{"text": "minimize chrome", "expect": ["WINDOW_MINIMIZE"], "split": "dev"}
+{"text": "scroll down", "expect": ["BROWSE_SCROLL"], "split": "dev"}
+{"text": "zoom in", "expect": ["DESKTOP_BROWSER_ZOOM"], "split": "dev"}
+{"text": "throw on some punjabi party songs", "expect": ["PLAY_MUSIC"], "split": "holdout"}
+{"text": "i could use some background jazz", "expect": ["PLAY_MUSIC"], "split": "holdout"}
+{"text": "play the theme from interstellar", "expect": ["PLAY_MUSIC"], "split": "holdout"}
+{"text": "can i get some ar rahman music going", "expect": ["PLAY_MUSIC"], "split": "holdout"}
+{"text": "queue up some workout tracks", "expect": ["PLAY_MUSIC"], "split": "holdout"}
+{"text": "nudge me in half an hour to stretch", "expect": ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"], "split": "holdout"}
+{"text": "make sure i remember to pay rent on friday", "expect": ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"], "split": "holdout"}
+{"text": "wake me up in 15 minutes", "expect": ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"], "split": "holdout"}
+{"text": "tell me at 4 to join the client call", "expect": ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"], "split": "holdout"}
+{"text": "set an alarm for 7 am", "expect": ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"], "split": "holdout"}
+{"text": "start chrome for me", "expect": ["OPEN_APP"], "split": "holdout"}
+{"text": "could you open the calculator", "expect": ["OPEN_APP"], "split": "holdout"}
+{"text": "i need word open", "expect": ["OPEN_APP"], "split": "holdout"}
+{"text": "pull up file explorer", "expect": ["OPEN_APP"], "split": "holdout"}
+{"text": "is it raining in bangalore right now", "expect": ["WEATHER_CURRENT", "WEATHER_LOCATION"], "split": "holdout"}
+{"text": "will it be cold tonight", "expect": ["WEATHER_CURRENT", "WEATHER_LOCATION"], "split": "holdout"}
+{"text": "what's the forecast for this weekend", "expect": ["WEATHER_CURRENT", "WEATHER_LOCATION"], "split": "holdout"}
+{"text": "find out who directed oppenheimer", "expect": ["WEB_SEARCH", "AGENT_TASK", "WEB_GOAL", "WHO_IS", "NEWS_TODAY"], "split": "holdout"}
+{"text": "what's the latest on the chandrayaan mission", "expect": ["WEB_SEARCH", "AGENT_TASK", "WEB_GOAL", "WHO_IS", "NEWS_TODAY"], "split": "holdout"}
+{"text": "google the best laptop under 60000", "expect": ["WEB_SEARCH", "AGENT_TASK", "WEB_GOAL", "WHO_IS", "NEWS_TODAY"], "split": "holdout"}
+{"text": "look for reviews of the new kia seltos", "expect": ["WEB_SEARCH", "AGENT_TASK", "WEB_GOAL", "WHO_IS", "NEWS_TODAY"], "split": "holdout"}
+{"text": "make a note: car service due next month", "expect": ["NOTE_ADD"], "split": "holdout"}
+{"text": "put call the plumber on my to-do list", "expect": ["TODO_ADD"], "split": "holdout"}
+{"text": "what do i have going on today", "expect": ["PLAN_TODAY_NOW", "DAY_VIEW_SHOW", "LIST_REMINDERS"], "split": "holdout"}
+{"text": "any reminders coming up", "expect": ["LIST_REMINDERS"], "split": "holdout"}
+{"text": "how's my cpu doing", "expect": ["SYSTEM_STATUS", "SYSTEM_FULL_REPORT", "SYSTEM_PROCESSES"], "split": "holdout"}
+{"text": "is my laptop charging", "expect": ["SYSTEM_BATTERY", "SYSTEM_STATUS"], "split": "holdout"}
+{"text": "i can barely hear anything", "expect": ["SYSTEM_VOLUME_UP"], "split": "holdout"}
+{"text": "make it quieter", "expect": ["SYSTEM_VOLUME_DOWN"], "split": "holdout"}
+{"text": "silence the sound", "expect": ["SYSTEM_VOLUME_MUTE"], "split": "holdout"}
+{"text": "louder please", "expect": ["SYSTEM_VOLUME_UP"], "split": "holdout"}
+{"text": "lock the computer", "expect": ["SYSTEM_LOCK"], "split": "holdout"}
+{"text": "grab a screenshot of this", "expect": ["SYSTEM_SCREENSHOT"], "split": "holdout"}
+{"text": "can you see what's wrong with this error on my screen", "expect": ["VISION_ANALYZE_SCREEN"], "split": "holdout"}
+{"text": "move notepad to the right side", "expect": ["WINDOW_SNAP"], "split": "holdout"}
+{"text": "shut this window", "expect": ["WINDOW_CLOSE"], "split": "holdout"}
+{"text": "switch over to slack", "expect": ["WINDOW_FOCUS", "OPEN_APP"], "split": "holdout"}
+{"text": "make the code window full screen", "expect": ["WINDOW_MAXIMIZE"], "split": "holdout"}
+{"text": "hide this window", "expect": ["WINDOW_MINIMIZE"], "split": "holdout"}
+{"text": "save this file", "expect": ["WINDOW_SAVE"], "split": "holdout"}
+{"text": "go back to the previous tab", "expect": ["DESKTOP_BROWSER_PREV_TAB"], "split": "holdout"}
+{"text": "bring back the tab i just closed", "expect": ["DESKTOP_BROWSER_REOPEN_TAB"], "split": "holdout"}
+{"text": "close this tab", "expect": ["DESKTOP_BROWSER_CLOSE_TAB"], "split": "holdout"}
+{"text": "refresh this page", "expect": ["DESKTOP_BROWSER_REFRESH"], "split": "holdout"}
+{"text": "which tabs do i have open", "expect": ["DESKTOP_BROWSER_LIST_TABS"], "split": "holdout"}
+{"text": "quiz me on system design", "expect": ["START_INTERVIEW", "PRACTICE_WEAK_TOPIC"], "split": "holdout"}
+{"text": "turn on do not disturb", "expect": ["FOCUS_MODE"], "split": "holdout"}
+{"text": "note that i prefer tea over coffee", "expect": ["REMEMBER_FACT", "NOTE_ADD"], "split": "holdout"}
+{"text": "let's play trivia", "expect": ["GAME_TRIVIA"], "split": "holdout"}
+{"text": "in the terminal run npm test", "expect": ["TERMINAL_EXECUTE", "MCP_RUN_TESTS"], "split": "holdout"}
+{"text": "book a table for two at a nice italian place tonight", "expect": ["AGENT_TASK", "WEB_GOAL"], "split": "holdout"}
+{"text": "tidy up my downloads folder by file type", "expect": ["AGENT_TASK", "WEB_GOAL", "MCP_ORGANIZE_DOWNLOADS"], "split": "holdout"}
+{"text": "order me a pizza from dominos", "expect": ["AGENT_TASK", "WEB_GOAL"], "split": "holdout"}
+{"text": "research the top three crm tools for small teams and summarize", "expect": ["AGENT_TASK", "WEB_GOAL", "WEB_SEARCH"], "split": "holdout"}
+{"text": "pause the song", "expect": ["STOP_MUSIC"], "split": "holdout"}
+{"text": "skip this track", "expect": ["MEDIA_NEXT"], "split": "holdout"}
+{"text": "what's the date today", "expect": ["SYSTEM_DATE"], "split": "holdout"}
+{"text": "hey there", "expect": ["chat", "GREETING_HELLO"], "split": "holdout"}
+{"text": "i finally finished my project today", "expect": ["chat"], "split": "holdout"}
+{"text": "that's hilarious", "expect": ["chat"], "split": "holdout"}
+{"text": "who are you exactly", "expect": ["chat", "ABOUT_NIKKI", "WHAT_CAN_YOU_DO"], "split": "holdout"}
+{"text": "what is the difference between a process and a thread", "expect": ["chat", "WEB_SEARCH"], "split": "holdout"}
+{"text": "i'm bored", "expect": ["chat"], "split": "holdout"}
+{"text": "do you like music", "expect": ["chat"], "split": "holdout"}
+{"text": "my sister is visiting this weekend", "expect": ["chat"], "split": "holdout"}
+{"text": "i watched a great movie yesterday", "expect": ["chat"], "split": "holdout"}
+{"text": "no need to open anything", "expect": ["chat"], "split": "holdout"}
+{"text": "ugh mondays", "expect": ["chat"], "split": "holdout"}
+{"text": "how many days are in a leap year", "expect": ["chat"], "split": "holdout"}
+{"text": "i love you nikki", "expect": ["chat", "AFFECTION_STATUS", "PRAISE"], "split": "holdout"}
+{"text": "what's 15 percent of 240", "expect": ["chat", "CALCULATE"], "split": "holdout"}
+{"text": "translate good night to hindi", "expect": ["TRANSLATE", "chat"], "split": "holdout"}
+{"text": "what does serendipity mean", "expect": ["DEFINE", "chat"], "split": "holdout"}
+{"text": "i don't feel like working", "expect": ["chat"], "split": "holdout"}
+{"text": "can you stop talking about music", "expect": ["chat"], "split": "holdout"}
+{"text": "let's have some kishore kumar playing", "expect": ["PLAY_MUSIC"], "split": "fresh"}
+{"text": "i feel like listening to some taylor swift", "expect": ["PLAY_MUSIC"], "split": "fresh"}
+{"text": "music please", "expect": ["PLAY_MUSIC"], "split": "fresh"}
+{"text": "can you give me a heads up in 45 minutes to leave", "expect": ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"], "split": "fresh"}
+{"text": "set a reminder for my dentist appointment tomorrow at 11", "expect": ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"], "split": "fresh"}
+{"text": "count down five minutes for my tea", "expect": ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"], "split": "fresh"}
+{"text": "get powerpoint running", "expect": ["OPEN_APP"], "split": "fresh"}
+{"text": "i need the snipping tool", "expect": ["OPEN_APP", "SYSTEM_SCREENSHOT"], "split": "fresh"}
+{"text": "open up teams", "expect": ["OPEN_APP"], "split": "fresh"}
+{"text": "how's the weather looking in delhi", "expect": ["WEATHER_CURRENT", "WEATHER_LOCATION"], "split": "fresh"}
+{"text": "should i carry a jacket today", "expect": ["WEATHER_CURRENT", "WEATHER_LOCATION"], "split": "fresh"}
+{"text": "what's happening with the stock market today", "expect": ["WEB_SEARCH", "AGENT_TASK", "WEB_GOAL", "WHO_IS", "NEWS_TODAY"], "split": "fresh"}
+{"text": "search who invented the transistor", "expect": ["WEB_SEARCH", "AGENT_TASK", "WEB_GOAL", "WHO_IS", "NEWS_TODAY"], "split": "fresh"}
+{"text": "check the price of bitcoin", "expect": ["WEB_SEARCH", "AGENT_TASK", "WEB_GOAL", "WHO_IS", "NEWS_TODAY"], "split": "fresh"}
+{"text": "write down: buy batteries", "expect": ["NOTE_ADD", "TODO_ADD"], "split": "fresh"}
+{"text": "add renew passport to my tasks", "expect": ["TODO_ADD"], "split": "fresh"}
+{"text": "what are my notes", "expect": ["DAY_VIEW_SHOW"], "split": "fresh"}
+{"text": "how much disk space is left", "expect": ["SYSTEM_DISK", "SYSTEM_STATUS"], "split": "fresh"}
+{"text": "the sound is way too low", "expect": ["SYSTEM_VOLUME_UP"], "split": "fresh"}
+{"text": "bring the volume down", "expect": ["SYSTEM_VOLUME_DOWN"], "split": "fresh"}
+{"text": "snap this window to the right", "expect": ["WINDOW_SNAP"], "split": "fresh"}
+{"text": "maximize this", "expect": ["WINDOW_MAXIMIZE"], "split": "fresh"}
+{"text": "switch to chrome", "expect": ["WINDOW_FOCUS"], "split": "fresh"}
+{"text": "open youtube in a new tab", "expect": ["DESKTOP_BROWSER_NEW_TAB", "OPEN_WEBSITE", "BROWSE_OPEN", "YOUTUBE_SEARCH"], "split": "fresh"}
+{"text": "zoom out a bit", "expect": ["DESKTOP_BROWSER_ZOOM"], "split": "fresh"}
+{"text": "capture my screen", "expect": ["SYSTEM_SCREENSHOT"], "split": "fresh"}
+{"text": "can you help me prepare for a behavioral interview", "expect": ["START_INTERVIEW", "PRACTICE_WEAK_TOPIC"], "split": "fresh"}
+{"text": "let's do rock paper scissors", "expect": ["GAME_RPS"], "split": "fresh"}
+{"text": "find a good dentist near me with high ratings", "expect": ["AGENT_TASK", "WEB_GOAL", "WEB_SEARCH"], "split": "fresh"}
+{"text": "sign me up for the newsletter on that site", "expect": ["AGENT_TASK", "WEB_GOAL"], "split": "fresh"}
+{"text": "organize my desktop files into folders by type", "expect": ["AGENT_TASK", "WEB_GOAL", "MCP_ORGANIZE_DOWNLOADS"], "split": "fresh"}
+{"text": "i just got promoted", "expect": ["chat"], "split": "fresh"}
+{"text": "what's your favourite colour", "expect": ["chat"], "split": "fresh"}
+{"text": "lol", "expect": ["chat"], "split": "fresh"}
+{"text": "i'm hungry", "expect": ["chat"], "split": "fresh"}
+{"text": "my laptop is so slow these days", "expect": ["chat", "SYSTEM_STATUS", "SYSTEM_FULL_REPORT", "SYSTEM_PROCESSES"], "split": "fresh"}
+{"text": "i went to a concert last night, the music was amazing", "expect": ["chat"], "split": "fresh"}
+{"text": "my mom keeps reminding me to call her", "expect": ["chat"], "split": "fresh"}
+{"text": "what is photosynthesis", "expect": ["chat"], "split": "fresh"}
+{"text": "how are you feeling today", "expect": ["chat"], "split": "fresh"}
+{"text": "i hate when apps crash", "expect": ["chat"], "split": "fresh"}
+{"text": "we should plan a trip sometime", "expect": ["chat"], "split": "fresh"}
+{"text": "don't set any alarms tonight", "expect": ["chat"], "split": "fresh"}
+{"text": "tell me about yourself", "expect": ["chat", "ABOUT_NIKKI", "WHAT_CAN_YOU_DO"], "split": "fresh"}
+{"text": "good job", "expect": ["chat", "PRAISE"], "split": "fresh"}
+{"text": "open vs code and snap it to the left", "steps": [["OPEN_APP"], ["WINDOW_SNAP"]], "split": "multi"}
+{"text": "play some lofi and remind me in 25 minutes to take a break", "steps": [["PLAY_MUSIC"], ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"]], "split": "multi"}
+{"text": "open chrome and maximize it", "steps": [["OPEN_APP"], ["WINDOW_MAXIMIZE"]], "split": "multi"}
+{"text": "turn the volume down and play some jazz", "steps": [["SYSTEM_VOLUME_DOWN"], ["PLAY_MUSIC"]], "split": "multi"}
+{"text": "check the weather in mumbai and remind me at 5 to leave", "steps": [["WEATHER_CURRENT", "WEATHER_LOCATION"], ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"]], "split": "multi"}
+{"text": "take a screenshot and then lock my pc", "steps": [["SYSTEM_SCREENSHOT"], ["SYSTEM_LOCK"]], "split": "multi"}
+{"text": "add milk to my todo list and remind me to buy it at 7 pm", "steps": [["TODO_ADD"], ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"]], "split": "multi"}
+{"text": "open notepad, then snap it to the right", "steps": [["OPEN_APP"], ["WINDOW_SNAP"]], "split": "multi"}
+{"text": "search for the latest iphone news and play some music", "steps": [["WEB_SEARCH", "AGENT_TASK", "WEB_GOAL", "NEWS_TODAY"], ["PLAY_MUSIC"]], "split": "multi"}
+{"text": "note that the meeting moved to friday and add prepare slides to my tasks", "steps": [["NOTE_ADD", "REMEMBER_FACT"], ["TODO_ADD"]], "split": "multi"}
+{"text": "mute the sound and turn on focus mode", "steps": [["SYSTEM_VOLUME_MUTE"], ["FOCUS_MODE"]], "split": "multi"}
+{"text": "open spotify and then open slack", "steps": [["OPEN_APP"], ["OPEN_APP"]], "split": "multi"}
+{"text": "close this window and open file explorer", "steps": [["WINDOW_CLOSE"], ["OPEN_APP"]], "split": "multi"}
+{"text": "play arijit singh and turn it up", "steps": [["PLAY_MUSIC"], ["SYSTEM_VOLUME_UP"]], "split": "multi"}
+{"text": "what's the weather and what's on my plate today", "steps": [["WEATHER_CURRENT", "WEATHER_LOCATION"], ["PLAN_TODAY_NOW", "DAY_VIEW_SHOW", "LIST_REMINDERS"]], "split": "multi"}
+{"text": "open the calculator and remind me in 10 minutes to check the oven", "steps": [["OPEN_APP"], ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"]], "split": "multi"}
+{"text": "start a mock interview on system design after you open vs code", "steps": [["OPEN_APP"], ["START_INTERVIEW", "PRACTICE_WEAK_TOPIC"]], "split": "multi"}
+{"text": "open github in a new tab and zoom in", "steps": [["DESKTOP_BROWSER_NEW_TAB", "OPEN_WEBSITE", "BROWSE_OPEN"], ["DESKTOP_BROWSER_ZOOM"]], "split": "multi"}
+{"text": "minimize chrome and bring up vs code", "steps": [["WINDOW_MINIMIZE"], ["WINDOW_FOCUS", "OPEN_APP"]], "split": "multi"}
+{"text": "set a timer for 20 minutes and play some focus music", "steps": [["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"], ["PLAY_MUSIC"]], "split": "multi"}
+{"text": "put call the bank on my to-do list", "expect": ["TODO_ADD"], "split": "fresh"}
+{"text": "jot down that my locker code is 4417", "expect": ["NOTE_ADD", "REMEMBER_FACT"], "split": "fresh"}
+{"text": "my boss keeps adding tasks to my list", "expect": ["chat"], "split": "fresh"}
+{"text": "i wrote a note for my sister yesterday", "expect": ["chat"], "split": "fresh"}
+{"text": "write down that the wifi password is on the fridge and add call the landlord to my to-do list", "steps": [["NOTE_ADD", "REMEMBER_FACT"], ["TODO_ADD"]], "split": "multi"}
+{"text": "hide spotify and bring up notepad", "steps": [["WINDOW_MINIMIZE"], ["WINDOW_FOCUS", "OPEN_APP"]], "split": "multi"}
+{"text": "put pay the electricity bill on my tasks and play some lofi", "steps": [["TODO_ADD"], ["PLAY_MUSIC"]], "split": "multi"}
+{"text": "switch to chrome and turn the volume up", "steps": [["WINDOW_FOCUS", "OPEN_APP"], ["SYSTEM_VOLUME_UP"]], "split": "multi"}

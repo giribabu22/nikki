@@ -10,11 +10,6 @@ same convention head_pose.py already established.
 """
 from __future__ import annotations
 
-# Six-point eye-contour sets for EAR (eye aspect ratio), the standard
-# MediaPipe FaceMesh landmark subset for eye-openness estimation. Order:
-# (outer corner, upper-outer, upper-inner, inner corner, lower-inner,
-# lower-outer) -- matches the classic EAR formula's point layout (see
-# eye_state.eye_aspect_ratio).
 LEFT_EYE_EAR_POINTS = (33, 160, 158, 133, 153, 144)
 RIGHT_EYE_EAR_POINTS = (362, 385, 387, 263, 373, 380)
 
@@ -23,15 +18,9 @@ LEFT_EYE_INNER = 133
 RIGHT_EYE_OUTER = 263
 RIGHT_EYE_INNER = 362
 
-# Only present when FaceMesh is constructed with refine_landmarks=True
-# (see gestures.py's _run and docs/hci/facemesh-audit.md G002) -- indexing
-# into these on a non-refined landmark list will raise/read garbage.
 LEFT_IRIS_CENTER = 468
 LEFT_IRIS_CONTOUR = (469, 470, 471, 472)
 RIGHT_IRIS_CENTER = 473
 RIGHT_IRIS_CONTOUR = (474, 475, 476, 477)
 
-# Landmark list length once refine_landmarks=True (468 base + 10 iris) --
-# a quick sanity check callers can use to confirm they were handed a
-# refined landmark list before indexing into 468+.
 REFINED_LANDMARK_COUNT = 478

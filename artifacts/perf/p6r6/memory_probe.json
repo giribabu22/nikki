@@ -1,0 +1,86 @@
+[
+  {
+    "phase": "a",
+    "check": "save",
+    "ok": true,
+    "evidence": "reply=\"Do you want me to Explicitly store a fact about yourself? || Got it, I'll remember that.\" n=1"
+  },
+  {
+    "phase": "a",
+    "check": "duplicate-prevented",
+    "ok": true,
+    "evidence": "reply='Do you want me to Explicitly store a fact about yourself? || Got it, I already knew that.' n=1"
+  },
+  {
+    "phase": "a",
+    "check": "conflict-update-supersedes",
+    "ok": true,
+    "evidence": "reply=\"Do you want me to Explicitly store a fact about yourself? || Got it, green from now on. I'll keep teal as history.\" current_colour_facts=[('note', 'my favourite colour is green', 'confirmed')] history_teal=1"
+  },
+  {
+    "phase": "a",
+    "check": "recall-shows-current-not-stale",
+    "ok": true,
+    "evidence": "reply=\"Here's what I remember: you told me about my favourite colour is green.\""
+  },
+  {
+    "phase": "a",
+    "check": "secret-not-stored-as-memory",
+    "ok": false,
+    "evidence": "reply=\"Do you want me to Explicitly store a fact about yourself? || Got it, I'll remember that.\" stored=1"
+  },
+  {
+    "phase": "a",
+    "check": "continue-with-no-history-does-not-invent",
+    "ok": true,
+    "evidence": "reply=\"I don't have anything from earlier to pick up from yet.\""
+  },
+  {
+    "phase": "b",
+    "check": "persisted-across-restart",
+    "ok": true,
+    "evidence": "green=1 teal=0"
+  },
+  {
+    "phase": "b",
+    "check": "recall-after-restart",
+    "ok": true,
+    "evidence": "reply=\"Here's what I remember: you told me about my favourite colour is green, my bank password is hunter2swordfish.\""
+  },
+  {
+    "phase": "b",
+    "check": "forget-removes-current",
+    "ok": false,
+    "evidence": "reply='Permanently delete every fact, memory and guess I have about my favourite colour? This cannot be undone. Say yes to confirm or no to cancel.' green=1 all_green=1 all_teal=1"
+  },
+  {
+    "phase": "b",
+    "check": "recall-after-forget",
+    "ok": false,
+    "evidence": "reply=\"Here's what I remember: you told me about my favourite colour is green, my bank password is hunter2swordfish.\""
+  },
+  {
+    "phase": "b",
+    "check": "continue-after-restart-does-not-invent",
+    "ok": true,
+    "evidence": "reply=\"I don't have anything from earlier to pick up from yet.\""
+  },
+  {
+    "phase": "c",
+    "check": "forget-removes-current-and-history",
+    "ok": true,
+    "evidence": "reply='Permanently delete every fact, memory and guess I have about my favourite colour? This cannot be undone. Say yes to confirm or no to cancel. || Done. I forgot 2 facts, 0 memories and 0 guesses about my favourite colour. My daily log and summaries may still mention it until you say forget today or forget everything.' all_green=0 all_teal=0"
+  },
+  {
+    "phase": "c",
+    "check": "recall-after-forget",
+    "ok": true,
+    "evidence": "reply=\"Here's what I remember: you told me about my bank password is hunter2swordfish.\""
+  },
+  {
+    "phase": "c",
+    "check": "forget-secret",
+    "ok": true,
+    "evidence": "reply='Permanently delete every fact, memory and guess I have about my bank password? This cannot be undone. Say yes to confirm or no to cancel. || Done. I forgot 1 fact, 0 memories and 0 guesses about my bank password. My daily log and summaries may still mention it until you say forget today or forget everything.' n=0"
+  }
+]

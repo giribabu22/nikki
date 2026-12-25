@@ -2,7 +2,7 @@
 
 This module's original mood-choice bias (nudge_from_needs / pick_mood /
 startup_mood) was superseded by Phase 3's context-driven mood engine
-(nikki/mood_weighting.py), which reweights the whole mood table from hour +
+(nikki/ai/mood_weighting.py), which reweights the whole mood table from hour +
 needs + recent sensor events instead of a single coarse override. What
 remains here is the second half of 2b: tinting the listening glow for
 excitement/stress. ui.py calls glow_tint directly; mood *choice* now goes

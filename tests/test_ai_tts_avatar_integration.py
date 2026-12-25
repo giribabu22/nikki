@@ -4,7 +4,7 @@ path) consumes llm.stream_complete_with_history()'s (sentence, emotion)
 stream and calls tts.perform() per sentence, which is the single place
 that resolves an emotion into the shared NikkiPerformance timeline (voice
 mood, body action, priority tier, intensity) that tts.py/ui_speech.py/
-ui_animation.py all read off together -- see nikki/performance.py.
+ui_animation.py all read off together -- see nikki/avatar/performance.py.
 
 Only the two real I/O boundaries are mocked: the LLM HTTP call itself
 (replaced by a canned stream) and tts.say (replaced by a recorder) so no
@@ -49,10 +49,6 @@ def test_ai_reply_flows_through_to_a_fully_resolved_performance(monkeypatch):
 
     assert handled is True
     assert [call[0] for call in say_calls] == ["Yay, let's do it!", "Have fun!"]
-    # Every sentence goes through tts.perform(sentence, emotion=state.mood)
-    # -- so each say() call must carry the SAME fully-resolved body/
-    # priority/intensity from performance.py's matrix for that mood, not
-    # something commands.py or tts.py re-derives independently.
     expected_body = performance.body_for("excited")
     expected_priority = performance.priority_for("excited")
     expected_intensity = performance.intensity_for("excited")
@@ -87,10 +83,6 @@ def test_ai_reply_publishes_the_final_emotion_on_the_bus(monkeypatch):
     commands._stream_ai_reply(state, "hi", history_msgs=[])
 
     assert ("state_changed", {"status": "thinking"}) in published
-    # The reply's emotion (llm.py asks for it first) is published once,
-    # BEFORE the first sentence is voiced -- so her face changes as she
-    # starts talking, not after she's finished -- and every sentence is
-    # spoken in it.
     assert published[1:] == [
         ("llm_emotion", {"emotion": "happy"}),
         ("say", "Hi there, you!", "happy"),

@@ -29,20 +29,15 @@ class _FakeStream:
         self.closed = True
 
 
-# -- _callback (pure RMS -> level math) --------------------------------------
-
-
 def test_callback_scales_rms_by_15():
     meter = audio_level.LevelMeter()
     meter._callback(_frames(0.02), 160, None, None)
-    # float32 round-trip through numpy loses a little precision vs plain
-    # Python float64 arithmetic -- approx, not exact equality.
     assert meter.level == pytest.approx(0.02 * 15.0, abs=1e-6)
 
 
 def test_callback_clamps_to_1_0_for_loud_input():
     meter = audio_level.LevelMeter()
-    meter._callback(_frames(0.5), 160, None, None)  # 0.5 * 15 = 7.5, way over 1.0
+    meter._callback(_frames(0.5), 160, None, None)
     assert meter.level == 1.0
 
 
@@ -55,9 +50,6 @@ def test_callback_zero_input_is_zero_level():
 def test_level_defaults_to_zero_before_any_callback():
     meter = audio_level.LevelMeter()
     assert meter.level == 0.0
-
-
-# -- start()/stop() lifecycle -------------------------------------------
 
 
 def test_start_opens_and_starts_a_stream(monkeypatch):
@@ -75,7 +67,7 @@ def test_start_is_idempotent(monkeypatch):
     meter = audio_level.LevelMeter()
     meter.start()
     meter.start()
-    assert len(created) == 1  # second start() while already running is a no-op
+    assert len(created) == 1
 
 
 def test_start_failure_leaves_the_meter_usable(monkeypatch):
@@ -84,7 +76,7 @@ def test_start_failure_leaves_the_meter_usable(monkeypatch):
 
     monkeypatch.setattr(audio_level.sd, "InputStream", _boom)
     meter = audio_level.LevelMeter()
-    meter.start()  # must not raise -- the waveform just stays flat
+    meter.start()
     assert meter._stream is None
     assert meter.level == 0.0
 
@@ -105,7 +97,7 @@ def test_stop_closes_the_stream_and_resets_level(monkeypatch):
 
 def test_stop_before_start_is_a_safe_noop():
     meter = audio_level.LevelMeter()
-    meter.stop()  # must not raise
+    meter.stop()
     assert meter.level == 0.0
 
 
@@ -117,5 +109,5 @@ def test_stop_swallows_stream_errors(monkeypatch):
     monkeypatch.setattr(audio_level.sd, "InputStream", lambda **kw: _BrokenStream())
     meter = audio_level.LevelMeter()
     meter.start()
-    meter.stop()  # must not raise despite the broken stream
+    meter.stop()
     assert meter._stream is None

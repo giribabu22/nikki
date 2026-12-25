@@ -27,17 +27,20 @@ startup default and the right-click Appearance > Avatar menu switches live.
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap, QTransform
 
-ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets" / "sprites"
-SKINS_DIR = Path(__file__).resolve().parent.parent / "assets" / "skins"
+from nikki.core.config import PROJECT_ROOT
+
+ASSETS_DIR = PROJECT_ROOT / "nikki" / "assets" / "sprites"
+SKINS_DIR = PROJECT_ROOT / "nikki" / "assets" / "skins"
 MANIFEST_FILE = ASSETS_DIR / "manifest.json"
 FRAME_SIZE = (96, 104)
 
-BUILTIN_SKIN = "nikki"  # the hand-drawn sheet in assets/sprites, always available
+BUILTIN_SKIN = "nikki"
 _skin = BUILTIN_SKIN
 
 _pixmap_cache: dict[str, QPixmap] = {}
@@ -81,7 +84,7 @@ def _load_rows(dir_path: Path) -> dict[int, list[str]]:
     for entry in manifest:
         rows.setdefault(entry["row"], []).append(entry["file"])
     for row_files in rows.values():
-        row_files.sort()  # "r{row}_c{col}.png" sorts correctly by column
+        row_files.sort()
     return rows
 
 
@@ -106,30 +109,20 @@ def set_skin(name: str) -> bool:
     IDLE = _ROWS.get(0, [])
     WALK_RIGHT = _ROWS.get(1, [])
     WALK_LEFT = _ROWS.get(2, [])
-    WALK = WALK_RIGHT + WALK_LEFT  # kept for anything that just wants "a walk cycle", direction-agnostic
+    WALK = WALK_RIGHT + WALK_LEFT
     TURN = _ROWS.get(3, [])
     SIT = _ROWS.get(4, [])
     SLEEPY = _ROWS.get(5, []) + _ROWS.get(6, [])
     BOW = _ROWS.get(7, [])
-    # New poses the generated sheets ship (rows 8-11); empty on the built-in
-    # sheet, where callers fall back to the walk clip / no flourish.
     DANCE = _ROWS.get(8, [])
     CHEER = _ROWS.get(9, [])
     WAVE = _ROWS.get(10, [])
     GRUMPY = _ROWS.get(11, [])
-    # Character 2.0 Phase 12 gap-fill (rows 12-16): also generated-skins-only
-    # for now -- the built-in hand-drawn sheet still needs an artist (see
-    # ANIMATION_ART_SPEC.md); every call site already falls back when these
-    # resolve empty, same as DANCE/CHEER/WAVE/GRUMPY above.
     SAD = _ROWS.get(12, [])
     THANK_YOU = _ROWS.get(13, [])
     TEASE = _ROWS.get(14, [])
     APOLOGY = _ROWS.get(15, [])
     STRETCH = _ROWS.get(16, [])
-    # Mood-idle poses (rows 17-24): closes the mood/animation mismatch --
-    # every mood now has a dedicated resting pose instead of 8 of the 12
-    # sharing plain idle. Empty (falls back to IDLE) on any skin that
-    # hasn't been regenerated with these rows yet.
     HAPPY = _ROWS.get(17, [])
     CURIOUS = _ROWS.get(18, [])
     PLAYFUL = _ROWS.get(19, [])
@@ -146,36 +139,22 @@ _ROWS = _load_rows(ASSETS_DIR)
 AVAILABLE = bool(_ROWS)
 
 IDLE = _ROWS.get(0, [])
-# Rows 1 and 2 are each a complete walk cycle, not two halves of one cycle --
-# treating them as separately-drawn right-facing and left-facing art (rather
-# than combining both into one 16-frame clip and mirror-flipping the whole
-# thing for the other direction) is what actually makes the walk read as
-# continuous leg motion instead of a static-looking pose that occasionally
-# jumps. See _paint_sprite in ui.py: WALK_RIGHT/WALK_LEFT are drawn as-is,
-# never flipped -- only the non-directional clips (idle, sit, etc.) still
-# get mirrored based on facing.
 WALK_RIGHT = _ROWS.get(1, [])
 WALK_LEFT = _ROWS.get(2, [])
-WALK = WALK_RIGHT + WALK_LEFT  # kept for anything that just wants "a walk cycle", direction-agnostic
+WALK = WALK_RIGHT + WALK_LEFT
 TURN = _ROWS.get(3, [])
 SIT = _ROWS.get(4, [])
 SLEEPY = _ROWS.get(5, []) + _ROWS.get(6, [])
 BOW = _ROWS.get(7, [])
-# New poses the generated sheets ship (rows 8-11); empty on the built-in
-# sheet, where callers fall back to the walk clip / no flourish.
 DANCE = _ROWS.get(8, [])
 CHEER = _ROWS.get(9, [])
 WAVE = _ROWS.get(10, [])
 GRUMPY = _ROWS.get(11, [])
-# Character 2.0 Phase 12 gap-fill (rows 12-16): sad/thank_you/tease/apology/
-# stretch -- generated-skins-only, same fallback contract as DANCE/CHEER/
-# WAVE/GRUMPY above (empty on the built-in sheet).
 SAD = _ROWS.get(12, [])
 THANK_YOU = _ROWS.get(13, [])
 TEASE = _ROWS.get(14, [])
 APOLOGY = _ROWS.get(15, [])
 STRETCH = _ROWS.get(16, [])
-# Mood-idle poses (rows 17-24) -- see set_skin()'s comment.
 HAPPY = _ROWS.get(17, [])
 CURIOUS = _ROWS.get(18, [])
 PLAYFUL = _ROWS.get(19, [])
@@ -184,6 +163,46 @@ NERVOUS = _ROWS.get(21, [])
 PROUD = _ROWS.get(22, [])
 GRATEFUL = _ROWS.get(23, [])
 SHOCKED = _ROWS.get(24, [])
+
+
+STAND_INS: dict[str, str] = {
+    "WAVE": "BOW",
+    "THANK_YOU": "BOW",
+    "APOLOGY": "BOW",
+    "SAD": "BOW",
+    "GRATEFUL": "BOW",
+    "TEASE": "TURN",
+}
+
+
+def gesture_clip(attr: str) -> list[str]:
+    frames = globals().get(attr) or []
+    if frames:
+        return frames
+    stand_in = STAND_INS.get(attr)
+    return (globals().get(stand_in) or []) if stand_in else []
+
+
+@dataclass(frozen=True)
+class FaceLayout:
+    head_top: float
+    eye_y: float
+    mouth_y: float
+    sit_mouth_y: float
+    neck_y: float
+    feature: float
+    hold_x: float
+    hold_y: float
+    mood_mouth: bool
+    mouth_rgb: tuple[int, int, int]
+
+
+GENERATED_FACE = FaceLayout(head_top=0.20, eye_y=0.60, mouth_y=0.685, sit_mouth_y=0.78, neck_y=0.78, feature=1.0, hold_x=0.30, hold_y=0.74, mood_mouth=True, mouth_rgb=(20, 20, 20))
+CLASSIC_FACE = FaceLayout(head_top=0.06, eye_y=0.29, mouth_y=0.365, sit_mouth_y=0.43, neck_y=0.44, feature=0.7, hold_x=0.42, hold_y=0.50, mood_mouth=False, mouth_rgb=(150, 70, 80))
+
+
+def face_layout() -> FaceLayout:
+    return CLASSIC_FACE if _skin == BUILTIN_SKIN else GENERATED_FACE
 
 
 def pixmap(file_name: str, flipped: bool = False) -> QPixmap:

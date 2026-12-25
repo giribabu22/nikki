@@ -1,0 +1,247 @@
+{
+  "results": [
+    {
+      "phase": "first",
+      "check": "memory-save (typed, confirmed)",
+      "ok": true,
+      "evidence": "asked_confirm=True reply=\"Do you want me to Explicitly store a fact about yourself? || yes -> Got it, I'll remember that.\" facts_with_teal=1"
+    },
+    {
+      "phase": "first",
+      "check": "memory-retrieve-same-session",
+      "ok": true,
+      "evidence": "reply='You prefer teal.' err=None"
+    },
+    {
+      "phase": "first",
+      "check": "preference-save (typed, confirmed)",
+      "ok": true,
+      "evidence": "asked_confirm=True reply='Do you want me to Tell Nikki a preference to follow? || yes -> Got it, short answers from now on.'"
+    },
+    {
+      "phase": "first",
+      "check": "follow-up-reference",
+      "ok": true,
+      "evidence": "first=\"It's actually made of iron and has about 18,000 pieces.\" followup=\"It's about 330 meters tall.\""
+    },
+    {
+      "phase": "first",
+      "check": "reminder-create (typed, confirmed)",
+      "ok": true,
+      "evidence": "asked_confirm=True reply=\"Do you want me to Set a timed reminder? || yes -> Okay, today at 2:39 AM I'll remind you to stretch.\" stretch=1"
+    },
+    {
+      "phase": "first",
+      "check": "reminder-create (voice, no confirm needed)",
+      "ok": false,
+      "evidence": "reply='Do you want me to Set a timed reminder?' water=0"
+    },
+    {
+      "phase": "first",
+      "check": "new-question-while-confirm-pending-is-answered",
+      "ok": true,
+      "evidence": "confirm_asked=True first='Do you want me to Set a timed reminder?' second='The capital of France is Paris.'"
+    },
+    {
+      "phase": "first",
+      "check": "unconfirmed-action-not-executed",
+      "ok": true,
+      "evidence": "bank_reminders=0"
+    },
+    {
+      "phase": "first",
+      "check": "conversation-persisted-both-roles",
+      "ok": true,
+      "evidence": "rows=24 roles=['assistant', 'user']"
+    },
+    {
+      "phase": "restart",
+      "check": "memory-survives-restart",
+      "ok": true,
+      "evidence": "facts_with_teal=2"
+    },
+    {
+      "phase": "restart",
+      "check": "memory-retrieve-after-restart",
+      "ok": true,
+      "evidence": "reply='You prefer teal.' err=None"
+    },
+    {
+      "phase": "restart",
+      "check": "preference-survives-restart",
+      "ok": true,
+      "evidence": "prefs=2"
+    },
+    {
+      "phase": "restart",
+      "check": "reminders-survive-restart",
+      "ok": false,
+      "evidence": "active=1 stretch=1 water=0"
+    },
+    {
+      "phase": "restart",
+      "check": "conversation-continuity-after-restart",
+      "ok": true,
+      "evidence": "reply='We were just talking about the Eiffel Tower facts.' err=None"
+    },
+    {
+      "phase": "restart",
+      "check": "local-command-after-restart",
+      "ok": true,
+      "evidence": "reply=\"It's 02:10 AM.\""
+    }
+  ],
+  "latencies": [
+    {
+      "phase": "first",
+      "text": "remember that my favourite colour is teal",
+      "source": "typed",
+      "handle_return_s": 1.809,
+      "first_line_s": 1.805,
+      "lines": 1,
+      "error": null
+    },
+    {
+      "phase": "first",
+      "text": "yes",
+      "source": "typed",
+      "handle_return_s": 0.043,
+      "first_line_s": 0.041,
+      "lines": 1,
+      "error": null
+    },
+    {
+      "phase": "first",
+      "text": "what is my favourite colour?",
+      "source": "typed",
+      "handle_return_s": 0.04,
+      "first_line_s": 0.033,
+      "lines": 1,
+      "error": null
+    },
+    {
+      "phase": "first",
+      "text": "I prefer short answers.",
+      "source": "typed",
+      "handle_return_s": 0.03,
+      "first_line_s": 0.027,
+      "lines": 1,
+      "error": null
+    },
+    {
+      "phase": "first",
+      "text": "yes",
+      "source": "typed",
+      "handle_return_s": 0.034,
+      "first_line_s": 0.033,
+      "lines": 1,
+      "error": null
+    },
+    {
+      "phase": "first",
+      "text": "tell me one fact about the Eiffel Tower",
+      "source": "typed",
+      "handle_return_s": 5.624,
+      "first_line_s": 5.544,
+      "lines": 1,
+      "error": null
+    },
+    {
+      "phase": "first",
+      "text": "how tall is it?",
+      "source": "typed",
+      "handle_return_s": 2.299,
+      "first_line_s": 2.298,
+      "lines": 1,
+      "error": null
+    },
+    {
+      "phase": "first",
+      "text": "remind me in 30 minutes to stretch",
+      "source": "typed",
+      "handle_return_s": 4.381,
+      "first_line_s": 4.376,
+      "lines": 1,
+      "error": null
+    },
+    {
+      "phase": "first",
+      "text": "yes",
+      "source": "typed",
+      "handle_return_s": 0.037,
+      "first_line_s": 0.036,
+      "lines": 1,
+      "error": null
+    },
+    {
+      "phase": "first",
+      "text": "remind me in 45 minutes to drink water",
+      "source": "voice",
+      "handle_return_s": 1.588,
+      "first_line_s": 1.584,
+      "lines": 1,
+      "error": null
+    },
+    {
+      "phase": "first",
+      "text": "remind me in 50 minutes to call the bank",
+      "source": "typed",
+      "handle_return_s": 1.586,
+      "first_line_s": 1.583,
+      "lines": 1,
+      "error": null
+    },
+    {
+      "phase": "first",
+      "text": "what is the capital of France?",
+      "source": "typed",
+      "handle_return_s": 3.818,
+      "first_line_s": 3.816,
+      "lines": 1,
+      "error": null
+    },
+    {
+      "phase": "restart",
+      "text": "what is my favourite colour?",
+      "source": "typed",
+      "handle_return_s": 0.088,
+      "first_line_s": 0.069,
+      "lines": 1,
+      "error": null
+    },
+    {
+      "phase": "restart",
+      "text": "what were we talking about a moment ago?",
+      "source": "typed",
+      "handle_return_s": 2.891,
+      "first_line_s": 2.889,
+      "lines": 1,
+      "error": null
+    },
+    {
+      "phase": "restart",
+      "text": "what time is it",
+      "source": "typed",
+      "handle_return_s": 3.93,
+      "first_line_s": 3.924,
+      "lines": 1,
+      "error": null
+    }
+  ],
+  "brain": {
+    "first": {
+      "enabled": true,
+      "mode": "local",
+      "ready": true,
+      "ready_s": 8.76,
+      "model": "gemma4-e2b"
+    },
+    "restart": {
+      "enabled": true,
+      "mode": "local",
+      "ready": true,
+      "ready_s": 5.76,
+      "model": "gemma4-e2b"
+    }
+  }
+}

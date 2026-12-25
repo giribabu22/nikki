@@ -1,0 +1,10 @@
+F..                                                                      [100%]
+================================== FAILURES ===================================
+_____________ test_self_check_rejects_missing_startup_dependency ______________
+tests\test_p6r6_production_validation.py:16: in test_self_check_rejects_missing_startup_dependency
+    assert report["ok"] is False, "Self-check must reject an installation that cannot import STT"
+E   AssertionError: Self-check must reject an installation that cannot import STT
+E   assert True is False
+=========================== short test summary info ===========================
+FAILED tests/test_p6r6_production_validation.py::test_self_check_rejects_missing_startup_dependency
+1 failed, 2 passed in 2.37s

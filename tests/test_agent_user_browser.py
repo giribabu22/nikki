@@ -206,7 +206,9 @@ def test_context_and_snapshot_populate_page_metadata():
 
 
 def test_parity_tools_map_cleanly_to_playwright_mcp():
-    snap_with_select = SNAPSHOT + '\n  - combobox "Label" [ref=e12]'
+    snap_with_select = SNAPSHOT + (
+        '\n  - combobox "Label" [ref=e12]:\n    - option "Home"\n    - option "Work" [selected]'
+    )
 
     class ParityLink(FakeLink):
         def call(self, tool, arguments, timeout_s=60.0):

@@ -28,6 +28,7 @@ function Write-Result([string]$phase, [string]$check, $ok, [string]$detail = "")
     $line = "{0}`t{1}`t{2}`t{3}" -f $phase, $check, $(if ($ok) { "PASS" } else { "FAIL" }), ($detail -replace "[`r`n`t]+", " ")
     Add-Content -LiteralPath $Results -Value $line -Encoding utf8
     Write-Host $line
+    if (-not $ok -and $env:GITHUB_ACTIONS) { Write-Host "::error::$($line -replace "`t", " | ")" }
 }
 
 function Invoke-Helper([string[]]$argv) {

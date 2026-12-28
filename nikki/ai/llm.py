@@ -1440,6 +1440,7 @@ def _effective_timeout(endpoint: _Endpoint, timeout: float | None, action: str) 
 
 def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float | None, action: str) -> dict | None:
     base_url, model, api_key, local = endpoint
+    ollama_manager.note_used(base_url, model)
     attempt = 0
     started = time.monotonic()
     base_timeout = _effective_timeout(endpoint, timeout, action)
@@ -1698,6 +1699,7 @@ def _open_stream(endpoint: _Endpoint, messages: list[dict], max_tokens: int, tem
     """The streaming response from one endpoint, or None if it couldn't be
     opened."""
     base_url, model, api_key, local = endpoint
+    ollama_manager.note_used(base_url, model)
     is_local = local or _is_loopback_url(base_url)
     base_timeout = _effective_timeout(endpoint, 20.0 if is_local else 12.0, "stream")
     request_kwargs = dict(

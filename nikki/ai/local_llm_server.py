@@ -272,6 +272,7 @@ class _Handler(BaseHTTPRequestHandler):
         return host not in ("", "127.0.0.1", "localhost", "::1")
 
     _DRAIN_CAP = 1 << 20
+    _BODY_CAP = 8 << 20
 
     def _refuse(self) -> None:
         try:
@@ -307,7 +308,17 @@ class _Handler(BaseHTTPRequestHandler):
         if not brain.ready.is_set():
             return self._error(503, brain.error or "loading")
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length < 0:
+            self.close_connection = True
+            return self._error(400, "bad Content-Length")
+        if length > self._BODY_CAP:
+            self.close_connection = True
+            return self._error(413, "the request is too large")
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
             messages = translate_messages(body.get("messages"))
             tools = [t for t in body.get("tools") or [] if t.get("type") == "function"]
             sampling = sampling_for(body)

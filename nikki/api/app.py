@@ -325,6 +325,12 @@ def create_app(
     app.state.ensure_listeners = _ensure_listeners
     app.state.attach_bus = _attach_bus
 
+    def _attach_chat_handler(handler: Optional[Callable[[str], str]]) -> None:
+        app.state.chat_handler = handler
+
+    app.state.chat_handler = None
+    app.state.attach_chat_handler = _attach_chat_handler
+
     def _get_memory() -> Any:
         mem = memory_getter() if memory_getter is not None else None
         if mem is None:
@@ -854,13 +860,15 @@ def create_app(
         text = (body.text or "").strip()
         if not text:
             raise HTTPException(status_code=400, detail="text is required")
-        if chat_handler is not None:
-            reply = chat_handler(text)
-            return {"reply": reply}
-        from nikki.ai import llm
-
-        reply = llm.chat([{"role": "user", "content": text}]) or ""
-        return {"reply": reply}
+        handler = chat_handler or getattr(app.state, "chat_handler", None)
+        if handler is None:
+            raise HTTPException(status_code=503, detail="Nikki isn't ready to chat yet")
+        try:
+            return {"reply": handler(text) or ""}
+        except TimeoutError:
+            raise HTTPException(status_code=504, detail="Nikki didn't answer in time")
+        except ConnectionError:
+            raise HTTPException(status_code=503, detail="Nikki isn't ready to chat yet")
 
     # --- Memory ---
 

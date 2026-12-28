@@ -238,10 +238,13 @@ class AdaptiveTask:
                     raise Blocked("Interrupted while checking the action.")
         if not outcome.ok or outcome.data.get("delivered") is False or outcome.data.get("sent") is False:
             raise Blocked("The adapter could not confirm delivery.")
+        if not isinstance(finished, bool):
+            raise Blocked("The check for that action gave no clear answer.")
         if finished:
             next(s for s in self.steps if s.id == action.stage).status = "done"
         self.event["decision"] = "SUCCESS" if finished else "PARTIAL_SUCCESS"
-        outcome.data.update(verified=True, changed=True, evidence=action.expected)
+        evidence = action.expected if finished else f"{action.tool} took effect; '{action.stage}' isn't finished yet"
+        outcome.data.update(verified=True, changed=True, stage_complete=finished, evidence=evidence)
         if action.tool == "app_open":
             outcome.data["window_ready"] = True
 

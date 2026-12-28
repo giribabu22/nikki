@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Callable
@@ -356,6 +358,9 @@ def pull_model(
 OLLAMA_SETUP_URL = "https://ollama.com/download/OllamaSetup.exe"
 OLLAMA_MAC_URL = "https://ollama.com/download/Ollama-darwin.zip"
 OLLAMA_LINUX_URL = "https://ollama.com/download/ollama-linux-{arch}.tar.zst"
+OLLAMA_SUMS_URL = "https://github.com/ollama/ollama/releases/latest/download/sha256sum.txt"
+_SUMS_MAX_BYTES = 1 << 20
+_SIGNER_RE = re.compile(r"(?:^|,\s*)O=\"?Ollama,? Inc\.?\"?(?:,|$)", re.IGNORECASE)
 _LINUX_ARCH = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
 _SILENT_INSTALL_ARGS = ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-")
 _INSTALL_TIMEOUT_S = 900
@@ -374,6 +379,46 @@ def _unpack_tar_zst(archive: Path, dest: Path) -> None:
     with open(archive, "rb") as fh, zstandard.ZstdDecompressor().stream_reader(fh) as stream:
         with tarfile.open(fileobj=stream, mode="r|") as tar:
             tar.extractall(dest, filter="tar")
+
+
+def published_sha256(name: str) -> str:
+    with requests.get(OLLAMA_SUMS_URL, stream=True, timeout=(10, 30)) as response:
+        response.raise_for_status()
+        body = b""
+        for chunk in response.iter_content(chunk_size=1 << 16):
+            body += chunk
+            if len(body) > _SUMS_MAX_BYTES:
+                raise ValueError("the checksum list is too large")
+    for line in body.decode("utf-8", "replace").splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1].lstrip("*").removeprefix("./") == name:
+            if re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]):
+                return parts[0].lower()
+    raise ValueError(f"no checksum is published for {name}")
+
+
+def windows_signature(path: Path) -> tuple[bool, str]:
+    script = (
+        "$s = Get-AuthenticodeSignature -LiteralPath $env:SIGNED_FILE_TO_CHECK; "
+        "[Console]::Out.WriteLine([string]$s.Status); [Console]::Out.WriteLine([string]$s.SignerCertificate.Subject)"
+    )
+    root = os.getenv("SystemRoot") or r"C:\Windows"
+    shell = str(Path(root) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe")
+    env = {k: v for k, v in child_env(nikki_settings=False).items() if k.upper() != "PSMODULEPATH"}
+    env["SIGNED_FILE_TO_CHECK"] = str(path)
+    try:
+        result = subprocess.run(
+            [shell, "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, text=True, timeout=120,
+            env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, f"its signature couldn't be checked ({type(exc).__name__})"
+    lines = (result.stdout or "").strip().splitlines()
+    if not lines or lines[0].strip() != "Valid":
+        return False, "its signature isn't valid"
+    if len(lines) < 2 or not _SIGNER_RE.search(lines[1].strip()):
+        return False, "it isn't signed by Ollama"
+    return True, ""
 
 
 def install_ollama(
@@ -410,13 +455,20 @@ def install_ollama(
             progress_cb(pct, f"Downloading Ollama: {done >> 20} MB / {total >> 20} MB ({pct}%)")
 
     try:
-        download_file(url, target, progress=_progress, extra_free_bytes=_INSTALL_FREE_BYTES)
+        expected = published_sha256(name)
+    except Exception as exc:
+        return False, f"I couldn't get Ollama's published checksum, so I didn't install it ({type(exc).__name__}: {exc})"
+    try:
+        download_file(url, target, sha256=expected, progress=_progress, extra_free_bytes=_INSTALL_FREE_BYTES)
     except DownloadError as exc:
         return False, str(exc)
     try:
         if progress_cb:
             progress_cb(100, "Installing Ollama…")
         if sys.platform == "win32":
+            signed, why = windows_signature(target)
+            if not signed:
+                return False, f"I didn't run the Ollama installer: {why}"
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             result = subprocess.run([str(target), *_SILENT_INSTALL_ARGS], timeout=_INSTALL_TIMEOUT_S, creationflags=flags)
             if result.returncode != 0:
@@ -568,6 +620,39 @@ def unload_model(
         return 200 <= r.status_code < 300
     except Exception:
         return False
+
+
+_used_lock = threading.Lock()
+_used_models: set[str] = set()
+
+
+def note_used(url: str, model: str) -> None:
+    if model and is_ollama_url(url):
+        with _used_lock:
+            _used_models.add(model.strip())
+
+
+def unload_used_models(*, budget_s: float = 3.0) -> list[str]:
+    with _used_lock:
+        used = sorted(_used_models)
+    if not used:
+        return []
+    deadline = time.monotonic() + budget_s
+    try:
+        r = requests.get(f"{DEFAULT_OLLAMA_URL}/api/ps", timeout=min(1.0, budget_s))
+        loaded = [str(m.get("name") or "") for m in r.json().get("models", [])] if r.status_code == 200 else []
+    except Exception:
+        return []
+    done = []
+    for name in loaded:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            break
+        if any(_same_model(u, name) for u in used) and unload_model(name, timeout=min(1.0, left)):
+            done.append(name)
+            with _used_lock:
+                _used_models.difference_update({u for u in used if _same_model(u, name)})
+    return done
 
 
 def is_ollama_url(url: str) -> bool:

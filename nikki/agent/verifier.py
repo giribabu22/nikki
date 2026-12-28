@@ -212,11 +212,13 @@ class Verifier:
         if tool == "mybrowser_type":
             if data.get("verified") is False:
                 return Verification(Verdict.FAILED, "the field doesn't show what I entered")
-            return Verification(Verdict.VERIFIED, "typed into your browser")
+            if data.get("verified") is True:
+                return Verification(Verdict.VERIFIED, "the field shows what I typed")
+            return Verification(Verdict.UNCERTAIN, "I couldn't read the field back")
         if tool == "mybrowser_select":
             if data.get("verified") is False:
                 return Verification(Verdict.FAILED, "the field doesn't show what I selected")
-            if data.get("verified") is True or data.get("selected"):
+            if data.get("verified") is True:
                 return Verification(Verdict.VERIFIED, f"selected {data.get('selected') or 'option'}")
             return Verification(Verdict.UNCERTAIN, "selection not confirmed")
         if tool == "mybrowser_scroll":
@@ -231,7 +233,11 @@ class Verifier:
         if tool == "mybrowser_wait":
             if data.get("matched") is False:
                 return Verification(Verdict.FAILED, "wait condition not met")
-            return Verification(Verdict.VERIFIED, f"ready ({data.get('waited_for') or 'page'})")
+            if data.get("matched") is True:
+                return Verification(Verdict.VERIFIED, f"ready ({data.get('waited_for') or 'page'})")
+            if data.get("waited_s") and not args.get("text") and not args.get("selector"):
+                return Verification(Verdict.VERIFIED, f"waited {data['waited_s']} seconds")
+            return Verification(Verdict.UNCERTAIN, "I waited but didn't check for it")
         if decision_class == ActionClass.CONSEQUENTIAL and tool in ("mybrowser_click", "mybrowser_press"):
             good, bad = page_signals(page or data)
             if good and not bad:

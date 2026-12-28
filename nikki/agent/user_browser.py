@@ -132,6 +132,94 @@ def parse_refs(snapshot: str) -> dict[str, dict]:
     return refs
 
 
+def _yaml_value(raw: str) -> str:
+    text = raw.strip()
+    if len(text) >= 2 and text[0] == text[-1] == '"':
+        try:
+            return str(json.loads(text))
+        except ValueError:
+            return text[1:-1]
+    if len(text) >= 2 and text[0] == text[-1] == "'":
+        return text[1:-1].replace("''", "'")
+    return text
+
+
+def _split_item(body: str) -> tuple[str, str]:
+    if body.startswith("'"):
+        i = 1
+        while i < len(body):
+            if body[i] == "'":
+                if body[i + 1:i + 2] == "'":
+                    i += 2
+                    continue
+                break
+            i += 1
+        key, rest = _unquote_key(body), body[i + 1:]
+    else:
+        end = body.find("]", body.find("[ref=")) + 1 if "[ref=" in body else 0
+        while end and body[end:].lstrip().startswith("["):
+            close = body.find("]", end)
+            if close < 0:
+                break
+            end = close + 1
+        key, rest = body[:end], body[end:]
+    rest = rest.lstrip()
+    return key, rest[1:].strip() if rest.startswith(":") else ""
+
+
+def read_field(snapshot: str, ref: str) -> Optional[dict]:
+    lines = str(snapshot or "").splitlines()
+    for at, line in enumerate(lines):
+        item = _ITEM.match(line)
+        if not item:
+            continue
+        m = _KEY.match(_unquote_key(item.group("body")))
+        if not m or m.group("ref") != ref:
+            continue
+        indent = len(line) - len(line.lstrip())
+        value = _yaml_value(_split_item(item.group("body"))[1])
+        texts: list[str] = [value] if value else []
+        selected: list[str] = []
+        for child in lines[at + 1:]:
+            if not child.strip() or len(child) - len(child.lstrip()) <= indent:
+                break
+            sub = _ITEM.match(child)
+            if not sub:
+                continue
+            body = _unquote_key(sub.group("body"))
+            if body.startswith("text:"):
+                texts.append(_yaml_value(body[5:]))
+            elif body.startswith("option ") and "[selected]" in body:
+                name = re.match(r'option\s+("(?:[^"\\]|\\.)*")', body)
+                if name:
+                    selected.append(_name(name.group(1)))
+        return {"role": m.group("role"), "value": " ".join(texts).strip(), "selected": selected}
+    return None
+
+
+def _squash(text: Any) -> str:
+    return " ".join(str(text or "").split())
+
+
+def typed_ok(field: Optional[dict], wanted: str) -> Optional[bool]:
+    if field is None:
+        return None
+    shown, target = _squash(field["value"]), _squash(wanted)
+    if shown == target:
+        return True
+    if not shown:
+        return None
+    bare = [re.sub(r"[\W_]+", "", s).casefold() for s in (shown, target)]
+    return None if bare[0] and bare[0] == bare[1] else False
+
+
+def selected_ok(field: Optional[dict], wanted: str) -> Optional[bool]:
+    if field is None:
+        return None
+    shown = [_squash(s).casefold() for s in (field["selected"] or [field["value"]]) if _squash(s)]
+    return True if _squash(wanted).casefold() in shown else None
+
+
 def _unquote_key(body: str) -> str:
     if not body.startswith("'"):
         return body
@@ -229,6 +317,7 @@ class UserBrowserAdapter:
         self.last_url = ""
         self.last_title = ""
         self.has_page = False
+        self._response = ""
 
     def handles(self, tool: str) -> bool:
         return tool in TOOLS
@@ -245,6 +334,7 @@ class UserBrowserAdapter:
         prev_url = self.last_url
         res = self._link.call(TOOLS[tool], args)
         text = str(res.get("for_model") or "")
+        self._response = text
         data: dict = {}
         if res.get("image_b64"):
             data["image_b64"] = res["image_b64"]
@@ -273,6 +363,30 @@ class UserBrowserAdapter:
         if len(text) > _SNAPSHOT_CAP:
             text = text[:_SNAPSHOT_CAP] + "\n[more not shown]"
         return ToolOutcome(ok=bool(res.get("ok")), for_model=text, data=data, error=res.get("error"))
+
+    def _read_back(self, ref: str, response: str) -> Optional[dict]:
+        found = read_field(response, ref)
+        if found is not None:
+            return found
+        res = self._link.call("browser_snapshot", {})
+        text = str(res.get("for_model") or "")
+        if not res.get("ok") or "[ref=" not in text:
+            return None
+        self.last_snapshot = text
+        return read_field(text, ref)
+
+    def _raw_checked(self, tool: str, call_args: dict, ref: str, check: Any, wanted: str, extra: dict) -> ToolOutcome:
+        self._response = ""
+        out = self._raw(tool, call_args, extra_data=extra)
+        if not out.ok:
+            return out
+        try:
+            verified = check(self._read_back(ref, self._response), wanted)
+        except Exception:
+            verified = None
+        if verified is not None:
+            out.data["verified"] = verified
+        return out
 
     def snapshot(self) -> ToolOutcome:
         out = self._raw("mybrowser_snapshot", {})
@@ -308,17 +422,17 @@ class UserBrowserAdapter:
                 return ToolOutcome(ok=False, for_model="That element is gone; take a new snapshot.", error="stale_ref")
             call_args: dict[str, Any] = {"target": found["ref"], "element": f'{found["role"]} "{found["name"]}"'}
             if tool == "mybrowser_type":
-                call_args.update(text=str(args.get("text") or ""), submit=False)
-                return self._raw(tool, call_args)
+                wanted = str(args.get("text") or "")
+                call_args.update(text=wanted, submit=False)
+                return self._raw_checked(tool, call_args, found["ref"], typed_ok, wanted, {})
             if tool == "mybrowser_select":
                 wanted = str(args.get("option") or "").strip()
                 if not wanted:
                     return ToolOutcome(ok=False, for_model="Which option should I choose?", error="bad_args")
                 call_args["values"] = [wanted]
-                return self._raw(
-                    tool,
-                    call_args,
-                    extra_data={"field": found["name"] or found["ref"], "selected": wanted, "verified": True},
+                return self._raw_checked(
+                    tool, call_args, found["ref"], selected_ok, wanted,
+                    {"field": found["name"] or found["ref"], "selected": wanted},
                 )
             return self._raw(tool, call_args)
         if tool == "mybrowser_navigate":
@@ -362,12 +476,9 @@ class UserBrowserAdapter:
             except (TypeError, ValueError):
                 timeout = 5000
             if txt:
-                wait_args: dict[str, Any] = {"text": txt}
-                waited_for = txt
-            else:
-                wait_args = {"time": round(timeout / 1000.0, 2)}
-                waited_for = sel or "page"
-            return self._raw(tool, wait_args, extra_data={"matched": True, "waited_for": waited_for})
+                return self._raw(tool, {"text": txt}, extra_data={"matched": True, "waited_for": txt})
+            seconds = round(timeout / 1000.0, 2)
+            return self._raw(tool, {"time": seconds}, extra_data={"waited_s": seconds, "waited_for": sel or "page"})
         if tool == "mybrowser_screenshot":
             return self._raw(tool, {"type": "jpeg", "fullPage": bool(args.get("full_page", False))})
         if tool == "mybrowser_tabs":

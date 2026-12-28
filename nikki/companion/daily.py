@@ -70,6 +70,7 @@ DAILY_ANNOUNCER_FILE = DATA_DIR / "daily_announcer.json"
 TALLY_FILE = DATA_DIR / "tally.json"
 SESSION_TRACKER_FILE = DATA_DIR / "session_tracker.json"
 LONG_SESSION_FILE = DATA_DIR / "long_session.json"
+_HELD_RETRY_MIN = 15.0
 
 
 def _weather_place() -> str:
@@ -455,6 +456,10 @@ class SessionTracker:
             self._bus.publish("break_suggested", minutes=minutes)
         return True
 
+    def retry_later(self, minutes: float = _HELD_RETRY_MIN) -> None:
+        self._ticks = max(self._ticks, int(self._effective_interval_min() - minutes), 0)
+        self._save_ticks()
+
     def reset(self) -> None:
         """Called when the user says they took a break -- restarts the
         count instead of waiting out the rest of the current interval."""
@@ -612,15 +617,23 @@ class LaptopUptimeWatcher:
             from nikki.companion import session_watch
 
             self._uptime_fn = session_watch.get_last_unlocked_time
+        self._retry_at = 0.0
         data = load_json(path, {})
         self._alerted_session = data.get("alerted_session") or data.get("alerted_boot") if isinstance(data, dict) else None
 
     def subscribe_to(self, bus) -> None:
         self._bus = bus
 
+    def retry_later(self, minutes: float = _HELD_RETRY_MIN) -> None:
+        self._alerted_session = None
+        self._retry_at = time.monotonic() + minutes * 60.0
+        save_json_atomic(self._path, {})
+
     def check(self) -> None:
         from nikki.companion import session_watch
 
+        if time.monotonic() < self._retry_at:
+            return
         if session_watch.is_screen_locked():
             return
         uptime_ts = self._uptime_fn()

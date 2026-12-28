@@ -105,10 +105,23 @@ class ProjectRegistry:
 
     def forget_all(self) -> int:
         with self._lock:
-            removed = len(self.tracked())
-            entries = [e for e in self._entries() if isinstance(e, str)]
-            save_json_atomic(self._path, entries)
+            removed = len(self._entries())
+            if removed:
+                save_json_atomic(self._path, [])
+        clear_cache()
         return removed
+
+    def forget_matching(self, term: str) -> int:
+        needle = str(term or "").strip().lower()
+        if not needle:
+            return 0
+        with self._lock:
+            entries = self._entries()
+            kept = [e for e in entries if needle not in str(list(e.values()) if isinstance(e, dict) else e).lower()]
+            if len(kept) != len(entries):
+                save_json_atomic(self._path, kept)
+        clear_cache()
+        return len(entries) - len(kept)
 
 
 @dataclass(frozen=True)

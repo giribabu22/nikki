@@ -46,6 +46,7 @@ def test_low_memory_honors_env_override(monkeypatch):
 def test_server_env_sets_max_loaded_models_and_honors_override(monkeypatch):
     monkeypatch.delenv("NIKKI_LOW_MEMORY", raising=False)
     monkeypatch.setenv("NIKKI_PERFORMANCE_PROFILE", "high")
+    monkeypatch.setattr(resources, "available_ram_gb", lambda: 6.0)
     env = om.server_env({})
     assert env["OLLAMA_NUM_PARALLEL"] == "1"
     assert env["OLLAMA_MAX_LOADED_MODELS"] == "1"
@@ -121,6 +122,7 @@ def test_router_keep_alive_for_tracks_execution_profile(monkeypatch, profile_nam
 def test_router_one_model_limit_tracks_profile_and_override(monkeypatch):
     monkeypatch.delenv("NIKKI_LOW_MEMORY", raising=False)
     monkeypatch.setenv("NIKKI_PERFORMANCE_PROFILE", "high")
+    monkeypatch.setattr(resources, "available_ram_gb", lambda: 6.0)
     assert router.one_model_limit() is True
 
     custom = resources.execution_profile_for(32.0, 16.0, forced_profile="high")

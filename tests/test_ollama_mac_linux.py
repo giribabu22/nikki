@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import subprocess
 import tarfile
@@ -44,6 +45,7 @@ def system(monkeypatch, tmp_path):
         monkeypatch.setattr(om.sys, "platform", platform)
         urls = []
         monkeypatch.setattr(om.requests, "get", lambda url, *a, **k: urls.append(url) or _Download(body))
+        monkeypatch.setattr(om, "published_sha256", lambda name: hashlib.sha256(body).hexdigest())
         return urls
 
     return use

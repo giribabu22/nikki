@@ -15,6 +15,7 @@ from typing import Any, Callable, Optional
 
 import requests
 
+from nikki.ai import ollama_manager
 from nikki.core import debug_log, resources, settings
 from nikki.core.child_env import child_env
 
@@ -535,6 +536,7 @@ def _run_warm(job: WarmJob, key: str) -> None:
                 return
         hold = warm_hold()
         job.keep_alive = hold
+        ollama_manager.note_used(OLLAMA_URL, name)
         try:
             resp = requests.post(
                 f"{OLLAMA_URL}/api/generate", json={"model": name, "keep_alive": hold}, timeout=WARM_TIMEOUT_S,
@@ -684,6 +686,7 @@ def _note_prompt_tokens(model: str, data: dict, num_ctx: int) -> None:
 
 def _ollama_chat(model: str, messages: list[dict], tools: list[dict], timeout: float) -> dict:
     num_ctx = context_tokens()
+    ollama_manager.note_used(OLLAMA_URL, model)
     resp = requests.post(
         f"{OLLAMA_URL}/api/chat",
         json={

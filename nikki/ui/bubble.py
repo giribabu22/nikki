@@ -183,6 +183,17 @@ def _stop_everything_compat(control_mod, state, via: str) -> tuple[bool, str]:
         return stop_fn(state, via=via)
 
 
+API_CHAT_WAIT_S = 90.0
+
+
+class ChatTicket:
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+        self.failed = False
+        self.done = threading.Event()
+        self.abandoned = threading.Event()
+
+
 def _unmute_for_user(state) -> None:
     """Tapping or typing is the user asking to talk, so it lifts a mute or
     focus timer -- except a meeting's mute, which holds until the meeting
@@ -225,6 +236,8 @@ class BrowserWorker:
     def __init__(self, bus: EventBus) -> None:
         self.bus = bus
         self._jobs: "queue.Queue[tuple]" = queue.Queue()
+        self._accepting_chat = threading.Event()
+        self.clause_stream_running = lambda: False
         self.state = NikkiState()
         self.state.bus = bus
         self.orchestrator = CompanionOrchestrator(self.state, bus, submit_tick=self.submit_tick)
@@ -320,6 +333,26 @@ class BrowserWorker:
             return
         _unmute_for_user(self.state)
         self._last_input_mode = "typed"
+        self._queue_typed(phrase)
+
+    def chat_turn(self, phrase: str, timeout: float = API_CHAT_WAIT_S) -> str:
+        if not self._accepting_chat.is_set():
+            raise ConnectionError("the conversation worker isn't running")
+        ticket = ChatTicket()
+        self._queue_typed(phrase, ticket)
+        deadline = time.monotonic() + timeout
+        while not ticket.done.wait(min(0.5, max(0.0, deadline - time.monotonic()))):
+            if not self._accepting_chat.is_set():
+                ticket.abandoned.set()
+                raise ConnectionError("the conversation worker stopped")
+            if time.monotonic() >= deadline:
+                ticket.abandoned.set()
+                raise TimeoutError("no reply in time")
+        if ticket.failed and not ticket.lines:
+            raise ConnectionError("that turn failed")
+        return " ".join(ticket.lines)
+
+    def _queue_typed(self, phrase: str, *ticket: ChatTicket) -> None:
         with _TYPED_LOCK:
             self._typed_waiting = getattr(self, "_typed_waiting", 0) + 1
         if tts.is_speaking() or tts.is_busy():
@@ -331,7 +364,7 @@ class BrowserWorker:
         wake_monitor = getattr(self, "wake_monitor", None)
         if wake_monitor is not None:
             wake_monitor.interrupt()
-        self._jobs.put(("command", phrase, "typed"))
+        self._jobs.put(("command", phrase, "typed", *ticket))
 
     def _typed_pending(self) -> bool:
         """A typed line is waiting: don't open the mic in front of it."""
@@ -359,13 +392,14 @@ class BrowserWorker:
             and not self._in_conversation
             and not tts.is_busy()
             and not tts.is_speaking()
+            and not getattr(self, "clause_stream_running", lambda: False)()
         )
 
     def _on_wake_phrase(self, phrase: str) -> None:
         """Route ambient wake speech through the normal serialized worker."""
-        self._wake_idle.clear()
         if follow_up.is_stop_interrupt(phrase):
             return
+        self._wake_idle.clear()
         command = follow_up.strip_wake_word(phrase)
         if command:
             self._jobs.put(("command", command))
@@ -455,12 +489,14 @@ class BrowserWorker:
         try:
             self.wake_monitor.start()
             lifecycle.set("worker", State.RUNNING)
+            self._accepting_chat.set()
             while True:
                 kind, *rest = self._jobs.get()
                 if kind == "quit":
                     break
                 self._run_job(browser, kind, rest)
         finally:
+            self._accepting_chat.clear()
             lifecycle.set("worker", State.STOPPING)
             self._reminder_scheduler.stop()
 
@@ -517,15 +553,28 @@ class BrowserWorker:
             elif kind == "tick":
                 self._browser_tick(browser)
             elif kind == "command":
-                is_typed = rest[1:] == ["typed"]
+                is_typed = rest[1:2] == ["typed"]
+                ticket = rest[2] if len(rest) > 2 else None
                 if is_typed:
                     with _TYPED_LOCK:
                         self._typed_waiting = max(0, getattr(self, "_typed_waiting", 0) - 1)
+                if ticket is not None and ticket.abandoned.is_set():
+                    return
                 self._current_command_typed = is_typed
                 try:
-                    self._run_command(browser, rest[0])
+                    if ticket is None:
+                        self._run_command(browser, rest[0])
+                    else:
+                        with tts.capture_lines(ticket.lines):
+                            self._run_command(browser, rest[0])
+                except Exception:
+                    if ticket is not None:
+                        ticket.failed = True
+                    raise
                 finally:
                     self._current_command_typed = False
+                    if ticket is not None:
+                        ticket.done.set()
             elif kind == "answer":
                 self._listen_for_answer(browser)
             elif kind == "answer_question":
@@ -1756,6 +1805,8 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         raw = str(text or "").strip()
         if not raw:
             return
+        if follow_up.wake_word_enabled() and not follow_up.matches_wake_word(raw) and not stt.something_to_stop():
+            return
         state = getattr(self.worker, "state", None)
         try:
             from nikki.agent import control as agent_control
@@ -1788,7 +1839,7 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         except Exception:
             return None
         try:
-            return ClauseStreamListener(
+            listener = ClauseStreamListener(
                 on_clause=self._on_streaming_clause,
                 on_interrupt=self._on_streaming_interrupt,
                 bus=getattr(self.worker, "bus", None),
@@ -1796,6 +1847,8 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
             )
         except Exception:
             return None
+        self.worker.clause_stream_running = lambda: bool(getattr(self._clause_listener, "running", False))
+        return listener
 
     def _should_stream_clauses(self) -> bool:
         if not _safe_bool_setting("NIKKI_STREAM_CLAUSES", True):
@@ -1803,8 +1856,6 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         state = getattr(self.worker, "state", None)
         if state is not None and getattr(state, "muted", False):
             return False
-        if follow_up.wake_word_enabled():
-            return True
         if getattr(self.worker, "_listening", False) or getattr(self.worker, "_in_conversation", False):
             return True
         if getattr(self, "_task_stream_active", False):
@@ -1834,8 +1885,10 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
             return
         try:
             if self._should_stream_clauses():
-                if not getattr(listener, "running", False):
-                    listener.start()
+                if not getattr(listener, "running", False) and listener.start():
+                    monitor = getattr(self.worker, "wake_monitor", None)
+                    if monitor is not None:
+                        monitor.interrupt()
             elif getattr(listener, "running", False):
                 listener.stop()
         except Exception:
@@ -2049,6 +2102,10 @@ def _wire_bus_to_local_api(worker, server) -> None:
     attach_bus = getattr(app_state, "attach_bus", None)
     if bus is not None and callable(attach_bus):
         attach_bus(bus)
+    attach_chat = getattr(app_state, "attach_chat_handler", None)
+    chat_turn = getattr(worker, "chat_turn", None)
+    if callable(attach_chat) and callable(chat_turn):
+        attach_chat(chat_turn)
     ensure = getattr(app_state, "ensure_listeners", None)
     if bus is not None and callable(ensure):
         bus.subscribe("agent_task", lambda **_kw: ensure())

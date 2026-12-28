@@ -370,6 +370,38 @@ class MemoryStore:
         except OSError:
             pass
 
+    def _forget_where(self, drop) -> int:
+        with self._lock:
+            if self._db is not None:
+                self._ensure_imported_locked()
+                rows = self._db.query("SELECT id, event, value, ts FROM habit_events")
+                gone = [r["id"] for r in rows if drop(str(r["event"]), str(r["value"]), float(r["ts"]))]
+                with self._db.transaction() as conn:
+                    conn.executemany("DELETE FROM habit_events WHERE id = ?", [(i,) for i in gone])
+                return len(gone)
+        events = self._read_jsonl_events()
+        kept = [e for e in events if not drop(*e)]
+        if len(kept) != len(events):
+            save_jsonl_atomic(self._path, [{"event": e, "value": v, "ts": ts} for e, v, ts in kept])
+        return len(events) - len(kept)
+
+    def forget_since(self, cutoff: float) -> int:
+        return self._forget_where(lambda _event, _value, ts: ts >= cutoff)
+
+    def forget_matching(self, term: str) -> int:
+        needle = str(term or "").strip().lower()
+        if not needle:
+            return 0
+        removed = self._forget_where(lambda event, value, _ts: needle in f"{event} {value}".lower())
+        with self._lock:
+            habits = self._query_habits_locked()
+            kept = [h for h in habits if needle not in f"{h['event']} {h['value']}".lower()]
+            if len(kept) != len(habits):
+                self._habits = kept
+                self._promoted = {(h["event"], h["value"], h["hour"]): h for h in kept}
+                self._save_habits()
+        return removed + len(habits) - len(kept)
+
     def _save_habits(self) -> None:
         if self._db is not None:
             now = time.time()

@@ -11,16 +11,15 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import base64
 import json
 import logging
 import os
 import sys
 import time
 from collections import deque
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 # Ensure Nikki root is on path
 NIKKI_ROOT = Path(__file__).resolve().parents[2]
@@ -28,20 +27,51 @@ if str(NIKKI_ROOT) not in sys.path:
     sys.path.insert(0, str(NIKKI_ROOT))
 
 from nikki.ai import local_brain, llm, ollama_manager
-from nikki.agent import apps, task_runner
+from nikki.agent import apps, approvals, task_runner
 from nikki.agent.adapters import BrowserAdapter, WindowsAdapter
 from nikki.agent.approvals import ApprovalBroker
+from nikki.agent.gateway import Step
 from nikki.agent.mcp_link import AgentServerLink
+from nikki.agent.mouse_motion import MouseOverrideError
 from nikki.agent.overlay_tools import OverlayAdapter
-from nikki.agent.schemas import AgentAction, PlanStep, TaskStatus, Verdict
-from nikki.agent.task_runner import TaskRunner, UndoEntry
+from nikki.agent.schemas import PlanStep, TaskStatus, Verdict
+from nikki.agent.task_runner import TaskRunner
 from nikki.agent.verifier import Verifier
-from nikki.core import debug_log, lifecycle, permissions
-from nikki.core.lifecycle import State
+from nikki.core import permissions
 from nikki.core.mcp.client import MCPClient
-from nikki.perception import capture, win32_windows
+from nikki.perception import win32_windows
 
 log = logging.getLogger(__name__)
+
+_MAX_FAILED_STEPS = 3
+
+
+def _stdin_is_interactive() -> bool:
+    try:
+        return bool(sys.stdin is not None and sys.stdin.isatty())
+    except (AttributeError, ValueError):
+        return False
+
+
+def console_presenter(
+    broker: ApprovalBroker,
+    ask: Callable[[str], str] = input,
+    interactive: Callable[[], bool] = _stdin_is_interactive,
+) -> Callable[[approvals.ApprovalRequest], None]:
+    def present(req: approvals.ApprovalRequest) -> None:
+        approved = False
+        if interactive():
+            try:
+                approved = ask(f"{approvals.question_for(req)} [y/N] ").strip().lower() in ("y", "yes")
+            except (EOFError, KeyboardInterrupt, OSError):
+                approved = False
+        else:
+            log.warning("No one can approve this here, so I declined it: %s", req.summary)
+        if not broker.decide(req.approval_id, approved, "console") and approved:
+            log.warning("That action needs approval in Nikki's own dialog, so I declined it.")
+            broker.decide(req.approval_id, False, "console")
+
+    return present
 
 
 @dataclass
@@ -81,8 +111,22 @@ class AgentState:
 class ComputerUseAgent:
     """Standalone computer-use agent using Nikki's local-first stack."""
 
-    def __init__(self, config: ComputerUseConfig):
+    def __init__(
+        self,
+        config: ComputerUseConfig,
+        *,
+        store: Any = None,
+        adapters: Optional[dict] = None,
+        step_model: Optional[task_runner.StepModel] = None,
+        presenter: Optional[Callable[[approvals.ApprovalRequest], None]] = None,
+    ):
         self.config = config
+        self._store = store
+        self._adapters = adapters
+        self._step_model = step_model
+        self._presenter = presenter
+        self._trusted: set[str] = set()
+        self._failed_steps = 0
         self.state = AgentState(
             goal=config.goal,
             task_type=config.task_type,
@@ -90,7 +134,10 @@ class ComputerUseAgent:
         )
         self.runner: Optional[TaskRunner] = None
         self._setup_logging()
-        self._ensure_local_brain()
+        if config.auto_approve:
+            log.warning("Auto-approve is no longer supported; each action still asks for approval.")
+        if step_model is None:
+            self._ensure_local_brain()
 
     def _setup_logging(self) -> None:
         level = logging.DEBUG if self.config.verbose else logging.INFO
@@ -156,7 +203,9 @@ class ComputerUseAgent:
 
     def _build_runner(self, adapters: dict) -> TaskRunner:
         # Choose step model based on local/cloud
-        if self.config.use_local_model and local_brain.ready():
+        if self._step_model is not None:
+            step_model = self._step_model
+        elif self.config.use_local_model and local_brain.ready():
             step_model = task_runner.llm_step_model(max_tokens=300, timeout_s=120.0, role="tools")
             log.info("Using local LLM for steps")
         else:
@@ -166,12 +215,14 @@ class ComputerUseAgent:
         # Text model for planning
         text_model = task_runner.llm_text_model(timeout_s=60.0)
 
-        # Store (in-memory for standalone)
-        from nikki.agent.store import AgentStore
-        store = AgentStore(":memory:")
+        store = self._store
+        if store is None:
+            from nikki.agent import store as agent_store
 
-        # Approval broker
+            store = agent_store.shared()
+
         broker = ApprovalBroker(store)
+        broker.add_presenter(self._presenter or console_presenter(broker))
 
         runner = TaskRunner(
             step_model=step_model,
@@ -386,20 +437,19 @@ class ComputerUseAgent:
             return False
 
         # Handle finish (model returned text response)
-        if choice.final:
+        if choice.final is not None:
             # Add assistant's final response to history
             self.state.conversation_history.append({
                 "role": "assistant",
                 "content": choice.final
             })
-            self.state.summary = choice.final
-            self.state.verdict = Verdict.VERIFIED.value if choice.success else Verdict.FAILED.value
-            self.state.status = "completed" if choice.success else "failed"
+            self._conclude(choice)
             return False
 
         # Model returned a tool call
         tool = choice.tool
-        args = choice.args
+        args = dict(choice.args or {})
+        args.pop("allow_submit", None)
 
         # Add assistant message with tool_calls to history
         tool_call_id = f"call_{self.state.step_count}_{tool}"
@@ -418,7 +468,7 @@ class ComputerUseAgent:
 
         # Find adapter
         adapter = self.runner._adapter_for(tool)
-        if not adapter:
+        if not adapter or tool not in schemas_by_name:
             self.state.error = f"No adapter for tool: {tool}"
             # Add tool error result to history
             self.state.conversation_history.append({
@@ -445,7 +495,6 @@ class ComputerUseAgent:
             self.state.last_result = f"[DRY RUN] Would call {tool}({args})"
             self.state.step_count += 1
             self.state.summaries.append(f"{tool}({args})")
-            self._advance_plan()
             # Add dry run result to history
             self.state.conversation_history.append({
                 "role": "tool",
@@ -455,45 +504,98 @@ class ComputerUseAgent:
             self._print_state(f"Step {self.state.step_count} (dry run)")
             return True
 
-        # Execute
-        log.info(f"Executing: {tool}({args})")
-        action = AgentAction(adapter.name, tool, args)
-        outcome = adapter.call(action)
-
-        # Verify the outcome
-        from nikki.agent.policy import classify as classify_policy
-        from nikki.agent.schemas import ActionClass
-        decision = classify_policy(action, policy=self.runner.policy_loader())
-        decision_class = decision.action_class
-        verification = self.runner.verifier.step(action, outcome, decision_class)
-
-        # Record step
-        summary = outcome.for_model or (f"{tool} completed" if outcome.ok else f"{tool} failed: {outcome.error}")
-        verdict = verification.verdict.value
-
-        step_record = self.runner._record_step(
-            tool, args, summary, "action", verdict, receipt=outcome
-        )
+        log.info(f"Requesting: {tool}")
+        try:
+            gw = self.runner._dispatch(
+                tool, args, self.runner.policy_loader(), self._trusted, None, page_url=self.state.page_url
+            )
+        except MouseOverrideError:
+            self._stop("cancelled", "You moved the mouse, so I stopped.")
+            return False
 
         self.state.step_count += 1
-        self.state.last_result = summary
-        self.state.summaries.append(f"{tool} -> {verdict}")
-        self._advance_plan()
+        if gw.step == Step.EXECUTED:
+            summary = gw.receipt.summary
+            verdict = gw.verification.verdict
+            shown = task_runner._sanitize(tool, gw.outcome.for_model or summary, self.runner._budget.result_chars)
+            self.runner._record_step(
+                tool, args, summary, gw.decision.action_class.value, verdict.value, receipt=gw.receipt
+            )
+            ok = gw.outcome.ok and verdict == Verdict.VERIFIED
+            if ok:
+                self._advance_plan()
+                undo_entry = task_runner._undo_entry_for(gw.action.adapter, tool, args)
+                if undo_entry:
+                    self.runner.push_undo(undo_entry)
+            self.state.summaries.append(f"{tool} -> {verdict.value}")
+        else:
+            reason = gw.reason or {
+                Step.ELEMENT_MISSING: "that control wasn't found",
+                Step.REJECTED: "you said no",
+                Step.ALREADY_REJECTED: "you already said no",
+                Step.NO_ANSWER: "I didn't get an answer",
+                Step.CHANGED: "the target changed after you approved it",
+            }.get(gw.step, gw.step.value.replace("_", " "))
+            summary = f"Not allowed: {reason}"
+            shown = summary
+            ok = False
+            cls = gw.decision.action_class.value if gw.decision is not None else "action"
+            self.runner._record_step(tool, args, summary, cls, None)
+            self.state.summaries.append(f"{tool} -> {gw.step.value}")
 
-        # Push undo entry
-        undo_entry = task_runner._undo_entry_for(adapter.name, tool, args)
-        if undo_entry:
-            self.runner.push_undo(undo_entry)
+        self.state.last_result = shown
+        if not ok:
+            self.state.error = summary
 
         # Add tool result to conversation history
         self.state.conversation_history.append({
             "role": "tool",
             "tool_call_id": tool_call_id,
-            "content": summary
+            "content": shown
         })
 
         self._print_state(f"Step {self.state.step_count}")
-        return outcome.ok
+        if gw.step in (Step.REJECTED, Step.ALREADY_REJECTED, Step.CANCELLED):
+            self._stop("cancelled", "You said no, so I stopped.")
+        elif gw.step in (Step.NO_ANSWER, Step.PAUSED, Step.PAUSED_BEFORE_APPROVAL):
+            self._stop("failed", "I didn't get an approval, so I stopped.")
+        return ok
+
+    def _stop(self, status: str, reason: str, verdict: Optional[str] = None) -> None:
+        self.state.status = status
+        self.state.summary = reason
+        self.state.verdict = verdict or Verdict.FAILED.value
+        if status != "completed":
+            self.state.error = self.state.error or reason
+
+    def _conclude(self, choice: task_runner.StepChoice) -> None:
+        if not choice.success:
+            self._stop("failed", choice.final or "I couldn't finish that.")
+            return
+        if self.config.dry_run:
+            self._stop("completed", "Dry run: nothing was changed.", Verdict.UNCERTAIN.value)
+            return
+        steps = self.runner.steps
+        if task_runner._missing_desktop_effect(self.state.goal, steps, None):
+            self._stop("failed", "I couldn't confirm every requested desktop action.", Verdict.UNCERTAIN.value)
+            return
+        verification = self.runner.verifier.task(steps, True)
+        verdict = verification.verdict
+        if not steps or choice.from_text:
+            verdict = Verdict.UNCERTAIN
+        summary = choice.final if verdict == Verdict.VERIFIED else "I couldn't verify the requested result."
+        self._stop("completed", summary, verdict.value)
+
+    def _close_runner(self) -> None:
+        status = {
+            "completed": TaskStatus.COMPLETED,
+            "cancelled": TaskStatus.CANCELLED,
+            "incomplete": TaskStatus.INTERRUPTED,
+        }.get(self.state.status, TaskStatus.FAILED)
+        if self.runner.status == TaskStatus.WAITING_APPROVAL and status == TaskStatus.COMPLETED:
+            status = TaskStatus.FAILED
+        self.runner.store.void_open_approvals(self.runner.task_id)
+        self.runner._finish(status, self.state.summary, self.state.verdict)
 
     def _advance_plan(self) -> None:
         if not self.state.plan_steps:
@@ -511,7 +613,7 @@ class ComputerUseAgent:
         log.info(f"Starting task: {self.state.goal}")
 
         # Build adapters and runner
-        adapters = self._build_adapters()
+        adapters = self._adapters if self._adapters is not None else self._build_adapters()
         self.runner = self._build_runner(adapters)
 
         # Initialize runner state (instead of start() which spawns a background thread)
@@ -519,8 +621,10 @@ class ComputerUseAgent:
         self.runner.goal = self.state.goal
         self.runner.task_type = self.state.task_type
         self.runner.budget = self.config.max_steps
+        self.runner.task_id = self.runner.store.create_task(self.state.goal, self.state.task_type, status="running")
         self.runner.status = TaskStatus.RUNNING
         self.state.status = "running"
+        self._trusted = task_runner.origins_named_in(self.state.goal)
 
         # Create initial plan
         self._create_initial_plan()
@@ -528,31 +632,36 @@ class ComputerUseAgent:
         self._print_state("START")
 
         # Main loop
-        while self.state.status == "running":
-            if self.config.headless and self.state.step_count > 0:
-                # In headless mode, only run one step per call
-                break
+        deadline = time.monotonic() + self.config.time_cap_s
+        try:
+            while self.state.status == "running":
+                if self.config.headless and self.state.step_count > 0:
+                    break
+                if time.monotonic() > deadline:
+                    self._stop("failed", "I ran out of time.")
+                    break
 
-            success = self._run_step()
+                success = self._run_step()
 
-            if self.state.status in ("completed", "failed", "cancelled"):
-                break
-
-            if not success and self.state.error:
+                if self.state.status != "running":
+                    break
+                if success:
+                    self._failed_steps = 0
+                    self.state.error = None
+                    continue
+                self._failed_steps += 1
                 log.warning(f"Step failed: {self.state.error}")
-                # Try to recover or continue
+                if self._failed_steps >= _MAX_FAILED_STEPS:
+                    self._stop("failed", "I stopped after several failed steps.")
+        except KeyboardInterrupt:
+            self._stop("cancelled", "You stopped the task.")
+        except Exception as exc:
+            log.exception("computer-use step crashed")
+            self._stop("failed", f"Something went wrong ({type(exc).__name__}).")
 
-        # Finalize
         if self.state.status == "running":
-            if self.state.step_count >= self.state.max_steps:
-                self.state.status = "failed"
-                self.state.error = "Step budget exhausted"
-            else:
-                self.state.status = "completed"
-                if not self.state.summary:
-                    self.state.summary = "Task completed"
-                if not self.state.verdict:
-                    self.state.verdict = Verdict.VERIFIED.value
+            self._stop("incomplete", "I ran one step. The task isn't finished.", Verdict.UNCERTAIN.value)
+        self._close_runner()
 
         self._print_state("END")
         log.info(f"Task finished: {self.state.status} - {self.state.summary}")
@@ -569,7 +678,7 @@ def main():
     parser.add_argument("--time-cap", type=int, default=300, help="Time cap in seconds")
     parser.add_argument("--cloud", action="store_true", help="Force cloud model")
     parser.add_argument("--dry-run", action="store_true", help="Show actions without executing")
-    parser.add_argument("--auto-approve", action="store_true", help="Auto-approve all actions")
+    parser.add_argument("--auto-approve", action="store_true", help="No longer supported: actions always ask")
     parser.add_argument("-v", "--verbose", action="store_true", help="Verbose logging")
     args = parser.parse_args()
 
@@ -624,5 +733,4 @@ def main():
 
 
 if __name__ == "__main__":
-    from collections import deque
     sys.exit(main())

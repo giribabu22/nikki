@@ -731,7 +731,7 @@ def test_wake_word_opt_in_and_non_blocking_stop_interrupt(monkeypatch):
             return False
 
     # stt.listen with require_wake_word=True drops chatter without wake word,
-    # but lets spoken stop commands through immediately
+    # but lets spoken stop commands through while something is running
     monkeypatch.setattr(stt, "STT_BACKEND", "google")
     monkeypatch.setattr(stt, "_microphone", lambda: _DummyMic())
     monkeypatch.setattr(stt._recognizer, "listen", lambda *a, **kw: sr.AudioData(b"\x01\x00" * 100, 16000, 2))
@@ -741,6 +741,9 @@ def test_wake_word_opt_in_and_non_blocking_stop_interrupt(monkeypatch):
 
     monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio, **kw: "stop")
     stt.clear_stop_interrupt()
+    assert stt.listen(require_wake_word=True) is None
+    assert stt.stop_interrupt_detected() is False
+    monkeypatch.setattr(stt, "something_to_stop", lambda: True)
     assert stt.listen(require_wake_word=True) == "stop"
     assert stt.stop_interrupt_detected() is True
     assert stt.consume_stop_interrupt() == "stop"

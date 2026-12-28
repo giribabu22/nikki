@@ -44,6 +44,7 @@ MIGRATIONS = [
 _FIELDS = ("ts", "actor", "kind", "name", "risk", "args", "outcome", "detail", "task_id")
 _REDACTABLE = ("name", "args", "outcome", "detail")
 FORGOTTEN = "[forgotten]"
+_IDENTIFIER = re.compile(r"[\w.:-]+")
 
 
 def load_key() -> bytes:
@@ -152,6 +153,21 @@ class AuditLog:
         if len(needle) < 2:
             return []
         pattern = re.compile(re.escape(needle), re.IGNORECASE)
+        return self._redact(
+            lambda _row, _field, value: pattern.sub(replacement, value) if pattern.search(value) else value
+        )
+
+    def redact_all_text(self) -> list[int]:
+        def clean(row: dict, field: str, value: str) -> str:
+            if field == "outcome":
+                return value
+            if field == "name" and row["kind"] not in ("approval", "task") and _IDENTIFIER.fullmatch(value):
+                return value
+            return json.dumps(FORGOTTEN) if field == "args" else FORGOTTEN
+
+        return self._redact(clean)
+
+    def _redact(self, clean) -> list[int]:
         changed: list[int] = []
         chain_ok, _bad = self.verify()
         with self._lock, self.db.transaction() as conn:
@@ -162,8 +178,8 @@ class AuditLog:
                 edited = False
                 for f in _REDACTABLE:
                     value = row.get(f)
-                    if isinstance(value, str) and pattern.search(value):
-                        row[f] = pattern.sub(replacement, value)
+                    if isinstance(value, str) and (cleaned := clean(row, f, value)) != value:
+                        row[f] = cleaned
                         edited = True
                 if edited:
                     changed.append(int(row["id"]))

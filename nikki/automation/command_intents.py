@@ -2369,39 +2369,21 @@ def register_all_intents(cmd_mod: Any) -> None:
         "This cannot be undone. Say yes to confirm or no to cancel."
     )
 
+    def _old_copies_note(result: dict) -> str:
+        return " An older backup copy in my data folder may still contain it." if result.get("old_backups") else ""
+
     def _handle_forget_all(state, text, approved_question=None, **_kw):
         if approved_question != _FORGET_ALL_QUESTION:
             return ActionResult(intent="FORGET_ALL_MEMORY", ok=False, speech="I haven't cleared any memories.")
-        state.semantic_memory.forget_all()
-        state.episodic_memory.forget_all()
-        state.relationship_memory.forget_all()
-        state.memory.forget_all()
-        journal = getattr(state, "journal", None)
-        if journal is not None:
-            journal.forget_all()
-        from nikki.avatar import body_log
-        body_log.shared().forget_all()
-        digests = getattr(state, "digests", None)
-        if digests is not None:
-            digests.forget_all()
-        beliefs = getattr(state, "beliefs", None)
-        if beliefs is not None:
-            beliefs.forget_all()
-        goals = getattr(state, "goals", None)
-        if goals is not None:
-            goals.forget_all()
-        plan_store = getattr(state, "plan_store", None)
-        if plan_store is not None:
-            plan_store.forget_all()
-        for attr in ("proposed_tasks", "projects", "suggestions", "learning"):
-            store = getattr(state, attr, None)
-            if store is not None:
-                store.forget_all()
-        conv = getattr(state, "conversation", None)
-        if conv is not None:
-            conv.clear()
-        transcript.forget_all()
-        tts.say("Done -- I've cleared everything I remembered: facts, memories, milestones, habits, our conversations, and our session log.")
+        from nikki.mind import forgetting
+
+        result: dict = {}
+        forgetting.forget_all(state, result)
+        tts.say(
+            "Done -- I've cleared everything I remembered: facts, memories, milestones, habits, goals, learning, "
+            "past work, our conversations, and our session log. Your notes, reminders, profile and interview "
+            "history are still there; delete those yourself if you want them gone." + _old_copies_note(result)
+        )
         return ActionResult(intent="FORGET_ALL_MEMORY")
 
     _CANNOT_UNDO = " This cannot be undone. Say yes to confirm or no to cancel."
@@ -2410,8 +2392,9 @@ def register_all_intents(cmd_mod: Any) -> None:
         "Say yes to confirm or no to cancel."
     )
     _FORGET_TODAY_QUESTION = (
-        "Permanently delete everything from today: today's memories, journal entries, daily summary, "
-        "beliefs and suggestions, plus today's conversation and session log?" + _CANNOT_UNDO
+        "Permanently delete everything from today: today's memories, facts, habits, goals, learning, plan and "
+        "work, journal entries, daily summary, beliefs and suggestions, plus today's conversation and session "
+        "log?" + _CANNOT_UNDO
     )
     _CLEAR_RELATIONSHIP_QUESTION = "Permanently delete all of our relationship milestones?" + _CANNOT_UNDO
     _CLEAR_HABITS_QUESTION = (
@@ -2435,25 +2418,14 @@ def register_all_intents(cmd_mod: Any) -> None:
     def _handle_forget_today(state, text, approved_question=None, **_kw):
         if approved_question != _FORGET_TODAY_QUESTION:
             return _not_deleted("FORGET_TODAY")
-        removed = state.episodic_memory.forget_today()
-        journal = getattr(state, "journal", None)
-        logged = journal.forget_today() if journal is not None else 0
-        digests = getattr(state, "digests", None)
-        if digests is not None:
-            digests.forget_today()
-        beliefs = getattr(state, "beliefs", None)
-        if beliefs is not None:
-            beliefs.forget_today()
-        suggestions = getattr(state, "suggestions", None)
-        if suggestions is not None:
-            suggestions.forget_today()
-        conv = getattr(state, "conversation", None)
-        logged += conv.forget_today() if conv is not None else 0
-        logged += int(getattr(transcript, "forget_today", lambda: 0)() or 0)
+        from nikki.mind import forgetting
+
+        result: dict = {}
+        removed, logged = forgetting.forget_today(state, result)
         if removed:
-            tts.say(f"Cleared {removed} thing{'s' if removed != 1 else ''} from today.")
+            tts.say(f"Cleared {removed} thing{'s' if removed != 1 else ''} from today." + _old_copies_note(result))
         elif logged:
-            tts.say("Cleared today's session log.")
+            tts.say("Cleared today's session log." + _old_copies_note(result))
         else:
             tts.say("There's nothing from today to clear.")
         return ActionResult(intent="FORGET_TODAY")
@@ -2471,8 +2443,11 @@ def register_all_intents(cmd_mod: Any) -> None:
     def _handle_clear_habits(state, text, approved_question=None, **_kw):
         if approved_question != _CLEAR_HABITS_QUESTION:
             return _not_deleted("CLEAR_HABITS")
-        state.memory.forget_all()
-        tts.say("Cleared everything I'd learned about your habits.")
+        from nikki.mind import forgetting
+
+        result: dict = {}
+        forgetting.forget_habits(state, result)
+        tts.say("Cleared everything I'd learned about your habits." + _old_copies_note(result))
         return ActionResult(intent="CLEAR_HABITS")
 
     def _handle_episodic_summary(state, text, **_kw):
@@ -3175,7 +3150,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         return f"Permanently delete every fact, memory and guess I have about {topic}?" + _CANNOT_UNDO
 
     def _handle_forget_about(state, text, match_info=None, approved_question=None, **_kw):
-        from nikki.mind import recall
+        from nikki.mind import forgetting
 
         topic = _topic(match_info or {})
         if not topic:
@@ -3185,7 +3160,12 @@ def register_all_intents(cmd_mod: Any) -> None:
             return _not_deleted("FORGET_ABOUT")
         from nikki.core import audit as audit_mod
 
-        counts, residue = recall.forget_everywhere(state, topic)
+        result: dict = {}
+        counts, residue = forgetting.forget_topic(state, topic, result)
+        kept = forgetting.kept_mentions(topic)
+        note = f" Your {' and '.join(kept)} still mention it; those are yours to edit." if kept else ""
+        if sum(counts.values()) + sum(residue.values()):
+            note += _old_copies_note(result)
         total = sum(counts.values())
         cleared = sum(residue.values())
         if total:
@@ -3193,12 +3173,12 @@ def register_all_intents(cmd_mod: Any) -> None:
                 f"Done. I forgot {counts['facts']} fact{'s' if counts['facts'] != 1 else ''}, "
                 f"{counts['memories']} memor{'ies' if counts['memories'] != 1 else 'y'} and "
                 f"{counts['guesses']} guess{'es' if counts['guesses'] != 1 else ''} about that, "
-                "and cleared it from my logs, transcripts and search index."
+                "and cleared it from my logs, transcripts and search index." + note
             )
         elif cleared:
-            tts.say("I had no saved memory about that, but I cleared it from my logs and transcripts.")
+            tts.say("I had no saved memory about that, but I cleared it from my other records." + note)
         else:
-            tts.say("I didn't have anything stored about that.")
+            tts.say("I didn't have anything stored about that." + note)
         return ActionResult(intent="FORGET_ABOUT", data={"audit_text": f"forget about {audit_mod.FORGOTTEN}"})
 
     REGISTRY.register(Intent(name="CONTINUE_FROM_YESTERDAY", description="Pick up where you left off", risk=Risk.LOW, priority=66, category="Memory", matcher=["continue from yesterday", "continue the work from yesterday", "continue where i left off", "pick up where i left off", "pick up where we left off", "where did i leave off", "where was i"], handler=_handle_continue))

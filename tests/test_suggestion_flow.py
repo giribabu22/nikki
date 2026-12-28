@@ -24,6 +24,9 @@ AFTERNOON = datetime(2026, 11, 12, 14, 50)
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
+    real = time.time
+    shift = datetime.now().replace(hour=12, minute=0).timestamp() - real()
+    monkeypatch.setattr(time, "time", lambda: real() + shift)
     said = []
     monkeypatch.setattr(commands.tts, "say", lambda text, *a, **k: said.append(text))
     monkeypatch.setattr(commands.tts, "perform", lambda text, *a, **k: said.append(text))

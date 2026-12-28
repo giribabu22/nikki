@@ -2155,9 +2155,10 @@ class TaskRunner:
                     trusted.add(origin)
                 if browser is not None and goal_domain in ("web", "hybrid", "general"):
                     open_tool = "mybrowser_navigate" if has_user_browser else "browser_open"
+                    self._set(TaskStatus.RUNNING)
                     try:
-                        opened = browser.call(AgentAction(browser.name, open_tool, {"url": resume_url}))
-                        if getattr(opened, "ok", False):
+                        opened = self._dispatch(open_tool, {"url": resume_url}, policy, trusted, None, page_url=resume_url)
+                        if opened.step == Step.EXECUTED and opened.outcome.ok:
                             page, page_data = self._refresh_page(browser)
                             if page_data.get("url"):
                                 page_url = str(page_data["url"])

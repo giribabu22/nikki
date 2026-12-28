@@ -794,8 +794,14 @@ def undo_last(state: Any = None) -> tuple[bool, str]:
         adapter = adapters.get(adp_name) or adapters.get("browser") or adapters.get("user_browser")
         back_tool = "mybrowser_back" if getattr(adapter, "name", "") == "user_browser" else "browser_back"
         if adapter is not None and callable(getattr(adapter, "call", None)):
+            from nikki.agent import gateway
             from nikki.agent.schemas import AgentAction
 
+            denial = gateway.tool_denial(back_tool)
+            if denial is not None:
+                audit.record("control", "undo_last", actor="user", risk="low", outcome="refused",
+                             detail=f"browser:{entry.tool}")
+                return False, denial.reason
             try:
                 outcome = adapter.call(AgentAction(getattr(adapter, "name", adp_name), back_tool, {}))
             except Exception:

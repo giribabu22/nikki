@@ -29,6 +29,7 @@ happens behind a queue.
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import queue
 import re
@@ -333,6 +334,28 @@ def add_said_listener(fn) -> None:
 def remove_said_listener(fn) -> None:
     if fn in _said_listeners:
         _said_listeners.remove(fn)
+
+
+_capture = threading.local()
+
+
+@contextlib.contextmanager
+def capture_lines(lines: list[str]):
+    previous = getattr(_capture, "lines", None)
+    _capture.lines = lines
+    try:
+        yield lines
+    finally:
+        _capture.lines = previous
+
+
+def _capture_line(text: str, record_as: str | None) -> None:
+    lines = getattr(_capture, "lines", None)
+    if lines is None or record_as == "":
+        return
+    line = str(text if record_as is None else record_as).strip()
+    if line:
+        lines.append(line)
 
 
 def _notify_said(text: str, mood: str | None, priority: str | None) -> None:
@@ -1358,6 +1381,7 @@ def say(
     point: the plan is explicit, never inferred."""
     global last_said, _in_flight
     _thread_outcome.value = None
+    _capture_line(text, record_as)
     with _interrupt_epoch_lock:
         if _interrupted.is_set():
             debug_log.log("tts", action="say", status="dropped_interrupted", text_len=len(text))

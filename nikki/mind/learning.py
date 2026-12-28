@@ -136,6 +136,28 @@ def add_subtopic(topic: str, subtopic: str, exercise: str = "", minutes: int = 2
         save_json_atomic(ROADMAPS_FILE, custom)
 
 
+def forget_roadmaps(term: str | None = None) -> int:
+    custom = load_json(ROADMAPS_FILE, {})
+    if not isinstance(custom, dict) or not custom:
+        return 0
+    if term is None:
+        ROADMAPS_FILE.unlink(missing_ok=True)
+        return len(custom)
+    needle = term.strip().lower()
+    if not needle:
+        return 0
+    kept, removed = {}, 0
+    for topic, items in custom.items():
+        items = items if isinstance(items, list) else []
+        left = [] if needle in topic.lower() else [i for i in items if needle not in str(i).lower()]
+        removed += len(items) - len(left)
+        if left:
+            kept[topic] = left
+    if removed:
+        save_json_atomic(ROADMAPS_FILE, kept)
+    return removed
+
+
 def next_exercise(topic: str, covered: list[str], available_min: int, prefer: list[str] | None = None) -> Exercise | None:
     """The first uncovered subtopic that fits the time. `prefer` (words from a
     recent interview's weak areas) moves matching subtopics to the front.
@@ -241,6 +263,39 @@ class LearningStore:
         start = datetime.combine(datetime.fromtimestamp(time.time() if now is None else now).date(), datetime.min.time()).timestamp()
         with self._lock:
             return any(c["at"] >= start for t in self._topics for c in t.covered)
+
+    def forget_matching(self, term: str) -> int:
+        needle = str(term or "").strip().lower()
+        if not needle:
+            return 0
+        with self._lock:
+            kept = [t for t in self._topics if needle not in t.name.lower()]
+            removed = len(self._topics) - len(kept)
+            for topic in kept:
+                covered = [c for c in topic.covered if needle not in str(c.get("sub", "")).lower()]
+                removed += len(topic.covered) - len(covered)
+                topic.covered = covered
+            self._topics = kept
+            if self._last and needle in f"{self._last.get('topic')} {self._last.get('sub')}".lower():
+                self._last = None
+                removed += 1
+            if removed:
+                self._save()
+        return removed
+
+    def forget_since(self, cutoff: float) -> int:
+        with self._lock:
+            kept = [t for t in self._topics if float(t.started_at or 0.0) < cutoff]
+            removed = len(self._topics) - len(kept)
+            for topic in kept:
+                covered = [c for c in topic.covered if float(c.get("at") or 0.0) < cutoff]
+                removed += len(topic.covered) - len(covered)
+                topic.covered = covered
+            self._topics = kept
+            if removed:
+                self._last = None
+                self._save()
+        return removed
 
     def forget_all(self) -> int:
         with self._lock:

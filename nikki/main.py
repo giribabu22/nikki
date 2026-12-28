@@ -408,6 +408,12 @@ def main() -> None:
             except Exception:
                 pass
             try:
+                from nikki.ai import ollama_manager
+
+                ollama_manager.unload_used_models()
+            except Exception:
+                pass
+            try:
                 single_instance._release()
             except Exception:
                 pass

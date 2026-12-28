@@ -838,6 +838,29 @@ def clear_stop_interrupt() -> None:
         _stop_interrupt_event.clear()
 
 
+def something_to_stop() -> bool:
+    try:
+        from nikki.agent import everyday
+
+        if everyday.status_line() is not None:
+            return True
+    except Exception:
+        pass
+    try:
+        from nikki.agent import task_runner
+
+        if getattr(task_runner.peek(), "active", False):
+            return True
+    except Exception:
+        pass
+    try:
+        from nikki.interaction import tts
+
+        return bool(tts.is_busy() or tts.is_speaking())
+    except Exception:
+        return False
+
+
 def _cancel_active_chains() -> None:
     try:
         from nikki.agent import everyday
@@ -1302,10 +1325,11 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
         return None
     if text is None:
         return None
+    if require_wake_word and wake_word_enabled() and not matches_wake_word(text):
+        if not (is_stop_interrupt(text) and something_to_stop()):
+            last_status = "wake_word_missed"
+            return None
     check_stop_interrupt(text, cancel_chains=True)
-    if require_wake_word and wake_word_enabled() and not matches_wake_word(text) and not is_stop_interrupt(text):
-        last_status = "wake_word_missed"
-        return None
     latency.heard(phrase_ended)
     last_status = "heard"
     print(f"You: {text}", flush=True)

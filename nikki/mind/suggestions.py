@@ -184,7 +184,11 @@ class SuggestionLog:
         if self._state.get("muted_kinds", {}).get(kind, 0.0) > now:
             return "muted_kind"
         with self._lock:
-            rows = list(self._rows)
+            rows = [
+                r for r in self._rows
+                if r["outcome"] != NOT_SHOWN
+                and not (r["outcome"] is None and r["shown_at"] is None and now > r["proposed_at"] + r["ttl_s"])
+            ]
         if rows and now - rows[-1]["proposed_at"] < GLOBAL_GAP_S:
             return "global_gap"
         mine = [r for r in rows if r["kind"] == kind]
@@ -233,6 +237,18 @@ class SuggestionLog:
             removed = len(self._rows) - len(kept)
             self._rows = kept
             self._save()
+        return removed
+
+    def forget_matching(self, term: str) -> int:
+        needle = str(term or "").strip().lower()
+        if not needle:
+            return 0
+        with self._lock:
+            kept = [r for r in self._rows if needle not in f"{r['kind']} {r.get('key')} {r.get('evidence')}".lower()]
+            removed = len(self._rows) - len(kept)
+            if removed:
+                self._rows = kept
+                self._save()
         return removed
 
     def forget_all(self) -> int:

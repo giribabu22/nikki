@@ -176,7 +176,8 @@ def test_user_browser_tools_are_verified(v):
     assert v.step(uact("mybrowser_back"), ok(url="https://mail.example.com"), ActionClass.NAVIGATE).verdict == Verdict.VERIFIED
     assert v.step(uact("mybrowser_tabs", action="list"), ok(), ActionClass.READ).verdict == Verdict.VERIFIED
     assert v.step(uact("mybrowser_tabs", action="select", index=1), ok(url="https://mail.example.com"), ActionClass.NAVIGATE).verdict == Verdict.VERIFIED
-    assert v.step(uact("mybrowser_type", ref="e5", text="hi"), ok(changed=True), ActionClass.INPUT).verdict == Verdict.VERIFIED
+    assert v.step(uact("mybrowser_type", ref="e5", text="hi"), ok(changed=True), ActionClass.INPUT).verdict == Verdict.UNCERTAIN
+    assert v.step(uact("mybrowser_type", ref="e5", text="hi"), ok(verified=True), ActionClass.INPUT).verdict == Verdict.VERIFIED
     assert v.step(uact("mybrowser_click", ref="e6"), ok(changed=True), ActionClass.INPUT).verdict == Verdict.VERIFIED
     assert v.step(uact("mybrowser_click", ref="e6"), ok(changed=False), ActionClass.INPUT).verdict == Verdict.UNCERTAIN
     assert v.step(

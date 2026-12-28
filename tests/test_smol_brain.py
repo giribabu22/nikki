@@ -1,5 +1,6 @@
 import subprocess
 
+import hashlib
 import pytest
 import requests
 
@@ -259,6 +260,8 @@ def test_install_ollama_runs_the_installer_silently(monkeypatch, tmp_path):
     found = iter([False, True])
     monkeypatch.setattr(om, "is_installed", lambda: next(found))
     monkeypatch.setattr(om.requests, "get", lambda *a, **k: _Download())
+    monkeypatch.setattr(om, "published_sha256", lambda name: hashlib.sha256(b"abcdef").hexdigest())
+    monkeypatch.setattr(om, "windows_signature", lambda path: (True, ""))
     ran = []
 
     def fake_run(cmd, **kw):
@@ -282,6 +285,8 @@ def test_install_ollama_reports_a_failed_installer(monkeypatch, tmp_path):
     monkeypatch.setattr(om.sys, "platform", "win32")
     monkeypatch.setattr(om, "is_installed", lambda: False)
     monkeypatch.setattr(om.requests, "get", lambda *a, **k: _Download())
+    monkeypatch.setattr(om, "published_sha256", lambda name: hashlib.sha256(b"abcdef").hexdigest())
+    monkeypatch.setattr(om, "windows_signature", lambda path: (True, ""))
     monkeypatch.setattr(om.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 5))
     ok, msg = om.install_ollama()
     assert not ok and "code 5" in msg
@@ -329,6 +334,9 @@ def test_nikkis_own_model_copies_are_never_picked_for_tools():
 
 
 def test_the_ollama_nikki_starts_keeps_one_request_and_on_8_gb_one_model(monkeypatch):
+    from nikki.core import resources
+
+    monkeypatch.setattr(resources, "available_ram_gb", lambda: 6.0)
     monkeypatch.setenv("NIKKI_LOW_MEMORY", "false")
     env = om.server_env({})
     assert env == {"OLLAMA_NUM_PARALLEL": "1", "OLLAMA_MAX_LOADED_MODELS": "1"}

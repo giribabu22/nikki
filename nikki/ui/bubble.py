@@ -568,7 +568,9 @@ class BrowserWorker:
                     elif self.state.muted and (reminder := muted_reply(rest[0])):
                         ticket.lines.append(reminder)
                     else:
-                        with tts.capture_lines(ticket.lines):
+                        from nikki.agent import approvals
+
+                        with tts.capture_lines(ticket.lines), approvals.answers_from("api"):
                             self._run_command(browser, rest[0])
                 except Exception:
                     if ticket is not None:

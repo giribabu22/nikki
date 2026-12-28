@@ -1,16 +1,18 @@
 from __future__ import annotations
 
+import threading
 import time
 from types import SimpleNamespace
 
 import pytest
 
 from nikki.agent import computer_use_agent as cua
-from nikki.agent import gateway, nuace, user_browser as ub, window_guard
+from nikki.agent import browser_undo, control, gateway, nuace, user_browser as ub, window_guard
 from nikki.agent.adapters import WindowsAdapter
+from nikki.agent.approvals import ApprovalBroker
 from nikki.agent.schemas import ActionClass, AgentAction, ToolOutcome, Verdict
 from nikki.agent.store import AgentStore
-from nikki.agent.task_runner import StepChoice
+from nikki.agent.task_runner import StepChoice, UndoEntry
 from nikki.agent.verifier import Verifier
 from nikki.automation.ui_automation import UIElementNode
 from nikki.core import permissions
@@ -145,24 +147,174 @@ def test_def04_the_console_question_defaults_to_no(typed, interactive, expected)
     assert decided == [expected]
 
 
-def test_def04_undo_in_the_browser_needs_the_browser_permission(monkeypatch):
-    from nikki.agent import control
-    from nikki.agent.task_runner import UndoEntry
+A_PAGE, B_PAGE = "https://shop.example/basket", "https://shop.example/pay"
 
-    calls = []
-    adapter = SimpleNamespace(name="browser", call=lambda a: calls.append(a.tool) or ToolOutcome(True, ""))
-    entry = UndoEntry(kind="browser", tool="browser_click", args={"adapter": "browser"}, reversible=True, description="x")
-    monkeypatch.setattr("nikki.core.audit.record", lambda *a, **k: None)
-    monkeypatch.setattr(permissions, "is_granted", lambda _p: False)
 
-    def undo():
-        runner = SimpleNamespace(adapters={"browser": adapter}, active=False, pop_undo=lambda: entry, undo_stack=[entry])
+class Tab:
+    def __init__(self, name="browser", pages=(A_PAGE, B_PAGE)):
+        self.name, self.pages, self.ran, self.alive = name, list(pages), [], True
+
+    def handles(self, tool):
+        return tool.startswith("mybrowser_" if self.name == "user_browser" else "browser_")
+
+    def context(self):
+        return {"alive": self.alive}
+
+    def snapshot(self):
+        return ToolOutcome(True, "", {"url": self.pages[-1] if self.pages else ""})
+
+    def call(self, action):
+        self.ran.append(action.tool)
+        if len(self.pages) > 1:
+            self.pages.pop()
+        return ToolOutcome(True, "Went back.", {})
+
+
+@pytest.fixture
+def undo(tmp_path, monkeypatch):
+    granted = {"on": True}
+    monkeypatch.setattr(permissions, "is_granted", lambda _p: granted["on"])
+    audited, said = [], []
+    monkeypatch.setattr("nikki.core.audit.record", lambda *a, **k: audited.append(k.get("outcome")))
+    monkeypatch.setattr(control, "_say", said.append)
+    monkeypatch.setattr(control, "_publish", lambda *a, **k: None)
+    store = AgentStore(tmp_path / "undo.db", key=b"k" * 32)
+    broker, asked = ApprovalBroker(store, ttl_s=30.0), []
+    broker.add_presenter(asked.append)
+
+    def build(tab=None, ttl_s=30.0):
+        broker.ttl_s = ttl_s
+        tab = tab or Tab()
+        entry = UndoEntry(kind="browser", tool="browser_click", args={"adapter": tab.name}, reversible=True, description="x")
+        stack = [entry]
+        runner = SimpleNamespace(
+            adapters={tab.name: tab}, active=False, store=store, broker=broker, verifier=Verifier(downloads=tmp_path),
+            task_id=store.create_task("buy tea", "browser", status="completed"), undo_stack=stack,
+            pop_undo=lambda: stack.pop() if stack else None, push_undo=stack.append)
         monkeypatch.setattr(control, "recent_runner", lambda: runner)
-        return control.undo_last()
+        return SimpleNamespace(tab=tab, runner=runner, stack=stack, broker=broker, said=said, audited=audited,
+                               granted=granted, asked=asked)
 
-    assert undo()[0] is False and calls == []
-    monkeypatch.setattr(permissions, "is_granted", lambda _p: True)
-    assert undo()[0] is True and calls == ["browser_back"]
+    yield build
+    browser_undo.cancel()
+    _until(lambda: not browser_undo.waiting())
+    store.close()
+
+
+def _until(check, seconds=10.0):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if check():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def _finished(env, *said):
+    return _until(lambda: not browser_undo.waiting() and env.said == list(said))
+
+
+def _asked(env):
+    assert _until(lambda: env.asked and env.broker.is_pending(env.asked[-1].approval_id))
+    return env.asked[-1]
+
+
+@pytest.mark.parametrize("name,tool,place", [("browser", "browser_back", "my browser"),
+                                             ("user_browser", "mybrowser_back", "your browser")])
+def test_val2_undo_in_the_browser_waits_for_a_yes(undo, name, tool, place):
+    env = undo(Tab(name))
+    assert control.undo_last() == (False, browser_undo.ASKING)
+    req = _asked(env)
+    assert "shop.example" in req.summary and place in req.summary
+    time.sleep(0.2)
+    assert env.tab.ran == [] and browser_undo.waiting()
+    assert env.broker.decide(req.approval_id, True, "dialog")
+    assert _finished(env, browser_undo.DONE)
+    assert env.tab.ran == [tool] and env.tab.pages == [A_PAGE]
+    assert env.audited[-1] == "undone" and env.stack == []
+
+
+def test_val2_a_no_leaves_the_page_alone_and_undo_can_be_asked_again(undo):
+    env = undo()
+    for _ in range(2):
+        assert control.undo_last() == (False, browser_undo.ASKING)
+        env.broker.decide(_asked(env).approval_id, False, "dialog")
+        assert _finished(env)
+        assert env.tab.ran == [] and len(env.stack) == 1 and env.audited[-1] == "rejected"
+    control.undo_last()
+    env.broker.decide(_asked(env).approval_id, True, "voice")
+    assert _finished(env, browser_undo.DONE) and env.tab.ran == ["browser_back"]
+
+
+def test_val2_no_answer_means_no_undo(undo):
+    env = undo(ttl_s=0.4)
+    control.undo_last()
+    assert _finished(env, browser_undo.NO_REPLY)
+    assert env.tab.ran == [] and len(env.stack) == 1
+
+
+def test_val2_only_one_undo_can_wait_and_the_others_keep_their_place(undo):
+    env = undo()
+    control.undo_last()
+    _asked(env)
+    env.stack.append("an older step")
+    assert control.undo_last() == (False, browser_undo.WAITING)
+    assert env.stack == ["an older step"] and len(env.asked) == 1
+
+
+def test_val2_a_page_that_moved_on_after_the_question_is_left_alone(undo):
+    env = undo()
+    control.undo_last()
+    req = _asked(env)
+    env.tab.pages.append("https://shop.example/thanks")
+    env.broker.decide(req.approval_id, True, "dialog")
+    assert _finished(env, browser_undo.MOVED)
+    assert env.tab.ran == [] and len(env.stack) == 1
+
+
+def test_val2_going_back_with_no_history_is_not_called_a_success(undo):
+    env = undo(Tab(pages=(B_PAGE,)))
+    control.undo_last()
+    env.broker.decide(_asked(env).approval_id, True, "dialog")
+    assert _finished(env, browser_undo.UNCHANGED)
+    assert env.tab.ran == ["browser_back"] and env.audited[-1] == "failed"
+
+
+def test_val2_a_closed_browser_is_never_asked_about(undo):
+    env = undo()
+    env.tab.alive = False
+    control.undo_last()
+    assert _finished(env, browser_undo.CLOSED)
+    assert env.asked == [] and env.tab.ran == []
+
+
+def test_val2_stopping_while_it_waits_cancels_the_undo(undo, monkeypatch):
+    env = undo()
+    monkeypatch.setattr(control, "active_runner", lambda: None)
+    control.undo_last()
+    req = _asked(env)
+    assert control.stop() == (True, "Okay, I won't go back.")
+    assert _finished(env)
+    assert env.tab.ran == [] and len(env.stack) == 1 and not env.broker.is_pending(req.approval_id)
+    assert not env.broker.decide(req.approval_id, True, "dialog") and env.tab.ran == []
+
+
+def test_val2_taking_the_permission_away_while_it_waits_blocks_it(undo):
+    env = undo()
+    control.undo_last()
+    req = _asked(env)
+    env.granted["on"] = False
+    env.broker.decide(req.approval_id, True, "dialog")
+    assert _until(lambda: not browser_undo.waiting() and env.said)
+    assert env.tab.ran == [] and env.audited[-1] == "refused" and len(env.stack) == 1
+
+
+def test_def04_undo_in_the_browser_needs_the_browser_permission(undo):
+    env = undo()
+    env.granted["on"] = False
+    ok, why = control.undo_last()
+    assert ok is False and why and env.tab.ran == [] and env.asked == []
+    assert len(env.stack) == 1 and env.audited[-1] == "refused"
 
 
 def _scene(title, process, elements=(), boxes=(), text=""):

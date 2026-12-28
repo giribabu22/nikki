@@ -8,6 +8,7 @@ question resolve the same approval id; the voice thread carries only that
 id, never the arguments."""
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import threading
@@ -16,7 +17,7 @@ import uuid
 import urllib.parse
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Iterator, Mapping, Optional
 
 from nikki.agent.danger import danger_reasons
 from nikki.agent.schemas import AgentAction
@@ -24,6 +25,24 @@ from nikki.agent.schemas import AgentAction
 log = logging.getLogger(__name__)
 
 APPROVAL_TTL_S = 120.0
+NEEDS_LOCAL = "That needs your OK on this PC, so say or type yes to me there."
+_answering = threading.local()
+
+
+@contextlib.contextmanager
+def answers_from(channel: str) -> Iterator[None]:
+    previous = answer_channel()
+    _answering.channel = channel
+    try:
+        yield
+    finally:
+        _answering.channel = previous
+
+
+def answer_channel() -> str:
+    return getattr(_answering, "channel", "voice")
+
+
 FINGERPRINT_KEYS = ("tag", "type", "role", "name", "submit", "secret_form", "form_action", "href")
 
 
@@ -202,6 +221,10 @@ class ApprovalBroker:
             except Exception:
                 log.exception("approval listener failed")
 
+    def needs_local(self, approval_id: str) -> bool:
+        row = self.store.get_approval(approval_id)
+        return str((row or {}).get("tier") or "").strip().lower() == "high"
+
     def decide(self, approval_id: str, approved: bool, via: str) -> bool:
         row = self.store.get_approval(approval_id)
         tier = str((row or {}).get("tier") or "").strip().lower()
@@ -379,7 +402,7 @@ def answer_by_voice(
     if yes is None:
         return None
     broker = shared()
-    decided = broker.decide(approval_id, yes, "voice")
+    decided = broker.decide(approval_id, yes, answer_channel())
     if not speak:
         return "yes" if (decided and yes) else "no"
     talk = say

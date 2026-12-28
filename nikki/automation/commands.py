@@ -1811,6 +1811,25 @@ _THREAD_ANSWERS = {
 _REDIRECT_PREFIX = "redirect:"
 
 
+def _needs_local_ok(context: dict[str, Any]) -> bool:
+    from nikki.agent import approvals, tool_registry
+
+    if approvals.answer_channel() != "api":
+        return False
+    if context.get("approval_id"):
+        return approvals.shared().needs_local(context["approval_id"])
+    args = context.get("args") if isinstance(context.get("args"), dict) else {}
+    tool = context.get("pending_mcp_tool")
+    if tool:
+        return tool_registry.tier(tool_registry.spec_for(tool), args) in ("high", "forbidden")
+    if not context.get("pending_intent"):
+        return False
+    intent = REGISTRY.get(context["pending_intent"])
+    if intent is None or intent.explicit_confirmation:
+        return True
+    return tool_registry.tier(tool_registry.intent_spec(intent), args) in ("high", "forbidden")
+
+
 def _resolve_open_thread(spoken_text: str, state: NikkiState) -> bool | str:
     """If Nikki is waiting on an answer (nikki/ai/threads.py), treat this
     utterance as it and return True. One that isn't an answer still closes
@@ -1829,6 +1848,12 @@ def _resolve_open_thread(spoken_text: str, state: NikkiState) -> bool | str:
         _clear_remaining_plan(thread)
         store.finish(thread, "cancelled")
         _say(state, "Okay, never mind.", reason=f"I said that because you cancelled my {thread.kind.replace('_', ' ')} question.")
+        return True
+    if thread.kind == threads.CONFIRM and threads.parse_yes_no(text) is True and _needs_local_ok(thread.context):
+        from nikki.agent import approvals
+
+        store.open(thread.kind, thread.question, thread.context, now=thread.opened_at)
+        _say(state, approvals.NEEDS_LOCAL, reason="I said that because a yes over the API can't approve this one.")
         return True
     with _trace_scope(state, f"I said that because you answered my {thread.kind.replace('_', ' ')} question.", source=f"thread:{thread.kind}"):
         outcome = _THREAD_ANSWERS[thread.kind](spoken_text, text, thread, state)

@@ -164,6 +164,62 @@ def test_voice_yes_resolves_the_same_id_as_the_dialog(env):
     assert env.said[-1] == "Okay, going ahead."
 
 
+def _ask_out_loud(env, tier):
+    env.broker.add_presenter(approvals.voice_presenter(env.state, say=env.said.append))
+    return env.broker.request(env.task, CLICK, ORIGIN, PLACE_ORDER, "Place order", tier=tier)
+
+
+def test_val5_a_yes_over_the_api_cannot_stand_in_for_the_person_at_the_pc(env):
+    req = _ask_out_loud(env, "high")
+    asked = env.state.threads.active()
+    with approvals.answers_from("api"):
+        assert commands._resolve_open_thread("yes", env.state) is True
+        assert commands._resolve_open_thread("yes go ahead", env.state) is True
+    assert env.broker.is_pending(req.approval_id) and env.said[-2:] == [approvals.NEEDS_LOCAL] * 2
+    still = env.state.threads.active()
+    assert (still.context, still.question, still.expires_at) == (asked.context, asked.question, asked.expires_at)
+    assert commands._resolve_open_thread("yes", env.state) is True
+    assert env.store.get_approval(req.approval_id)["decided_via"] == "voice"
+    assert env.broker.wait(req.approval_id) == Outcome.APPROVED
+
+
+@pytest.mark.parametrize("tier,text,outcome", [
+    ("medium", "yes", Outcome.APPROVED), ("low", "yes", Outcome.APPROVED),
+    ("high", "no", Outcome.REJECTED), ("high", "never mind", Outcome.REJECTED),
+])
+def test_val5_the_api_keeps_the_answers_it_was_allowed_to_give(env, tier, text, outcome):
+    req = _ask_out_loud(env, tier)
+    with approvals.answers_from("api"):
+        assert commands._resolve_open_thread(text, env.state) is True
+    assert env.broker.wait(req.approval_id) == outcome
+    assert env.store.get_approval(req.approval_id)["decided_via"] == "api"
+
+
+@pytest.mark.parametrize("context,local", [
+    ({"pending_intent": "FORGET_ALL_MEMORY"}, True), ({"pending_intent": "FORGET_ABOUT"}, True),
+    ({"pending_intent": "TERMINAL_EXECUTE", "args": {"command": "git status"}}, True),
+    ({"pending_intent": "NOT_A_COMMAND"}, True), ({"pending_mcp_tool": "kill_process", "args": {"pid": 7}}, True),
+    ({"pending_mcp_tool": "send_email", "args": {}}, True), ({"pending_mcp_tool": "not_a_tool"}, True),
+    ({"pending_mcp_tool": "organize_downloads", "args": {"dry_run": False}}, False),
+    ({"pending_intent": "REMIND_ONESHOT"}, False), ({"pending_intent": "OPEN_APP"}, False),
+    ({"pending_intent": "AGENT_TASK", "tool": "run_task", "args": {"goal": "find a mug"}}, False), ({}, False),
+])
+def test_val5_risky_commands_need_a_yes_at_the_pc(context, local):
+    assert commands._needs_local_ok(context) is False
+    with approvals.answers_from("api"):
+        assert commands._needs_local_ok(context) is local
+
+
+def test_val5_the_api_mark_ends_with_the_turn_and_stays_on_its_thread():
+    elsewhere = []
+    with pytest.raises(RuntimeError), approvals.answers_from("api"):
+        other = threading.Thread(target=lambda: elsewhere.append(approvals.answer_channel()))
+        other.start()
+        other.join()
+        raise RuntimeError
+    assert elsewhere == ["voice"] and approvals.answer_channel() == "voice"
+
+
 def test_voice_no_and_never_mind_reject(env):
     env.broker.add_presenter(approvals.voice_presenter(env.state, say=env.said.append))
     first = _request(env)

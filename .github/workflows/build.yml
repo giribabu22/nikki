@@ -99,112 +99,29 @@ jobs:
             dist/*.deb
 
   build-macos:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-latest
-            arch: arm64
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
-    env:
-      MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
-      MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: pip
-      - name: Install macOS system dependencies
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-        run: brew install portaudio
-      - name: Install Python dependencies
-        run: |
-          python -m pip install --upgrade pip wheel setuptools
-          pip install "$(grep '^sounddevice==' requirements.txt | tr -d '\r')"
-          PORTAUDIO="$RUNNER_TEMP/portaudio"
-          mkdir -p "$PORTAUDIO/lib"
-          cp -RL "$(brew --prefix portaudio)/include" "$PORTAUDIO/include"
-          cp "$(python -c 'import _sounddevice_data as d; print(list(d.__path__)[0])')/portaudio-binaries/libportaudio.dylib" "$PORTAUDIO/lib/"
-          brew uninstall --ignore-dependencies portaudio
-          CFLAGS="-I$PORTAUDIO/include" LDFLAGS="-L$PORTAUDIO/lib -Wl,-rpath,$PORTAUDIO/lib" \
-            pip install --no-cache-dir --no-binary PyAudio "$(grep '^PyAudio==' requirements.txt | tr -d '\r')"
-          pip install -r requirements.txt pyinstaller
-          python -c "import pyaudio; print(pyaudio.get_portaudio_version_text())"
-      - name: Validate packaging
-        run: python scripts/build_package.py --format check
-      - name: Pick the bundle size
-        run: |
-          if [ "${{ inputs.slim }}" = "true" ] || [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
-            echo "SLIM_FLAG=--slim" >> "$GITHUB_ENV"
-          fi
-      - name: Load the Developer ID certificate
-        if: env.MACOS_CERTIFICATE_P12 != '' && env.MACOS_SIGNING_IDENTITY != ''
-        run: |
-          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
-          KEYCHAIN_PASSWORD="$(uuidgen)"
-          echo "$MACOS_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security import "$RUNNER_TEMP/certificate.p12" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
-          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security list-keychain -d user -s "$KEYCHAIN"
-          rm "$RUNNER_TEMP/certificate.p12"
-          echo "NIKKI_CODESIGN_IDENTITY=$MACOS_SIGNING_IDENTITY" >> "$GITHUB_ENV"
-      - name: Build Nikki.app
-        run: python scripts/build_package.py --format pyinstaller $SLIM_FLAG
-      - name: Check the oldest macOS it runs on
-        run: python scripts/ci/mac_bundle_check.py dist/Nikki.app ${{ matrix.arch }}
-      - name: Verify Nikki.app signature
-        run: |
-          if [ -z "${NIKKI_CODESIGN_IDENTITY:-}" ]; then
-            codesign --force --deep --sign - dist/Nikki.app
-          fi
-          codesign --verify --deep --strict dist/Nikki.app
-      - name: Check the first-run voice download
-        timeout-minutes: 5
-        run: NIKKI_WRITABLE_ROOT="$RUNNER_TEMP/nikki-smoke" dist/Nikki.app/Contents/MacOS/Nikki --bootstrap
-      - name: Check that Nikki.app starts and stays open
-        timeout-minutes: 5
-        run: |
-          export NIKKI_WRITABLE_ROOT="$RUNNER_TEMP/nikki-smoke"
-          APP=dist/Nikki.app/Contents/MacOS/Nikki
-          "$APP" --self-check
-          "$APP" > "$RUNNER_TEMP/nikki-gui.log" 2>&1 &
-          APP_PID=$!
-          sleep 25
-          cat "$RUNNER_TEMP/nikki-gui.log"
-          kill -0 "$APP_PID" || { echo "::error::Nikki closed within 25 seconds of starting"; exit 1; }
-          kill "$APP_PID"
-          if grep -rE "Nikki crashed|native fault|STARTUP CRASH" "$NIKKI_WRITABLE_ROOT/data" --include=nikki.log; then
-            echo "::error::Nikki crashed and was restarted while starting"
-            exit 1
-          fi
-      - name: Notarize Nikki.app
-        if: env.NIKKI_CODESIGN_IDENTITY != '' && env.APPLE_ID != ''
-        run: |
-          ditto -c -k --keepParent dist/Nikki.app "$RUNNER_TEMP/Nikki-notarize.zip"
-          xcrun notarytool submit "$RUNNER_TEMP/Nikki-notarize.zip" \
-            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
-          xcrun stapler staple dist/Nikki.app
-      - name: Build macOS .dmg and .zip
-        run: |
-          python scripts/build_package.py --format dmg $SLIM_FLAG
-          python scripts/build_package.py --format zip $SLIM_FLAG
-      - name: Upload macOS artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: nikki-macos-${{ matrix.arch }}
-          path: |
-            dist/*.dmg
-            dist/*.zip
+    uses: ./.github/workflows/build-macos.yml
+    with:
+      runner: macos-latest
+      slim: ${{ github.event_name != 'workflow_dispatch' || inputs.slim }}
+    secrets: inherit
+
+  build-macos-retry:
+    needs: build-macos
+    if: always() && needs.build-macos.result == 'cancelled'
+    uses: ./.github/workflows/build-macos.yml
+    with:
+      runner: macos-15
+      slim: ${{ github.event_name != 'workflow_dispatch' || inputs.slim }}
+    secrets: inherit
+
+  build-macos-last-try:
+    needs: build-macos-retry
+    if: always() && needs.build-macos-retry.result == 'cancelled'
+    uses: ./.github/workflows/build-macos.yml
+    with:
+      runner: macos-latest
+      slim: ${{ github.event_name != 'workflow_dispatch' || inputs.slim }}
+    secrets: inherit
 
   build-windows:
     runs-on: windows-latest
@@ -248,12 +165,14 @@ jobs:
             dist/Nikki*_Setup_v*.exe
 
   release:
-    needs: [build-ubuntu, build-macos, build-windows]
+    needs: [build-ubuntu, build-macos, build-macos-retry, build-macos-last-try, build-windows]
     if: >-
       always() && startsWith(github.ref, 'refs/tags/v')
       && needs.build-ubuntu.result == 'success'
       && needs.build-windows.result == 'success'
       && needs.build-macos.result != 'failure'
+      && needs.build-macos-retry.result != 'failure'
+      && needs.build-macos-last-try.result != 'failure'
     runs-on: ubuntu-latest
     permissions:
       contents: write

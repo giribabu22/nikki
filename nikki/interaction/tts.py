@@ -354,7 +354,7 @@ def _capture_line(text: str, record_as: str | None) -> None:
     if lines is None or record_as == "":
         return
     line = str(text if record_as is None else record_as).strip()
-    if line:
+    if line and lines[-1:] != [line]:
         lines.append(line)
 
 

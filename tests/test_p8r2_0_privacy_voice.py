@@ -14,12 +14,12 @@ import pytest
 import speech_recognition as sr
 from fastapi.testclient import TestClient
 
-from nikki.agent import files, task_runner
+from nikki.agent import approvals, files, task_runner
 from nikki.agent.schemas import PlanStep
 from nikki.agent.skills import job_search
 from nikki.agent.store import AgentStore
 from nikki.agent.workflow_store import WorkflowStore
-from nikki.ai import history, llm, local_brain
+from nikki.ai import history, llm, local_brain, threads
 from nikki.ai.conversation import ConversationContext
 from nikki.ai.episodic_memory import EpisodicMemoryStore
 from nikki.ai.memory import MemoryStore
@@ -31,6 +31,7 @@ from nikki.api.app import create_app
 from nikki.automation import commands
 from nikki.core import audit, config, db_recovery, debug_log, updater
 from nikki.core.db import Database
+from nikki.core.intents import REGISTRY
 from nikki.interaction import stt, tts
 from nikki.mind import forgetting, learning, recall, work_prefs
 from nikki.mind.beliefs import BeliefStore
@@ -128,6 +129,22 @@ def test_def06_forget_everything_leaves_nothing_in_any_store_or_snapshot(home):
     assert home.log.verify() == (True, None)
     assert result["old_backups"] == 0 and len(db_recovery._good_snapshots(home.db.path)) == 1
     assert int(home.db.conn.execute("PRAGMA secure_delete").fetchone()[0]) == 0
+
+
+def test_val5_a_yes_over_the_api_cannot_wipe_her_memory(home, monkeypatch):
+    said = []
+    monkeypatch.setattr(tts, "say", lambda text, *a, **k: said.append(text))
+    monkeypatch.setattr(tts, "perform", lambda text, *a, **k: said.append(text))
+    home.state.threads = threads.ThreadStore()
+    _fill(home, TERM)
+    with approvals.answers_from("api"):
+        REGISTRY.dispatch(home.state, "forget everything", source="typed")
+        for text in ("yes", "go ahead"):
+            assert commands._resolve_open_thread(text, home.state) is True
+            assert said[-1] == approvals.NEEDS_LOCAL
+    assert len(home.state.semantic_memory.all_facts()) == 2 and TERM.encode() in _everything_on_disk(home)
+    assert commands._resolve_open_thread("yes", home.state) is True
+    assert said[-1].startswith("Done") and TERM.encode() not in _everything_on_disk(home)
 
 
 def test_def06_forgetting_a_topic_clears_every_store_and_keeps_the_rest(home):
@@ -320,29 +337,52 @@ def test_val3_habits_and_summaries_being_worked_out_during_a_forget_are_dropped(
     s, day = home.state, time.time() - 86400
     for offset in range(12):
         s.memory._append("app_focused", TERM, day - offset * 86400)
-    real = s.memory._db.query
+    s.memory.analyze()
+    assert [h["value"] for h in s.memory._habits] == [TERM]
+    read = s.memory.events_since
 
-    def query(sql, *a):
-        rows = real(sql, *a)
-        if "habit_events" in sql and not done:
-            done.append(1)
-            forgetting.forget_all(s)
+    def read_then_forget(*a, **k):
+        rows = read(*a, **k)
+        forgetting.forget_all(s)
         return rows
 
-    done = []
-    monkeypatch.setattr(s.memory._db, "query", query)
+    monkeypatch.setattr(s.memory, "events_since", read_then_forget)
     s.memory.analyze()
-    monkeypatch.undo()
-    assert done and s.memory.habits() == []
+    assert s.memory._habits == [] and home.db.query("SELECT * FROM habits") == []
 
-    def build(_journal, when, _now, include_activity=False):
-        forgetting.unless_forgotten
-        forgetting._epoch += 1
+    def build_then_forget(_journal, when, _now, include_activity=False):
+        forgetting.forget_all(s)
         return {"day": when.isoformat(), "text": TERM}
 
-    monkeypatch.setattr(digest_mod, "build_digest", build)
+    monkeypatch.setattr(digest_mod, "build_digest", build_then_forget)
     s.digests.refresh(s.journal)
     assert s.digests.days() == []
+
+
+def test_val3_forgetting_never_deadlocks_with_the_background_writers(home, monkeypatch):
+    s = home.state
+    monkeypatch.setattr(llm, "chat", lambda *_a, **_k: "x")
+    monkeypatch.setattr("nikki.ai.reflection.parse_reflection", lambda _t: ([("likes", TERM)], TERM))
+    reflector, until, errors = ConversationReflector(s), time.monotonic() + 1.5, []
+
+    def loop(step):
+        try:
+            while time.monotonic() < until:
+                step()
+        except Exception as exc:
+            errors.append(repr(exc))
+
+    def learn():
+        s.conversation.add_user(f"I love {TERM}")
+        reflector.reflect()
+
+    steps = (learn, s.memory.analyze, lambda: s.digests.refresh(s.journal), lambda: forgetting.forget_all(s))
+    threads = [threading.Thread(target=loop, args=(step,), daemon=True) for step in steps]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(15)
+    assert not any(thread.is_alive() for thread in threads) and errors == []
 
 
 def test_val3_clearing_the_brain_log_while_its_server_is_writing(tmp_path, monkeypatch):
@@ -542,6 +582,28 @@ def test_val1_asking_her_to_be_quiet_reports_the_new_state(worker, monkeypatch):
     worker.state.muted = False
     worker.start_loop()
     assert worker.chat_turn("be quiet", timeout=5) == {"reply": "Okay, I'll be quiet.", "muted": True}
+
+
+def test_val1_a_line_said_twice_in_a_row_is_reported_once(worker, monkeypatch):
+    def handle(_text, _browser, state, source="voice"):
+        for line in ("I need your OK first.", "I need your OK first.", "Ready.", "I need your OK first."):
+            tts.say(line)
+
+    monkeypatch.setattr(bubble, "handle", handle)
+    worker.state.muted = False
+    worker.start_loop()
+    assert worker.chat_turn("undo that", timeout=5)["reply"] == "I need your OK first. Ready. I need your OK first."
+
+
+def test_val5_only_chats_from_the_api_are_marked_as_api_answers(worker, monkeypatch):
+    seen = []
+    monkeypatch.setattr(bubble, "handle", lambda text, *a, **k: seen.append((text, approvals.answer_channel())))
+    worker.state.muted = False
+    worker.start_loop()
+    worker.chat_turn("yes", timeout=5)
+    worker._jobs.put(("command", "yes at the pc", "typed"))
+    worker.chat_turn("yes again", timeout=5)
+    assert seen == [("yes", "api"), ("yes at the pc", "voice"), ("yes again", "api")]
 
 
 def test_def07_speech_from_other_threads_is_not_part_of_the_reply(worker, monkeypatch):

@@ -794,7 +794,12 @@ VERIFY_PROMPT = (
 )
 
 
+class VerifyUnavailable(RuntimeError):
+    pass
+
+
 def verify_choice(text: str, decision: "Decision", history: Optional[list[dict]] = None, *,
+                  raise_errors: bool = False,
                   chat_fn: Callable[[str, list[dict], list[dict], float], dict] = _ollama_chat,
                   timeout: float = BUDGET_S) -> bool:
     """A tool choice requires an unambiguous affirmative from its verifier."""
@@ -821,8 +826,13 @@ def verify_choice(text: str, decision: "Decision", history: Optional[list[dict]]
         message = chat_fn(name, [{"role": "system", "content": VERIFY_PROMPT}, {"role": "user", "content": prompt}], [], timeout)
     except Exception as exc:
         debug_log.log("ai_router", action="verify_error", error=type(exc).__name__)
+        if raise_errors:
+            raise VerifyUnavailable(type(exc).__name__) from exc
         return False
     answer = message.get("content") if isinstance(message, dict) else None
+    if raise_errors and not (isinstance(answer, str) and answer.strip()):
+        debug_log.log("ai_router", action="verify_error", error="empty_answer")
+        raise VerifyUnavailable("empty_answer")
     approved = isinstance(answer, str) and answer.strip().casefold() in {"yes", "yes."}
     debug_log.log("ai_router", action="verify", tool=action[:60], approved=approved)
     return approved
@@ -1392,9 +1402,15 @@ def route_outcome(state: Any, spoken_text: str, history: Optional[list[dict]] = 
         return FAILED
     if decision is None:
         return FAILED
-    if decision.kind == "tool" and not verify_choice(spoken_text, decision, history):
-        _mark_outcome(spoken_text, "chat")
-        return CHAT
+    if decision.kind == "tool":
+        try:
+            approved = verify_choice(spoken_text, decision, history, raise_errors=True)
+        except VerifyUnavailable:
+            _mark_outcome(spoken_text, "verify_failed")
+            return FAILED
+        if not approved:
+            _mark_outcome(spoken_text, "chat")
+            return CHAT
     all_plans = plan_all(spoken_text, decision)
     if any(p.action == "high_risk" for p in all_plans):
         _mark_outcome(spoken_text, "high_risk")

@@ -1858,6 +1858,9 @@ class AIPlanner:
         ]
         offered_tools = tool_definitions(user_prompt)
         allowed_names = {t["function"]["name"] for t in offered_tools}
+        from nikki.core.mcp.security.sanitizer import note_tool_names
+
+        note_tool_names(allowed_names)
         step_tokens = 300 if llm.response_length_mode() == "detailed" else 180
         seen_calls: dict[tuple[str, str], ActionResult] = {}
         paused_intent: str | None = None

@@ -742,7 +742,9 @@ def build_context(state, query: str | None = None) -> dict:
         if act:
             open_thread_q = act.question
 
-    current_goal = getattr(state, "current_goal", None)
+    current_goal = getattr(state, "current_goal", None) or getattr(
+        getattr(state, "daily_life", None), "current_goal", None
+    )
     pending_reminders: list[str] = []
     reminders_store = getattr(state, "reminders", None)
     if reminders_store and hasattr(reminders_store, "pending"):
@@ -1212,7 +1214,7 @@ def _format_context(context: dict) -> str:
     if context.get("routine_phase"):
         parts.append(f"routine phase right now: {context['routine_phase']}")
     if context.get("current_goal"):
-        parts.append(f"current goal: {context['current_goal']}")
+        parts.append(f"what Nikki is up to: {context['current_goal']}")
     if context.get("user_tone"):
         parts.append(f"how they sounded just now: {describe_tone(context['user_tone'])}")
     if context.get("caring_signals"):
@@ -1240,29 +1242,32 @@ _MAX_TRANSPORT_RETRIES = 1
 _RETRY_BACKOFF_S = 0.4
 _LOCAL_CONNECT_TIMEOUT_S = 0.5
 _CLOUD_CONNECT_TIMEOUT_S = 3.0
-_LOCAL_READ_TIMEOUT_CAP_S = 22.0
+_DEFAULT_REQUEST_TIMEOUT_S = 15.0
+_LOCAL_DEFAULT_READ_TIMEOUT_S = 22.0
 _TURN_DEADLINE_S = 25.0
+_LOCAL_BUDGET_ACTIONS = ("tools", "chat", "work")
 _turn_state = threading.local()
 
 
-def _turn_deadline_s(endpoints: list[_Endpoint], timeout: float, action: str) -> float:
+def _turn_deadline_s(endpoints: list[_Endpoint], timeout: float | None, action: str) -> float:
+    explicit = timeout is not None
+    base = max(0.0, float(timeout if explicit else _DEFAULT_REQUEST_TIMEOUT_S))
     raw = os.getenv("NIKKI_LLM_TURN_DEADLINE_S", "").strip()
     if raw:
         try:
             parsed = float(raw)
             if parsed > 0:
-                return parsed
+                return min(parsed, base) if explicit and action in _LOCAL_BUDGET_ACTIONS else parsed
         except ValueError:
             pass
-    base = max(0.0, float(timeout))
+    if explicit or action not in _LOCAL_BUDGET_ACTIONS:
+        return base
     has_local = any(ep.local or _is_loopback_url(ep.base_url) for ep in endpoints)
-    if has_local and action in ("tools", "chat", "work"):
-        return max(base, _TURN_DEADLINE_S)
-    return base
+    return _TURN_DEADLINE_S if has_local else base
 
 
 @contextlib.contextmanager
-def _with_turn_deadline(endpoints: list[_Endpoint], timeout: float, action: str):
+def _with_turn_deadline(endpoints: list[_Endpoint], timeout: float | None, action: str):
     prev = getattr(_turn_state, "deadline", None)
     deadline = time.monotonic() + _turn_deadline_s(endpoints, timeout, action)
     if prev is not None:
@@ -1293,7 +1298,8 @@ def _clamp_timeout(req_timeout: tuple[float, float], remaining: float | None) ->
 
 
 def chat(
-    messages: list[dict], *, max_tokens: int = 60, temperature: float = 0.8, timeout: float = 15.0, work: bool = False
+    messages: list[dict], *, max_tokens: int = 60, temperature: float = 0.8, timeout: float | None = None,
+    work: bool = False,
 ) -> str | None:
     """Low-level chat-completion call shared by complete() (the unmatched-
     input fallback) and other callers that need the model in a different
@@ -1311,8 +1317,8 @@ def chat(
 
 
 def chat_with_tools(
-    messages: list[dict], tools: list[dict], *, max_tokens: int = 300, temperature: float = 0.6, timeout: float = 15.0,
-    role: str = "tools",
+    messages: list[dict], tools: list[dict], *, max_tokens: int = 300, temperature: float = 0.6,
+    timeout: float | None = None, role: str = "tools",
 ) -> dict | None:
     """One tool-calling round (ai/planner.py): the model's message --
     {"content": ..., "tool_calls": [...]} -- or None on any failure, with
@@ -1386,7 +1392,7 @@ def query_vision(
     return None
 
 
-def _complete_message(payload: dict, timeout: float, action: str) -> dict | None:
+def _complete_message(payload: dict, timeout: float | None, action: str) -> dict | None:
     """POST one chat completion (`payload` plus the endpoint's model) and
     return choices[0].message, or None on any failure. Shared transport
     for chat() and chat_with_tools(). Tries each endpoint in turn (the
@@ -1420,15 +1426,19 @@ def _complete_message(payload: dict, timeout: float, action: str) -> dict | None
     return empty_fallback
 
 
-def _effective_timeout(endpoint: _Endpoint, timeout: float, action: str) -> tuple[float, float]:
+def _effective_timeout(endpoint: _Endpoint, timeout: float | None, action: str) -> tuple[float, float]:
     is_local = endpoint.local or _is_loopback_url(endpoint.base_url)
-    base = max(0.0, float(timeout))
     connect = _LOCAL_CONNECT_TIMEOUT_S if is_local else _CLOUD_CONNECT_TIMEOUT_S
-    read = max(base, _LOCAL_READ_TIMEOUT_CAP_S) if is_local and action in ("tools", "chat", "work") else base
+    if timeout is not None:
+        read = max(0.0, float(timeout))
+    elif is_local and action in _LOCAL_BUDGET_ACTIONS:
+        read = _LOCAL_DEFAULT_READ_TIMEOUT_S
+    else:
+        read = _DEFAULT_REQUEST_TIMEOUT_S
     return (min(connect, read), read)
 
 
-def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float, action: str) -> dict | None:
+def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float | None, action: str) -> dict | None:
     base_url, model, api_key, local = endpoint
     attempt = 0
     started = time.monotonic()

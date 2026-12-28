@@ -19,6 +19,7 @@ from nikki.core.mcp.connection_manager import (
     ServerUnavailable,
 )
 from nikki.core.mcp.security.confirmation_manager import ConfirmationManager
+from nikki.core.mcp.security.sanitizer import note_tool_names
 from nikki.core.mcp.server_config import (
     BUNDLED_MODULE,
     MCPServerConfig,
@@ -364,6 +365,7 @@ class MCPClient:
                         continue
                     tools.append(t)
                 self.registry.register_tools(tools, server=s_name, categories=cfg.categories)
+                note_tool_names(getattr(t, "name", "") for t in tools)
                 for cat in cfg.categories:
                     self.registry.add_category_keywords(cat, cfg.keywords)
                 for t in tools:

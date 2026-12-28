@@ -815,9 +815,10 @@ def test_effective_timeout_returns_connect_read_tuples_and_clamps():
     cloud_ep = llm._Endpoint("https://cloud.example/v1", "m-cloud", "sk-test", False)
 
     for action in ("chat", "tools", "work"):
-        assert llm._effective_timeout(local_ep, 15.0, action) == (0.5, 22.0)
+        assert llm._effective_timeout(local_ep, None, action) == (0.5, 22.0)
+        assert llm._effective_timeout(local_ep, 15.0, action) == (0.5, 15.0)
         assert llm._effective_timeout(local_ep, 30.0, action) == (0.5, 30.0)
-    assert llm._effective_timeout(loopback_ep, 15.0, "chat") == (0.5, 22.0)
+    assert llm._effective_timeout(loopback_ep, None, "chat") == (0.5, 22.0)
     assert llm._effective_timeout(local_ep, 20.0, "stream") == (0.5, 20.0)
     assert llm._effective_timeout(local_ep, 0.2, "stream") == (0.2, 0.2)
 
@@ -837,7 +838,7 @@ def test_turn_deadline_s_defaults_and_env_override(monkeypatch):
     local_ep = llm._Endpoint("http://127.0.0.1:11434/v1", "m-local", "local", True)
     cloud_ep = llm._Endpoint("https://cloud.example/v1", "m-cloud", "sk-test", False)
 
-    assert llm._turn_deadline_s([local_ep, cloud_ep], 15.0, "chat") == 25.0
+    assert llm._turn_deadline_s([local_ep, cloud_ep], None, "chat") == 25.0
     assert llm._turn_deadline_s([local_ep, cloud_ep], 30.0, "tools") == 30.0
     assert llm._turn_deadline_s([cloud_ep], 15.0, "chat") == 15.0
     assert llm._turn_deadline_s([local_ep, cloud_ep], 20.0, "stream") == 20.0
@@ -848,7 +849,7 @@ def test_turn_deadline_s_defaults_and_env_override(monkeypatch):
 
     for invalid in ("0", "-2", "not-a-number"):
         monkeypatch.setenv("NIKKI_LLM_TURN_DEADLINE_S", invalid)
-        assert llm._turn_deadline_s([local_ep, cloud_ep], 15.0, "chat") == 25.0
+        assert llm._turn_deadline_s([local_ep, cloud_ep], None, "chat") == 25.0
 
 
 def test_complete_message_stops_calling_remaining_endpoints_after_deadline(monkeypatch):

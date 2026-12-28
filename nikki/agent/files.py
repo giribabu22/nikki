@@ -111,10 +111,11 @@ def _load_undo() -> list[dict]:
 
 
 def _save_undo(entries: list[dict]) -> None:
+    from nikki.core.save import save_json_atomic
+
     path = _undo_log_path()
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(entries[-_MAX_UNDO:], indent=2), encoding="utf-8")
+        save_json_atomic(path, entries[-_MAX_UNDO:])
     except Exception:
         pass
 

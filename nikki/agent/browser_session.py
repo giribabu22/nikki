@@ -384,8 +384,9 @@ class AgentBrowser:
                 "viewport": {"width": 1440, "height": 900},
                 "proxy": proxy_settings,
             }
-            if self._has_valid_storage_state():
-                ctx_opts["storage_state"] = str(self.storage_state_path)
+            loaded_state = self._load_storage_state()
+            if loaded_state is not None:
+                ctx_opts["storage_state"] = loaded_state
             try:
                 self.context = await self._remote.new_context(**ctx_opts)
                 await self.context.route("**/*", self._guard_route)
@@ -512,15 +513,30 @@ class AgentBrowser:
             await self._proxy.stop()
         self._proxy = None
 
-    def _has_valid_storage_state(self) -> bool:
+    def _load_storage_state(self) -> Optional[dict]:
         path = self.storage_state_path
         if path is None or not path.is_file():
-            return False
+            return None
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return False
-        return isinstance(data, dict)
+            return None
+        if not isinstance(data, dict):
+            return None
+        if set(data.keys()) == {"nikki_dpapi_v1"} and isinstance(data["nikki_dpapi_v1"], str):
+            try:
+                import base64
+                from nikki.core import keystore
+
+                raw = keystore._unprotect(base64.b64decode(data["nikki_dpapi_v1"])).decode("utf-8")
+                decoded = json.loads(raw)
+                return decoded if isinstance(decoded, dict) else None
+            except (OSError, ValueError):
+                return None
+        return data
+
+    def _has_valid_storage_state(self) -> bool:
+        return self._load_storage_state() is not None
 
     async def save_storage_state(self) -> bool:
         if self.context is None or self._gone or self.storage_state_path is None:
@@ -532,8 +548,20 @@ class AgentBrowser:
             state = await self.context.storage_state()
             if not isinstance(state, dict):
                 return False
+            raw = json.dumps(state)
+            if sys.platform == "win32":
+                try:
+                    import base64
+                    from nikki.core import keystore
+
+                    enc = base64.b64encode(keystore._protect(raw.encode("utf-8"))).decode("ascii")
+                    payload = json.dumps({"nikki_dpapi_v1": enc})
+                except Exception:
+                    return False
+            else:
+                payload = raw
             tmp = self.storage_state_path.with_suffix(self.storage_state_path.suffix + ".tmp")
-            tmp.write_text(json.dumps(state), encoding="utf-8")
+            tmp.write_text(payload, encoding="utf-8")
             tmp.replace(self.storage_state_path)
             return True
         except Exception:

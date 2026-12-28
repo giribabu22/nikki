@@ -165,17 +165,59 @@ def get_secret(name: str, path: Path | None = None) -> str | None:
         return None
 
 
+def _env_secret_names(store: dict) -> list[str]:
+    from nikki.core.redact import is_secret_name
+
+    names = [API_KEY, PASSPHRASE_KEY]
+    for key in store:
+        if (
+            isinstance(key, str)
+            and key not in names
+            and key != "NIKKI_API_TOKEN"
+            and key.isupper()
+            and key.startswith("NIKKI_")
+            and is_secret_name(key)
+        ):
+            names.append(key)
+    return names
+
+
 def load_into_environ(
     path: Path | None = None,
-    names: tuple[str, ...] = (API_KEY, PASSPHRASE_KEY),
+    names: tuple[str, ...] | None = None,
 ) -> None:
     """Fill each unset variable from the store. An empty value counts as unset
     (dotenv sets the blank `KEY=` line the migration leaves behind)."""
-    for name in names:
+    store_path = Path(path or STORE_PATH)
+    target_names = names if names is not None else tuple(_env_secret_names(_read_store(store_path)))
+    for name in target_names:
         if not os.environ.get(name, "").strip():
-            value = get_secret(name, path)
+            value = get_secret(name, store_path)
             if value:
                 os.environ[name] = value
+
+
+def migrate_all_env_secrets(env_path: Path | None = None, path: Path | None = None) -> list[str]:
+    """Migrate known and secret-named NIKKI_* keys out of plaintext .env into the store."""
+    from nikki.core.env_file import read_env
+    from nikki.core.redact import is_secret_name
+
+    target_env = Path(env_path or ENV_PATH)
+    try:
+        entries = read_env(target_env)
+    except (OSError, ValueError) as exc:
+        log.warning("Could not read %s to migrate secrets (%s)", target_env.name, type(exc).__name__)
+        return []
+    migrated: list[str] = []
+    for name, value in entries.items():
+        if not value:
+            continue
+        if name in (API_KEY, PASSPHRASE_KEY) or (
+            name != "NIKKI_API_TOKEN" and name.isupper() and name.startswith("NIKKI_") and is_secret_name(name)
+        ):
+            if migrate_env_key(target_env, path, name=name):
+                migrated.append(name)
+    return migrated
 
 
 def migrate_env_key(env_path: Path | None = None, path: Path | None = None, name: str = API_KEY) -> bool:
@@ -185,8 +227,21 @@ def migrate_env_key(env_path: Path | None = None, path: Path | None = None, name
     from nikki.core.env_file import read_env, update_env
 
     env_path = Path(env_path or ENV_PATH)
-    value = read_env(env_path).get(name)
-    if not value or not set_secret(name, value, path):
+    try:
+        value = read_env(env_path).get(name)
+    except (OSError, ValueError) as exc:
+        log.warning("Could not read %s to move %s (%s)", env_path.name, name, type(exc).__name__)
         return False
-    update_env(env_path, {name: ""})
+    if not value:
+        return False
+    if not set_secret(name, value, path):
+        log.warning("%s stays in %s: the encrypted store could not be written", name, env_path.name)
+        return False
+    try:
+        update_env(env_path, {name: ""})
+    except OSError as exc:
+        log.warning("%s was encrypted but %s could not be updated (%s); it stays there too",
+                    name, env_path.name, type(exc).__name__)
+        return False
+    log.info("Moved %s from %s into the encrypted store", name, env_path.name)
     return True

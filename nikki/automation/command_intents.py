@@ -941,8 +941,12 @@ def register_all_intents(cmd_mod: Any) -> None:
         if due_in is None:
             tts.say("For how long? Say it like 'set a timer for 10 minutes'.")
             return _nothing_set("set_timer", "No timer was set: I couldn't tell how long.")
-        rid = state.reminders.add("your timer is up", due_in, request_id=_kw.get("request_id"))
-        if _kw.get("request_id"):
+        request_id = _kw.get("request_id")
+        if request_id:
+            rid = state.reminders.add("your timer is up", due_in, request_id=request_id)
+        else:
+            rid = state.reminders.add("your timer is up", due_in)
+        if request_id:
             row = state.reminders.get(rid)
             previous = cmd_mod._saved_reminder_result(row, "set_timer")
             if previous is not None:
@@ -1013,12 +1017,12 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     def _handle_who_is(state, text, **_kw):
         idx = text.lower().find("who is")
-        info.who_is(text[idx + 7 :])
+        info.who_is(text[idx + 7 :].strip(" .,!?"))
         return ActionResult(intent="WHO_IS")
 
     def _handle_weather_location(state, text, **_kw):
-        idx = text.lower().find("in")
-        place = text[idx + 3 :]
+        m = re.search(r"\bin\s+", text, re.IGNORECASE)
+        place = text[m.end() :].strip(" .,!?") if m else ""
         info.weather(place)
         return ActionResult(intent="WEATHER_LOCATION")
 
@@ -1032,8 +1036,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="WEATHER_CURRENT")
 
     def _handle_time_in(state, text, **_kw):
-        idx = text.lower().find("in")
-        place = text[idx + 3 :].strip()
+        m = re.search(r"\bin\s+", text, re.IGNORECASE)
+        place = text[m.end() :].strip(" .,!?") if m else ""
         info.time_in(place)
         return ActionResult(intent="TIME_IN")
 
@@ -1073,7 +1077,7 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     def _handle_translate(state, text, **_kw):
         idx = text.lower().find("translate")
-        word = text[idx + 10 :]
+        word = text[idx + 10 :].strip(" .,!?")
         info.translate(word)
         return ActionResult(intent="TRANSLATE")
 
@@ -1081,9 +1085,10 @@ def register_all_intents(cmd_mod: Any) -> None:
         t_l = text.lower()
         idx = t_l.find("define")
         if idx != -1:
-            word = text[idx + 7 :]
+            word = text[idx + 7 :].strip(" .,!?")
         else:
-            word = text[t_l.find("what does") + 10 :].replace("mean", "").strip()
+            raw = text[t_l.find("what does") + 10 :]
+            word = re.sub(r"\bmean\b", "", raw, flags=re.IGNORECASE).strip(" .,!?")
         info.define(word)
         return ActionResult(intent="DEFINE")
 
@@ -1311,9 +1316,33 @@ def register_all_intents(cmd_mod: Any) -> None:
             cmd_mod._action_done(state, "open_folder", target)
             return ActionResult(intent="open_app", detail=target, is_action=False, ok=True)
         elif app_launcher.open_app(target):
-            tts.say(f"Opening {target}.")
+            from nikki.perception import win32_windows
+
+            win = None
+            try:
+                matches = win32_windows.find_windows(target)
+                win = matches[0] if matches else None
+            except Exception:
+                win = None
+            if win is not None:
+                tts.say(f"Opening {target}.")
+                cmd_mod._action_done(state, "open_app", target)
+                return ActionResult(
+                    intent="open_app",
+                    detail=target,
+                    is_action=False,
+                    ok=True,
+                    data={"verified": True, "window_ready": True, "title": win.title},
+                )
+            tts.say(f"I asked Windows to open {target}, though I haven't seen its window yet.")
             cmd_mod._action_done(state, "open_app", target)
-            return ActionResult(intent="open_app", detail=target, is_action=False, ok=True)
+            return ActionResult(
+                intent="open_app",
+                detail=target,
+                is_action=False,
+                ok=True,
+                data={"verified": None, "window_ready": False},
+            )
         else:
             tts.say(f"I couldn't find an app or folder called {target}.")
             cmd_mod._action_done(state, "open_app", target, ok=False)
@@ -2287,6 +2316,14 @@ def register_all_intents(cmd_mod: Any) -> None:
         if not permissions.is_granted("personal_info"):
             tts.say("I don't have permission to record personal memory facts. You can grant access in the Nikki Hub.")
             return ActionResult(intent="remember_fact", ok=False)
+        from nikki.core import redact
+        kind = redact.sensitive_kind(text)
+        if kind:
+            tts.say(
+                f"I won't save that, it looks like a {kind}. I never store passwords, PINs, "
+                "one-time codes, or card or account numbers. A password manager is the safe place for those."
+            )
+            return ActionResult(intent="remember_fact", ok=False, detail="refused sensitive", is_action=False)
         t_l = text.lower()
         parsed = parse_remember_command(text)
         if parsed is None:
@@ -3146,18 +3183,23 @@ def register_all_intents(cmd_mod: Any) -> None:
             return ActionResult(intent="FORGET_ABOUT")
         if approved_question != _forget_about_question(text, match_info):
             return _not_deleted("FORGET_ABOUT")
-        counts = recall.forget_matching(state, topic)
+        from nikki.core import audit as audit_mod
+
+        counts, residue = recall.forget_everywhere(state, topic)
         total = sum(counts.values())
+        cleared = sum(residue.values())
         if total:
             tts.say(
                 f"Done. I forgot {counts['facts']} fact{'s' if counts['facts'] != 1 else ''}, "
                 f"{counts['memories']} memor{'ies' if counts['memories'] != 1 else 'y'} and "
-                f"{counts['guesses']} guess{'es' if counts['guesses'] != 1 else ''} about {topic}. "
-                "My daily log and summaries may still mention it until you say forget today or forget everything."
+                f"{counts['guesses']} guess{'es' if counts['guesses'] != 1 else ''} about that, "
+                "and cleared it from my logs, transcripts and search index."
             )
+        elif cleared:
+            tts.say("I had no saved memory about that, but I cleared it from my logs and transcripts.")
         else:
-            tts.say(f"I didn't have anything stored about {topic}.")
-        return ActionResult(intent="FORGET_ABOUT")
+            tts.say("I didn't have anything stored about that.")
+        return ActionResult(intent="FORGET_ABOUT", data={"audit_text": f"forget about {audit_mod.FORGOTTEN}"})
 
     REGISTRY.register(Intent(name="CONTINUE_FROM_YESTERDAY", description="Pick up where you left off", risk=Risk.LOW, priority=66, category="Memory", matcher=["continue from yesterday", "continue the work from yesterday", "continue where i left off", "pick up where i left off", "pick up where we left off", "where did i leave off", "where was i"], handler=_handle_continue))
     REGISTRY.register(Intent(name="RECALL_ABOUT", description="Say what Nikki remembers about a topic", risk=Risk.LOW, priority=67, category="Memory", matcher=_match_recall_about, handler=_handle_recall_about))

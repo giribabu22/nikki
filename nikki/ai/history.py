@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 from nikki.core.config import HISTORY_FILE, WORD_FREQ_FILE
+from nikki.core.redact import redact_sensitive
 from nikki.core.save import append_jsonl, load_json, load_jsonl, save_json_atomic, save_jsonl_atomic
 
 MAX_HISTORY_BYTES = 1_000_000
@@ -100,9 +101,47 @@ def forget_today(now: float | None = None) -> int:
     return len(removed_entries)
 
 
+def forget_matching(term: str) -> int:
+    """Remove every transcript line that mentions `term` and its word counts."""
+    needle = str(term or "").strip().lower()
+    if not needle:
+        return 0
+    removed_lines: list[str] = []
+    history_path = Path(HISTORY_FILE)
+    if history_path.exists():
+        lines = history_path.read_text(encoding="utf-8").splitlines()
+        kept = []
+        for line in lines:
+            (removed_lines if needle in line.lower() else kept).append(line)
+        if removed_lines:
+            tmp = history_path.with_name(history_path.name + ".tmp")
+            tmp.write_text("\n".join(kept) + ("\n" if kept else ""), encoding="utf-8")
+            os.replace(tmp, history_path)
+    dated_file = _dated_path()
+    entries = load_jsonl(dated_file, [])
+    kept_entries = [e for e in entries if not (isinstance(e, dict) and needle in str(e.get("text") or "").lower())]
+    dropped = [e for e in entries if isinstance(e, dict) and needle in str(e.get("text") or "").lower()]
+    if dropped:
+        save_jsonl_atomic(dated_file, kept_entries)
+    texts = removed_lines or [str(e.get("text") or "") for e in dropped]
+    counts = _load_counts()
+    changed = False
+    for text in texts:
+        for word in text.split():
+            if word in counts:
+                counts[word] -= 1
+                changed = True
+                if counts[word] <= 0:
+                    del counts[word]
+    if changed:
+        save_json_atomic(WORD_FREQ_FILE, dict(counts.most_common()))
+    return max(len(removed_lines), len(dropped))
+
+
 def record(spoken_text: str | None, now: float | None = None) -> None:
     if not spoken_text:
         return
+    spoken_text = redact_sensitive(spoken_text)
     ts = time.time() if now is None else now
     history_path = Path(HISTORY_FILE)
     history_path.parent.mkdir(parents=True, exist_ok=True)

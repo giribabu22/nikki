@@ -1,0 +1,65 @@
+﻿1-clean-install-4.1.2	runner-not-elevated	PASS	IsInRole(Administrator)=False
+1-clean-install-4.1.2	setup-exit-code	PASS	rc=0 in 15s
+1-clean-install-4.1.2	exe-installed	PASS	
+1-clean-install-4.1.2	per-user-registration(HKCU)	PASS	DisplayVersion=4.1.2
+1-clean-install-4.1.2	not-shipped:.env	PASS	
+1-clean-install-4.1.2	not-shipped:data	PASS	
+1-clean-install-4.1.2	not-shipped:.browser_profile	PASS	
+1-clean-install-4.1.2	not-shipped:portable.txt	PASS	
+1-clean-install-4.1.2	self-check-rc	PASS	rc=0 app_version=4.1.1
+1-clean-install-4.1.2	writable-root=%LOCALAPPDATA%\Nikki	PASS	C:\Users\durga\AppData\Local\Temp\claude\s\185630680465\scratchpad\p6c\Local App Data (test user)\Nikki
+1-clean-install-4.1.2	old-gui-ran-75s	PASS	exit=
+1-clean-install-4.1.2	old-gui-created-db	PASS	
+1-clean-install-4.1.2	old-db-healthy	PASS	memory=current workflows=current reminders=current
+1-clean-install-4.1.2	user-db-rows-seeded	PASS	{"integrity": "ok", "p6c_seed_found": true, "memories": 1, "episodic_memories": 1, "audit_log": null, "tables": 15, "schema_versions": {"memory": 2, "memory_fts": 2, "workflows": 1, "reminders": 4}, "reminders_has_retry_anchor": true}
+1-clean-install-4.1.2	user-files-seeded	PASS	12 files
+2-upgrade-4.1.2-to-4.2.2	start_update-backup-verified	PASS	9 files in pre-update-20261226-012514; has nikki.db=True
+2-upgrade-4.1.2-to-4.2.2	backup-excludes-secrets	PASS	
+2-upgrade-4.1.2-to-4.2.2	marker-written-before-installer	PASS	
+2-upgrade-4.1.2-to-4.2.2	real-installer-ran	PASS	4.2.2
+2-upgrade-4.1.2-to-4.2.2	stale-runtime-file-removed	PASS	
+2-upgrade-4.1.2-to-4.2.2	not-shipped:.env	PASS	
+2-upgrade-4.1.2-to-4.2.2	not-shipped:data	PASS	
+2-upgrade-4.1.2-to-4.2.2	not-shipped:.browser_profile	PASS	
+2-upgrade-4.1.2-to-4.2.2	user-data-.env-secrets-profile-byte-identical-after-install	PASS	
+2-upgrade-4.1.2-to-4.2.2	self-check-after-upgrade	PASS	app_version=4.2.2 pending_update=True
+2-upgrade-4.1.2-to-4.2.2	self-check-never-prints-secret	PASS	
+2-upgrade-4.1.2-to-4.2.2	.env-parsed	PASS	keys=3
+2-upgrade-4.1.2-to-4.2.2	new-gui-ran-100s	PASS	exit= lock=25416 pid=25416
+2-upgrade-4.1.2-to-4.2.2	frozen-start-settles-applied	PASS	status=applied running=4.2.2
+2-upgrade-4.1.2-to-4.2.2	rollback-point-recorded	PASS	previous=4.1.1
+2-upgrade-4.1.2-to-4.2.2	pre-migration-snapshot(info)	PASS	0 file(s): 
+2-upgrade-4.1.2-to-4.2.2	F-01-last-good-snapshot-written	PASS	1 file(s): nikki-last-good-20261226-012645.db
+2-upgrade-4.1.2-to-4.2.2	db-user-rows-survive-and-migrated	PASS	{"integrity": "ok", "p6c_seed_found": true, "memories": 1, "episodic_memories": 1, "audit_log": null, "tables": 15, "schema_versions": {"memory": 2, "memory_fts": 2, "workflows": 1, "reminders": 4}, "reminders_has_retry_anchor": true}
+2-upgrade-4.1.2-to-4.2.2	user-files-byte-identical-after-new-version-ran	FAIL	changed:data\secrets.json,changed:.env,changed:data\journal\2026-12-26.jsonl
+2-upgrade-4.1.2-to-4.2.2	no-background-step-failures(F-09 probe)	PASS	background_step_failed=0
+2-upgrade-4.1.2-to-4.2.2	no-crash-recorded	PASS	native.log=--- 2026-12-26T01:23:16 pid 19708 4.1.1 --- 2026-12-26T01:25:45 pid 25416 4.2.2
+2-upgrade-4.1.2-to-4.2.2	explain:.env+secrets.json-change-is-keystore-migration	PASS	4.2.2 start moved NIKKI_LLM_API_KEY from .env into DPAPI secrets.json (keystore.migrate_env_key, since 3da1a417); decrypts to the original value; journal jsonl is the session journal
+3-F01-frozen-corruption	db-corrupted-for-test	PASS	corrupt: file is not a database (249856 bytes)
+3-F01-frozen-corruption	corrupt-file-preserved-not-deleted	PASS	nikki.db.corrupt.20261226-012911
+3-F01-frozen-corruption	db-restored-from-last-good-and-user-rows-present	PASS	{"integrity": "ok", "p6c_seed_found": true, "memories": 1, "episodic_memories": 1, "audit_log": null, "tables": 15, "schema_versions": {"memory": 2, "memory_fts": 2, "workflows": 1, "reminders": 4}, "reminders_has_retry_anchor": true}
+3-F01-frozen-corruption	user-notice-logged	PASS	2026-12-26 01:29:11,583 ERROR nikki.core.db_recovery: Database failed its startup check (file is not a database)
+3-F01-frozen-corruption	app-kept-running-after-recovery	PASS	exit=
+3-F01-frozen-corruption	self-check-after-recovery	PASS	ok
+4-rollback-4.2.2-to-4.1.2	rollback-refused-while-running	PASS	rc=1
+4-rollback-4.2.2-to-4.1.2	frozen-rollback-cli-rc	PASS	rc=0
+4-rollback-4.2.2-to-4.1.2	data-restored-from-pre-update-backup	PASS	{"shell": false, "files": true}
+4-rollback-4.2.2-to-4.1.2	newer-data-kept-beside	PASS	
+4-rollback-4.2.2-to-4.1.2	rollback-marker	PASS	kind=rollback to=4.1.1
+4-rollback-4.2.2-to-4.1.2	previous-installer-reinstalls(downgrade)	PASS	rc=0 version=4.1.2
+4-rollback-4.2.2-to-4.1.2	self-check-after-rollback	PASS	app_version=4.1.1 pending_update=True
+4-rollback-4.2.2-to-4.1.2	old-gui-runs-on-rolled-back-data	PASS	exit= lock=20548 pid=20548
+4-rollback-4.2.2-to-4.1.2	rollback-settled-on-start	PASS	last_update=applied running=4.1.1
+4-rollback-4.2.2-to-4.1.2	db-user-rows-survive-rollback	PASS	{"integrity": "ok", "p6c_seed_found": true, "memories": 1, "episodic_memories": 1, "audit_log": null, "tables": 15, "schema_versions": {"memory": 2, "memory_fts": 2, "workflows": 1, "reminders": 4}, "reminders_has_retry_anchor": true}
+4-rollback-4.2.2-to-4.1.2	user-files-match-seeded-state(except-keystore-migration)	PASS	all diffs: changed:data\journal\2026-12-26.jsonl,changed:.env,changed:data\secrets.json | unexpected: 
+4-rollback-4.2.2-to-4.1.2	api-key-still-recoverable-after-rollback	PASS	decrypt matches=True
+4-rollback-4.2.2-to-4.1.2	no-crash-recorded	PASS	native.log=--- 2026-12-26T01:23:16 pid 19708 4.1.1 --- 2026-12-26T01:25:45 pid 25416 4.2.2 --- 2026-12-26T01:29:11 pid 20984 4.2.2 --- 2026-12-26T01:30:32 pid 11084 4.2.2 --- 2026-12-26T01:31:38 pid 20548 4.1.1
+5-manual-reupgrade-and-uninstall	manual-upgrade-rc	PASS	rc=0 version=4.2.2
+5-manual-reupgrade-and-uninstall	self-check-after-manual-upgrade	PASS	app_version=4.2.2
+5-manual-reupgrade-and-uninstall	installer-leaves-user-files-byte-identical	PASS	
+5-manual-reupgrade-and-uninstall	uninstaller-rc	PASS	rc=0
+5-manual-reupgrade-and-uninstall	program-files-removed	PASS	
+5-manual-reupgrade-and-uninstall	registration-removed	PASS	
+5-manual-reupgrade-and-uninstall	user-data-.env-secrets-kept-after-uninstall	PASS	14 files kept; 
+5-manual-reupgrade-and-uninstall	db-kept-after-uninstall	PASS	{"integrity": "ok", "p6c_seed_found": true, "memories": 1, "episodic_memories": 1, "audit_log": null, "tables": 15, "schema_versions": {"memory": 2, "memory_fts": 2, "workflows": 1, "reminders": 4}, "reminders_has_retry_anchor": true}
+5-manual-reupgrade-and-uninstall	install-dir-leftovers(info)	PASS	

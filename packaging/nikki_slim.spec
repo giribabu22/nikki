@@ -217,7 +217,7 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=(sys.platform == "win32"),
+    upx=False,
     console=False,
     icon=_exe_icon,
     codesign_identity=_sign_identity,
@@ -229,7 +229,7 @@ coll = COLLECT(
     a.binaries,
     a.datas,
     strip=False,
-    upx=(sys.platform == "win32"),
+    upx=False,
     upx_exclude=[],
     name="Nikki_Slim",
 )

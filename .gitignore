@@ -9,6 +9,9 @@ external/
 .browser_profile-*/
 data/
 
+# Agent test scratch output (synthetic databases, copied trees, browser profiles)
+.codex-tmp/
+
 # Virtualenv
 .venv/
 .pytest_cache/

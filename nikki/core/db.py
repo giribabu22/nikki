@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -520,6 +521,58 @@ def _statements(script: str) -> list[str]:
     return out
 
 
+_ADD_COLUMN = re.compile(r"^\s*(?:--[^\n]*\n\s*)*ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)\b", re.IGNORECASE)
+
+
+def missing_columns(conn: sqlite3.Connection, migrations: Sequence[str], applied: int) -> list[tuple[str, str, str]]:
+    """Columns that applied migrations add but the database lacks, as ``(table, column, statement)``.
+
+    A database can record a migration as applied while missing one of its
+    columns when the migration text changed after it ran. Tables that do not
+    exist are skipped: only a missing column on an existing table is drift.
+    """
+    out: list[tuple[str, str, str]] = []
+    have: dict[str, set[str]] = {}
+    for script in migrations[: max(0, min(int(applied), len(migrations)))]:
+        for statement in _statements(script):
+            match = _ADD_COLUMN.match(statement)
+            if not match:
+                continue
+            table, column = match.group(1), match.group(2)
+            if table not in have:
+                have[table] = {str(r[1]).lower() for r in conn.execute(f'PRAGMA table_info("{table}")').fetchall()}
+            if have[table] and column.lower() not in have[table]:
+                out.append((table, column, statement))
+                have[table].add(column.lower())
+    return out
+
+
+def repair_missing_columns(db: Database, component: str, migrations: Sequence[str]) -> list[str]:
+    """Add columns that an applied migration should have created, keeping every row."""
+    repaired: list[str] = []
+    with db.lock:
+        applied = db.version(component)
+        drift = missing_columns(db.conn, migrations, applied)
+        if not drift:
+            return repaired
+        if str(db.path) != ":memory:":
+            dest_dir = db.path.parent / "backups" / "db"
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            dest = dest_dir / f"{db.path.stem}-pre-migrate-repair-{component}{applied}-{stamp}{db.path.suffix or '.db'}"
+            try:
+                db.backup_to(dest)
+                _prune_migration_snapshots(dest_dir, db.path.stem)
+            except (OSError, sqlite3.Error) as exc:
+                _log.error("Pre-repair database copy failed (%s); repairing without it", type(exc).__name__)
+        with db.transaction() as conn:
+            for table, column, statement in missing_columns(conn, migrations, applied):
+                conn.execute(statement)
+                repaired.append(f"{table}.{column}")
+    if repaired:
+        _log.warning("Repaired %s schema v%d: added missing column(s) %s", component, applied, ", ".join(repaired))
+    return repaired
+
+
 def ensure_memory_schema(db: Database) -> int:
     version = db.ensure_schema(MEMORY_COMPONENT, MEMORY_MIGRATIONS)
     try:
@@ -536,7 +589,9 @@ def ensure_workflow_schema(db: Database) -> int:
 
 
 def ensure_reminder_schema(db: Database) -> int:
-    return db.ensure_schema(REMINDERS_COMPONENT, REMINDER_MIGRATIONS)
+    version = db.ensure_schema(REMINDERS_COMPONENT, REMINDER_MIGRATIONS)
+    repair_missing_columns(db, REMINDERS_COMPONENT, REMINDER_MIGRATIONS)
+    return version
 
 
 def sqlite_memory_enabled() -> bool:

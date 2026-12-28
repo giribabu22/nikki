@@ -559,8 +559,7 @@ def _shell(action: AgentAction, policy: Optional[AgentPolicy] = None) -> PolicyD
         return _never("That shell command is blocked for safety.", "forbidden_command")
     if tier == "read":
         return _allow(ActionClass.READ, f"Running read-only command '{cmd[:80]}'.", "shell_read")
-    preview = cmd[:100] + ("..." if len(cmd) > 100 else "")
-    return _ask(ActionClass.SYSTEM, f"Run shell command '{preview}'?", "shell_exec")
+    return _ask(ActionClass.SYSTEM, f"Run shell command '{cmd}'?", "shell_exec")
 
 
 def _files(action: AgentAction, policy: Optional[AgentPolicy] = None) -> PolicyDecision:

@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="17" time="2.377" timestamp="2026-12-24T12:53:05.391405+05:30" hostname="prem"><testcase classname="tests.test_p6r5_install_update_safety" name="test_validate_packaging_files_requires_env_and_data_exclusions" time="1.071"><failure message="FileNotFoundError: [Errno 2] No such file or directory: 'C:\\Users\\durga\\AppData\\Local\\Temp\\claude\\s\\185630680465\\scratchpad\\p6r6\\bt_pkg\\test_validate_packaging_files_0\\ok\\nikki\\core\\version.py'">tmp_path = WindowsPath('C:/Users/durga/AppData/Local/Temp/claude/s/185630680465/scratchpad/p6r6/bt_pkg/test_validate_packaging_files_0')
+
+    def test_validate_packaging_files_requires_env_and_data_exclusions(tmp_path):
+        ok_root = tmp_path / "ok"
+        _make_minimal_packaging_root(ok_root, installer_excl=_FULL_EXCL, slim_excl=_FULL_EXCL)
+&gt;       assert validate_packaging_files(ok_root) == []
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_p6r5_install_update_safety.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+scripts\build_package.py:207: in validate_packaging_files
+    errors: list[str] = version_errors(root)
+                        ^^^^^^^^^^^^^^^^^^^^
+scripts\build_package.py:457: in version_errors
+    version = _get_version_str(root)
+              ^^^^^^^^^^^^^^^^^^^^^^
+scripts\build_package.py:448: in _get_version_str
+    text = (root / "nikki" / "core" / "version.py").read_text(encoding="utf-8")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+..\..\..\AppData\Roaming\uv\python\cpython-3.11-windows-x86_64-none\Lib\pathlib.py:1058: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = WindowsPath('C:/Users/durga/AppData/Local/Temp/claude/s/185630680465/scratchpad/p6r6/bt_pkg/test_validate_packaging_files_0/ok/nikki/core/version.py')
+mode = 'r', buffering = -1, encoding = 'utf-8', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+&gt;       return io.open(self, mode, buffering, encoding, errors, newline)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: 'C:\\Users\\durga\\AppData\\Local\\Temp\\claude\\s\\185630680465\\scratchpad\\p6r6\\bt_pkg\\test_validate_packaging_files_0\\ok\\nikki\\core\\version.py'
+
+..\..\..\AppData\Roaming\uv\python\cpython-3.11-windows-x86_64-none\Lib\pathlib.py:1044: FileNotFoundError</failure></testcase><testcase classname="tests.test_p6r5_install_update_safety" name="test_check_for_update_rejects_http_unless_explicitly_allowed" time="0.005" /><testcase classname="tests.test_p6r5_install_update_safety" name="test_download_update_enforces_sha256_sanitizes_name_and_cleans_partial" time="0.033" /><testcase classname="tests.test_p6r5_install_update_safety" name="test_backup_and_rollback_user_data_preserves_existing_state" time="0.080" /><testcase classname="tests.test_p6r5_install_update_safety" name="test_backup_refuses_corrupt_database" time="0.005" /><testcase classname="tests.test_p6r5_install_update_safety" name="test_rollback_rejects_tampered_checksum_and_traversal_without_modifying_target" time="0.067" /><testcase classname="tests.test_p6r5_install_update_safety" name="test_non_admin_writable_root_handles_spaces_and_readonly_exe_dir" time="0.004" /><testcase classname="tests.test_p6r5_install_update_safety" name="test_populate_bundle_extras_strips_stale_user_data" time="0.009" /><testcase classname="tests.test_slim_build_guard" name="test_clean_slim_bundle_passes" time="0.004" /><testcase classname="tests.test_slim_build_guard" name="test_heavy_package_in_slim_bundle_fails" time="0.005" /><testcase classname="tests.test_slim_build_guard" name="test_slim_bundle_over_budget_fails" time="0.005" /><testcase classname="tests.test_slim_build_guard" name="test_slim_setup_over_budget_fails" time="0.003" /><testcase classname="tests.test_slim_build_guard" name="test_slim_spec_must_exclude_heavy_packages" time="0.008"><failure message="FileNotFoundError: [Errno 2] No such file or directory: 'C:\\Users\\durga\\AppData\\Local\\Temp\\claude\\s\\185630680465\\scratchpad\\p6r6\\bt_pkg\\test_slim_spec_must_exclude_he0\\root\\nikki\\core\\version.py'">tmp_path = WindowsPath('C:/Users/durga/AppData/Local/Temp/claude/s/185630680465/scratchpad/p6r6/bt_pkg/test_slim_spec_must_exclude_he0')
+
+    def test_slim_spec_must_exclude_heavy_packages(tmp_path):
+        root = Path(__file__).resolve().parent.parent
+        assert validate_packaging_files(root) == []
+        fake = tmp_path / "root"
+        (fake / "packaging").mkdir(parents=True)
+        for name in ("nikki.spec", "Package.appxmanifest", "nikki.entitlements"):
+            (fake / "packaging" / name).write_bytes((root / "packaging" / name).read_bytes())
+        slim = (root / "packaging" / "nikki_slim.spec").read_text(encoding="utf-8")
+        (fake / "packaging" / "nikki_slim.spec").write_text(slim.replace('    "mediapipe",\n', "", 1), encoding="utf-8")
+&gt;       errors = validate_packaging_files(fake)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_slim_build_guard.py:51: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+scripts\build_package.py:207: in validate_packaging_files
+    errors: list[str] = version_errors(root)
+                        ^^^^^^^^^^^^^^^^^^^^
+scripts\build_package.py:457: in version_errors
+    version = _get_version_str(root)
+              ^^^^^^^^^^^^^^^^^^^^^^
+scripts\build_package.py:448: in _get_version_str
+    text = (root / "nikki" / "core" / "version.py").read_text(encoding="utf-8")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+..\..\..\AppData\Roaming\uv\python\cpython-3.11-windows-x86_64-none\Lib\pathlib.py:1058: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = WindowsPath('C:/Users/durga/AppData/Local/Temp/claude/s/185630680465/scratchpad/p6r6/bt_pkg/test_slim_spec_must_exclude_he0/root/nikki/core/version.py')
+mode = 'r', buffering = -1, encoding = 'utf-8', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+&gt;       return io.open(self, mode, buffering, encoding, errors, newline)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: 'C:\\Users\\durga\\AppData\\Local\\Temp\\claude\\s\\185630680465\\scratchpad\\p6r6\\bt_pkg\\test_slim_spec_must_exclude_he0\\root\\nikki\\core\\version.py'
+
+..\..\..\AppData\Roaming\uv\python\cpython-3.11-windows-x86_64-none\Lib\pathlib.py:1044: FileNotFoundError</failure></testcase><testcase classname="tests.test_build_version" name="test_build_reads_the_real_version_without_importing_nikki" time="0.098" /><testcase classname="tests.test_build_version" name="test_every_version_file_matches_the_app_version" time="0.002" /><testcase classname="tests.test_build_version" name="test_a_tag_that_does_not_match_the_version_is_an_error" time="0.003" /><testcase classname="tests.test_build_version" name="test_a_forgotten_version_file_is_an_error" time="0.014" /></testsuite></testsuites>

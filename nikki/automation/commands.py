@@ -45,7 +45,7 @@ def _config_owner_name() -> str:
     return config.owner_name()
 from nikki.ai.semantic_memory import extract_passive_facts, passive_memory_enabled
 from nikki.core.state import NikkiState
-from nikki.core.intents import ActionResult, REGISTRY, _note_action, audit_intent, outcome_of, permission_refusal, respond, Risk
+from nikki.core.intents import ActionResult, REGISTRY, _note_action, audit_intent, audited_text, outcome_of, permission_refusal, respond, Risk
 from nikki.automation import active_context, command_intents, learning_intents, planning_intents, web_goal
 from nikki.agent import intents as agent_intents
 
@@ -1381,7 +1381,7 @@ def _answer_confirm(spoken_text: str, text: str, thread, state: NikkiState) -> s
                     respond(state, refusal, source=source)
                     return "no"
                 res = intent.handler(state, orig_text, browser=browser, match_info=match_info, source=source, **request)
-                audit_intent(intent, orig_text, source, outcome_of(res), confirmed=True)
+                audit_intent(intent, audited_text(res, orig_text), source, outcome_of(res), confirmed=True)
                 if intent.risk == Risk.HIGH:
                     # Keep "run that again" from repeating a confirmed destructive action.
                     _note_action(state, intent, orig_text, res, source)

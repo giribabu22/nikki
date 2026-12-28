@@ -454,7 +454,12 @@ def _get_version_str(root: Path = ROOT) -> str:
 
 def version_errors(root: Path = ROOT, env: dict | None = None) -> list[str]:
     env = os.environ if env is None else env
-    version = _get_version_str(root)
+    try:
+        version = _get_version_str(root)
+    except OSError:
+        return ["Missing or unreadable nikki/core/version.py: the release version cannot be checked"]
+    except RuntimeError as exc:
+        return [str(exc)]
     errors = []
     for rel, pattern, suffix in _VERSION_FILES:
         path = root / rel

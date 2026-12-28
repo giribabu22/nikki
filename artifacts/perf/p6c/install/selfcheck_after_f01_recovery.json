@@ -1,0 +1,83 @@
+{
+  "schema": "nikki-self-check/1",
+  "app_version": "4.2.2",
+  "checked_at": "2026-12-26T01:29:58",
+  "frozen": true,
+  "python": "3.11.15",
+  "os": {
+    "platform": "win32",
+    "release": "10",
+    "version": "10.0.26300",
+    "build": 26300,
+    "machine": "AMD64"
+  },
+  "elevated": false,
+  "paths": {
+    "executable": "C:\\Users\\durga\\AppData\\Local\\Temp\\claude\\s\\185630680465\\scratchpad\\p6c\\Install Root (P6 C) Ã¼ & co\\Nikki Test\\Nikki.exe",
+    "bundle_root": "C:\\Users\\durga\\AppData\\Local\\Temp\\claude\\s\\185630680465\\scratchpad\\p6c\\Install Root (P6 C) Ã¼ & co\\Nikki Test\\_internal",
+    "writable_root": "C:\\Users\\durga\\AppData\\Local\\Temp\\claude\\s\\185630680465\\scratchpad\\p6c\\Local App Data (test user)\\Nikki",
+    "data_dir": "C:\\Users\\durga\\AppData\\Local\\Temp\\claude\\s\\185630680465\\scratchpad\\p6c\\Local App Data (test user)\\Nikki\\data",
+    "has_space": true,
+    "non_ascii": true
+  },
+  "env_file": {
+    "present": true,
+    "readable": true,
+    "keys": 3,
+    "unparsed_lines": []
+  },
+  "template_present": true,
+  "pending_update": false,
+  "first_run": {
+    "setup_done": true,
+    "voice_model_downloaded": false
+  },
+  "checks": {
+    "data_dir_writable": {
+      "ok": true,
+      "detail": "writable"
+    },
+    "database": {
+      "present": true,
+      "ok": true,
+      "detail": "ok",
+      "schema": {
+        "memory": {
+          "version": 2,
+          "app_expects": 2,
+          "state": "current"
+        },
+        "workflows": {
+          "version": 1,
+          "app_expects": 1,
+          "state": "current"
+        },
+        "reminders": {
+          "version": 4,
+          "app_expects": 4,
+          "state": "current"
+        }
+      }
+    },
+    "required_modules": {
+      "ok": true,
+      "missing": []
+    }
+  },
+  "optional_modules": {
+    "sounddevice": true,
+    "faster_whisper": true,
+    "onnxruntime": true,
+    "phonemizer": false,
+    "cv2": false,
+    "mediapipe": false,
+    "playwright": false,
+    "fastapi": true,
+    "uvicorn": true,
+    "mcp": true,
+    "pyautogui": true,
+    "uiautomation": true,
+    "win32api": true
+  },
+  "ok": true
+}

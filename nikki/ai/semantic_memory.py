@@ -580,6 +580,12 @@ class SemanticMemoryStore:
         said: str | None = None,
         correction: bool = False,
     ) -> Resolution:
+        from nikki.core.redact import sensitive_kind
+
+        label = str(predicate).replace("_", " ")
+        if sensitive_kind(f"{label} is {value}") or sensitive_kind(str(value)) or (said and sensitive_kind(said)):
+            debug_log.log("memory", action="semantic_refused_sensitive", subject=subject, predicate=predicate)
+            return Resolution("blank", predicate=predicate)
         ts = now if now is not None else time.time()
         resolution = self._mutate(
             subject,

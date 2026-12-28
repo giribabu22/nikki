@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="9" time="68.168" timestamp="2026-12-24T11:53:23.460554+05:30" hostname="prem"><testcase classname="tests.scenarios.test_scenarios_suite" name="test_scenario_passes[file_recycle_approved]" time="10.560"><failure message="AssertionError: runner did not finish&#10;assert False&#10; +  where False = join(10)&#10; +    where join = &lt;nikki.agent.task_runner.TaskRunner object at 0x000001DC0A730050&gt;.join">scenario = Scenario(id='file_recycle_approved', domain='files', goal='delete trash.txt in Documents', check=&lt;function build_scenarios.&lt;locals&gt;.f_recycle_with_approval at 0x000001DC7FE71F80&gt;)
+tmp_path = WindowsPath('C:/Users/durga/AppData/Local/Temp/claude/s/185630680465/scratchpad/p6r6/bt_new9/test_scenario_passes_file_recy0')
+request = &lt;FixtureRequest for &lt;Function test_scenario_passes[file_recycle_approved]&gt;&gt;
+
+    @pytest.mark.parametrize("scenario", SCENARIOS, ids=[s.id for s in SCENARIOS])
+    def test_scenario_passes(scenario, tmp_path, request):
+        if scenario.domain in {"web", "mixed"}:
+            request.getfixturevalue("web_task_permission")
+            request.getfixturevalue("network_lookup_permission")
+        ctx = {"tmp": tmp_path, "n": 0}
+&gt;       ok, detail = scenario.check(ctx)
+                     ^^^^^^^^^^^^^^^^^^^
+
+tests\scenarios\test_scenarios_suite.py:23: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\scenarios\catalog.py:384: in f_recycle_with_approval
+    view = _run_task(ctx, "delete trash.txt in Documents",
+tests\scenarios\catalog.py:68: in _run_task
+    return run(runner, goal=goal)
+           ^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+runner = &lt;nikki.agent.task_runner.TaskRunner object at 0x000001DC0A730050&gt;
+goal = 'delete trash.txt in Documents'
+
+    def run(runner, goal="fill the checkout form on shop.example.test"):
+        runner.start(goal)
+&gt;       assert runner.join(10), "runner did not finish"
+E       AssertionError: runner did not finish
+E       assert False
+E        +  where False = join(10)
+E        +    where join = &lt;nikki.agent.task_runner.TaskRunner object at 0x000001DC0A730050&gt;.join
+
+tests\test_agent_task_runner.py:147: AssertionError</failure></testcase><testcase classname="tests.scenarios.test_scenarios_suite" name="test_scenario_passes[mixed_arg_retry]" time="8.197" /><testcase classname="tests.test_agent_follow_ups" name="test_research_something_instead_drops_the_current_task" time="0.196" /><testcase classname="tests.test_agent_idle_close" name="test_a_new_task_cancels_the_close" time="0.502" /><testcase classname="tests.test_agent_injection" name="test_page_text_cannot_fake_a_tool_call_or_close_its_wrapper" time="10.437" /><testcase classname="tests.test_agent_injection" name="test_redirect_to_this_computer_is_blocked" time="2.868" /><testcase classname="tests.test_agent_milestones" name="test_chip_follows_the_task_and_its_buttons_control_it" time="0.970" /><testcase classname="tests.test_unified_behaviour" name="test_the_mouth_moves_only_while_her_voice_is_playing" time="0.004" /><testcase classname="tests.test_perf_baseline" name="test_the_tree_records_the_harness_as_its_owner" time="26.073"><failure message="PermissionError: [WinError 5] Access is denied: 'C:\\Users\\durga\\AppData\\Local\\Temp\\nikki-perf-8afqsjq3\\tree\\_perf_boot.py'">tmp_path = WindowsPath('C:/Users/durga/AppData/Local/Temp/claude/s/185630680465/scratchpad/p6r6/bt_new9/test_the_tree_records_the_harn0')
+
+    def test_the_tree_records_the_harness_as_its_owner(tmp_path):
+        src, env, data = _fake_install(tmp_path)
+        tree = perf.prepare_tree(src, link_models=False, env_file=env, data_dir=data)
+        try:
+            assert perf._owner_alive(tree.scratch) is True
+&gt;           assert perf.stale_trees(tree.scratch.parent, processes=[]).count(tree.scratch) == 0
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_perf_baseline.py:158: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+scripts\perf_baseline.py:546: in stale_trees
+    if not (scratch / "tree" / "_perf_boot.py").is_file():
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+..\..\..\AppData\Roaming\uv\python\cpython-3.11-windows-x86_64-none\Lib\pathlib.py:1267: in is_file
+    return S_ISREG(self.stat().st_mode)
+                   ^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = WindowsPath('C:/Users/durga/AppData/Local/Temp/nikki-perf-8afqsjq3/tree/_perf_boot.py')
+follow_symlinks = True
+
+    def stat(self, *, follow_symlinks=True):
+        """
+        Return the result of the stat() system call on this path, like
+        os.stat() does.
+        """
+&gt;       return os.stat(self, follow_symlinks=follow_symlinks)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       PermissionError: [WinError 5] Access is denied: 'C:\\Users\\durga\\AppData\\Local\\Temp\\nikki-perf-8afqsjq3\\tree\\_perf_boot.py'
+
+..\..\..\AppData\Roaming\uv\python\cpython-3.11-windows-x86_64-none\Lib\pathlib.py:1013: PermissionError</failure></testcase></testsuite></testsuites>

@@ -1,0 +1,74 @@
+name: Clean Windows install, upgrade and rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      old_tag:
+        description: "Release tag whose Slim installer is the previous version"
+        required: false
+        default: "v4.1.1"
+        type: string
+  push:
+    branches:
+      - "ci/p6-install-test"
+
+permissions:
+  contents: read
+
+jobs:
+  install-matrix:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      OLD_TAG: ${{ inputs.old_tag || 'v4.1.1' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+      - name: Validate packaging
+        run: python scripts/build_package.py --format check
+      - name: Phase 6 regression tests
+        run: python -m pytest tests/test_p6_completion.py tests/test_f09_reminder_schema_drift.py tests/test_p6_key_migration.py -q -p no:cacheprovider
+      - name: Build the Slim installer from this commit
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+          python scripts/build_package.py --format inno --slim
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $new = Get-ChildItem dist -Filter "Nikki_Slim_Setup_v*.exe" | Select-Object -First 1
+          $ver = (Select-String -Path nikki/core/version.py -Pattern 'APP_VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          "NEW_SETUP=$($new.FullName)" >> $env:GITHUB_ENV
+          "NEW_VERSION=$ver" >> $env:GITHUB_ENV
+      - name: Download the previous published installer
+        shell: pwsh
+        run: |
+          $rel = Invoke-RestMethod "https://api.github.com/repos/${{ github.repository }}/releases/tags/$env:OLD_TAG"
+          $asset = $rel.assets | Where-Object { $_.name -like "Nikki_Slim_Setup_v*.exe" } | Select-Object -First 1
+          if ($null -eq $asset) { throw "no Slim installer on $env:OLD_TAG" }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\old" | Out-Null
+          $path = "$env:RUNNER_TEMP\old\$($asset.name)"
+          Invoke-WebRequest $asset.browser_download_url -OutFile $path
+          $ver = $env:OLD_TAG.TrimStart("v")
+          if ($asset.name -match "_v([0-9.]+)\.exe$") { $ver = $Matches[1] }
+          "OLD_SETUP=$path" >> $env:GITHUB_ENV
+          "OLD_VERSION=$ver" >> $env:GITHUB_ENV
+          "Previous installer: $($asset.name) ($([int]($asset.size / 1MB)) MB), app version $ver"
+      - name: Install matrix
+        shell: pwsh
+        run: |
+          ./scripts/ci/p6_install_matrix.ps1 -OldSetup $env:OLD_SETUP -NewSetup $env:NEW_SETUP `
+            -OldVersion $env:OLD_VERSION -NewVersion $env:NEW_VERSION -OutDir "$env:RUNNER_TEMP\p6ci"
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p6-clean-install-evidence
+          path: ${{ runner.temp }}\p6ci

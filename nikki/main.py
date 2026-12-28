@@ -361,9 +361,12 @@ def main() -> None:
         app_log.setup()
         _settle_pending_update()
         crash_reporter.get_reporter().install()
-        keystore.migrate_env_key()
-        keystore.migrate_env_key(name=keystore.PASSPHRASE_KEY)
+        keystore.migrate_all_env_secrets()
         keystore.load_into_environ()
+
+        ui_splash.step("Checking her memory…", 10)
+        if not _check_database_on_startup():
+            sys.exit(1)
 
         ui_splash.step("Checking your setup…", 15)
         _run_bootstrapper_if_needed()
@@ -404,12 +407,64 @@ def main() -> None:
                 local_brain.stop()
             except Exception:
                 pass
+            try:
+                single_instance._release()
+            except Exception:
+                pass
     except SystemExit:
         raise
     except Exception as exc:
         _report_startup_crash(exc)
         sys.exit(1)
     os._exit(0)
+
+
+def _show_startup_notice(title: str, text: str, *, error: bool) -> None:
+    print(f"Nikki: {text}", file=sys.stderr if error else sys.stdout, flush=True)
+    try:
+        from PySide6.QtWidgets import QApplication, QMessageBox
+
+        if QApplication.instance() is not None:
+            try:
+                from nikki.ui import ui_splash
+
+                splash = ui_splash.current()
+                if splash is not None:
+                    splash.hide()
+            except Exception:
+                pass
+            (QMessageBox.critical if error else QMessageBox.warning)(None, title, text)
+            return
+    except Exception:
+        pass
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            ctypes.windll.user32.MessageBoxW(0, text, title, 0x10 if error else 0x30)
+        except Exception:
+            pass
+
+
+def _check_database_on_startup() -> bool:
+    from nikki.core import app_log, db, db_recovery
+
+    if not db.sqlite_memory_enabled():
+        return True
+    try:
+        outcome = db_recovery.check_and_recover()
+    except Exception as exc:
+        app_log.get("db").error("Startup database check failed (%s)", type(exc).__name__)
+        return True
+    if outcome.needs_notice:
+        _show_startup_notice(
+            "Nikki can't start" if not outcome.usable else "Nikki recovered her memory",
+            outcome.message(),
+            error=not outcome.usable,
+        )
+    if outcome.usable:
+        db_recovery.save_last_good_in_background()
+    return outcome.usable
 
 
 def _settle_pending_update() -> dict | None:

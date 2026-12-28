@@ -45,6 +45,80 @@ _PS_ENV_TABLE_RE = re.compile(
 )
 
 
+REDACTED_SENSITIVE = "[redacted]"
+_SENSITIVE_NOUN = (
+    r"(?:pass\s*word|passwd|passcode|pass\s*phrase|pin(?:\s*(?:code|number))?|"
+    r"cvv2?|cvc2?|security\s+code|otp|one[\s-]*time\s+(?:pass\s*word|code|pin)|"
+    r"verification\s+code|login\s+code|"
+    r"(?:credit|debit|bank|atm)?\s*card\s+(?:number|no\.?)|"
+    r"(?:bank\s+)?account\s+(?:number|no\.?)|routing\s+number|iban|sort\s+code|"
+    r"aadhaar(?:\s+number)?|ssn|social\s+security\s+number|net\s*banking\s+(?:id|password))"
+)
+_SENSITIVE_PHRASE_RE = re.compile(
+    rf"(?i)(\b{_SENSITIVE_NOUN}\b(?:\s+(?:for|of|to|on)\s+[\w.@-]+(?:\s+[\w.@-]+)?)?"
+    r"\s*(?:is|are|was|=|:|-|will\s+be|would\s+be)\s*)"
+    r"(?!(?:not|wrong|incorrect|correct|right|weak|strong|expired|too|the|a|an|same|different|changed|"
+    r"working|invalid|missing|saved|required|needed|empty|blank|reset|locked|stored|forgotten|what|where"
+    r")\b|\[redacted\])"
+    r"([\"'“‘][^\"'”’\n]{1,80}[\"'”’]|[^\s,;\"'”’]+(?:\s+\d[\d\s-]{2,}\d)?)"
+)
+_CARD_CANDIDATE_RE = re.compile(r"(?<![\d.])([3-6]\d{2,3}(?:[ -]?\d{2,4}){2,5})(?![\d.])")
+_CVV_RE = re.compile(r"(?i)\b(cvv2?|cvc2?)\s*[:#]?\s*(\d{3,4})\b")
+
+
+def _luhn_ok(digits: str) -> bool:
+    total = 0
+    for idx, ch in enumerate(reversed(digits)):
+        n = int(ch)
+        if idx % 2:
+            n *= 2
+            if n > 9:
+                n -= 9
+        total += n
+    return total % 10 == 0
+
+
+def _card_spans(text: str) -> list[tuple[int, int]]:
+    spans = []
+    for match in _CARD_CANDIDATE_RE.finditer(text):
+        digits = re.sub(r"\D", "", match.group(1))
+        if 13 <= len(digits) <= 19 and _luhn_ok(digits):
+            spans.append(match.span(1))
+    return spans
+
+
+def sensitive_kind(text: str) -> str | None:
+    """Name the kind of credential or payment detail in `text`, or None."""
+    value = str(text or "")
+    if _card_spans(value):
+        return "card number"
+    match = _SENSITIVE_PHRASE_RE.search(value) or _CVV_RE.search(value)
+    if not match:
+        return None
+    noun = match.group(1).lower()
+    if "card" in noun or "cvv" in noun or "cvc" in noun or "security code" in noun:
+        return "card detail"
+    if "account" in noun or "routing" in noun or "iban" in noun or "sort code" in noun:
+        return "bank account number"
+    if "aadhaar" in noun or "ssn" in noun or "social security" in noun:
+        return "ID number"
+    if "otp" in noun or "one" in noun or "verification" in noun or "login code" in noun:
+        return "one-time code"
+    if "pin" in noun:
+        return "PIN"
+    return "password"
+
+
+def redact_sensitive(text: str) -> str:
+    """Mask spoken credentials, PINs, one-time codes and card or account numbers."""
+    out = str(text or "")
+    spans = _card_spans(out)
+    for start, end in reversed(spans):
+        out = out[:start] + REDACTED_SENSITIVE + out[end:]
+    out = _CVV_RE.sub(lambda m: f"{m.group(1)} {REDACTED_SENSITIVE}", out)
+    return _SENSITIVE_PHRASE_RE.sub(lambda m: f"{m.group(1)}{REDACTED_SENSITIVE}", out)
+
+
 def is_secret_name(name: str) -> bool:
     upper = str(name).upper()
     if upper in KNOWN_SECRET_NAMES:

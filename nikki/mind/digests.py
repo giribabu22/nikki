@@ -10,6 +10,7 @@ today" / "forget everything"); prune_old on the journal never touches it.
 """
 from __future__ import annotations
 
+import re
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -151,6 +152,32 @@ class DigestStore:
         existed = path.exists()
         path.unlink(missing_ok=True)
         return int(existed)
+
+    def forget_matching(self, term: str, replacement: str = "[forgotten]") -> int:
+        needle = str(term or "").strip()
+        if not needle:
+            return 0
+        pattern = re.compile(re.escape(needle), re.IGNORECASE)
+
+        def scrub(value):
+            if isinstance(value, str):
+                return pattern.sub(replacement, value)
+            if isinstance(value, list):
+                return [scrub(v) for v in value]
+            if isinstance(value, dict):
+                return {pattern.sub(replacement, k) if isinstance(k, str) else k: scrub(v) for k, v in value.items()}
+            return value
+
+        changed = 0
+        for path in self._dir.glob("*.json"):
+            digest = load_json(path, None)
+            if digest is None:
+                continue
+            cleaned = scrub(digest)
+            if cleaned != digest:
+                save_json_atomic(path, cleaned)
+                changed += 1
+        return changed
 
     def forget_all(self) -> int:
         removed = 0

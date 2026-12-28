@@ -202,8 +202,14 @@ class IntentRegistry:
         return None
 
     @staticmethod
+    def _prompt_desc(desc: str) -> str:
+        if desc and desc[0].isupper() and (len(desc) < 2 or not desc[1].isupper()):
+            return desc[0].lower() + desc[1:]
+        return desc
+
+    @staticmethod
     def confirm_question(intent: Intent, text: str, match_info: dict[str, Any]) -> str | None:
-        desc = intent.description or intent.name.replace("_", " ").lower()
+        desc = IntentRegistry._prompt_desc(intent.description or intent.name.replace("_", " ").lower())
         default = f"Do you want me to {desc}?"
         if intent.confirm_prompt is None:
             return default
@@ -247,7 +253,7 @@ class IntentRegistry:
         ):
             q = self.confirm_question(intent, text, match_info)
             if require_confirmation and not q:
-                q = f"Do you want me to {intent.description or intent.name.lower()}?"
+                q = f"Do you want me to {IntentRegistry._prompt_desc(intent.description or intent.name.lower())}?"
         orchestrator = getattr(state, "orchestrator", None)
         trace = getattr(orchestrator, "trace", None)
         if q is not None:
@@ -282,7 +288,7 @@ class IntentRegistry:
             with scope:
                 try:
                     res = intent.handler(state, text, browser=browser, match_info=match_info, source=source, **request)
-                    audit_intent(intent, text, source, outcome_of(res), confirmed=confirmed)
+                    audit_intent(intent, audited_text(res, text), source, outcome_of(res), confirmed=confirmed)
                     _note_action(state, intent, text, res, source)
                     if res:
                         respond(state, res, source=source)
@@ -295,6 +301,12 @@ class IntentRegistry:
                     return failed
 
         return None
+
+
+def audited_text(res: Any, text: str) -> str:
+    data = getattr(res, "data", None)
+    replacement = data.get("audit_text") if isinstance(data, dict) else None
+    return replacement if isinstance(replacement, str) and replacement else text
 
 
 def outcome_of(res: Any) -> str:

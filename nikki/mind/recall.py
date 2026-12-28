@@ -12,6 +12,7 @@ are weighted by recency and importance across all stores.
 """
 from __future__ import annotations
 
+import logging
 import re
 import time
 from dataclasses import dataclass, field
@@ -24,6 +25,7 @@ from nikki.ai.session_journal import describe_minutes
 from nikki.core import memory_fts
 from nikki.mind import embed, embed_model
 
+_log = logging.getLogger(__name__)
 _JOURNAL_KINDS = ("action", "episode", "goal", "event")
 _RECENCY_HALF_LIFE_DAYS = 30.0
 _HISTORY_WEIGHT = 0.2
@@ -634,3 +636,79 @@ def forget_matching(state, topic: str) -> dict[str, int]:
         store = getattr(state, attr, None)
         counts[name] = store.forget_matching(topic) if store is not None else 0
     return counts
+
+
+def _state_dbs(state) -> list:
+    found = []
+    for attr in ("semantic_memory", "episodic_memory"):
+        db = getattr(getattr(state, attr, None), "_db", None)
+        if db is not None and all(db is not d for d in found):
+            found.append(db)
+    return found
+
+
+def _secure_delete(dbs: list, on: bool) -> list:
+    previous = []
+    for db in dbs:
+        try:
+            with db.lock:
+                previous.append(int(db.conn.execute("PRAGMA secure_delete").fetchone()[0]))
+                db.conn.execute(f"PRAGMA secure_delete = {1 if on else 0}")
+        except Exception:
+            previous.append(None)
+    return previous
+
+
+def forget_everywhere(state, topic: str) -> tuple[dict[str, int], dict[str, int]]:
+    """Forget `topic` from the stores, then purge what still mentions it:
+    the search index, transcripts, journal, digests and audit text. Audit
+    rows are redacted and resealed, and a deletion record is added."""
+    from nikki.core import audit
+
+    dbs = _state_dbs(state)
+    try:
+        audit_db = audit.log().db
+        if all(audit_db is not d for d in dbs):
+            dbs.append(audit_db)
+    except Exception:
+        pass
+    previous = _secure_delete(dbs, True)
+    residue: dict[str, int] = {}
+    try:
+        counts = forget_matching(state, topic)
+        conv = getattr(state, "conversation", None)
+        residue["conversation"] = conv.forget_matching(topic) if conv is not None and hasattr(conv, "forget_matching") else 0
+        try:
+            from nikki.ai import history
+
+            residue["transcript"] = history.forget_matching(topic)
+        except OSError:
+            residue["transcript"] = 0
+        journal = getattr(state, "journal", None)
+        residue["journal"] = journal.forget_matching(topic) if journal is not None and hasattr(journal, "forget_matching") else 0
+        digests = getattr(state, "digests", None)
+        residue["digests"] = digests.forget_matching(topic) if digests is not None and hasattr(digests, "forget_matching") else 0
+        try:
+            residue["audit"] = len(audit.log().redact_term(topic))
+        except Exception:
+            residue["audit"] = 0
+        for db in dbs:
+            memory_fts.purge_deleted(db)
+    finally:
+        for db, was in zip(dbs, previous):
+            if was is None:
+                continue
+            try:
+                with db.lock:
+                    db.conn.execute(f"PRAGMA secure_delete = {int(was)}")
+            except Exception:
+                pass
+    for db in dbs:
+        try:
+            with db.lock:
+                if not db.conn.in_transaction:
+                    db.conn.execute("VACUUM")
+                db.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except Exception as exc:
+            _log.warning("Forget compaction skipped (%s)", type(exc).__name__)
+    return counts, residue

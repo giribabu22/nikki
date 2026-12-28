@@ -25,10 +25,11 @@ from nikki.perception import win32_windows
 from nikki.perception.win32_windows import WindowInfo
 
 _APPS_ENV = "NIKKI_UI_APPS"
-DEFAULT_APPS = ("notepad", "explorer", "code", "windowsterminal", "powershell", "cmd", "pwsh")
+DEFAULT_APPS = ("notepad", "explorer", "code", "windowsterminal", "powershell", "cmd", "pwsh", "calculatorapp")
 
 BROWSERS = frozenset({"chrome", "msedge", "firefox", "brave", "opera", "vivaldi"})
 BLOCKED_PROCESSES = frozenset({"consent", "logonui", "credentialuibroker", "lockapp"})
+FRAME_HOST_STEM = "applicationframehost"
 
 LAUNCH_APP_STEMS: dict[str, tuple[str, ...]] = {
     "notepad": ("notepad",),
@@ -174,6 +175,9 @@ def check(
         if stem in BROWSERS:
             return ("browser", "That's a web browser. I don't click around inside browsers, "
                                "but ask me to search or play something and I'll use my own.")
+        if stem == FRAME_HOST_STEM:
+            return ("not_allowed", "I can't tell which app owns that window right now. "
+                                   "Bring it to the front and ask me again.")
         allowed = allowed_apps()
         if include_launch_policy or int(getattr(_agent_scope, "depth", 0)) > 0:
             allowed = allowed | policy_allowed_apps(getattr(_agent_scope, "policy", None))

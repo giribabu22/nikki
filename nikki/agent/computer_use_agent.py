@@ -36,7 +36,7 @@ from nikki.agent.overlay_tools import OverlayAdapter
 from nikki.agent.schemas import AgentAction, PlanStep, TaskStatus, Verdict
 from nikki.agent.task_runner import TaskRunner, UndoEntry
 from nikki.agent.verifier import Verifier
-from nikki.core import config, debug_log, lifecycle, permissions
+from nikki.core import debug_log, lifecycle, permissions
 from nikki.core.lifecycle import State
 from nikki.core.mcp.client import MCPClient
 from nikki.perception import capture, win32_windows

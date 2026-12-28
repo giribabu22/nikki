@@ -1,8 +1,10 @@
 # P6-R6 — Complete Final Production Validation
 
-Date: 2026-12-24 · Repository HEAD: `689e0881` (branch `main`) · Host: Windows 11 Home 10.0.26300, i7-13650HX (14C/20T), 31.7 GB RAM, RTX 4060 Laptop 8 GB, Python 3.11.15, non-admin user
+Date: 2026-12-24 · Validation started at HEAD `689e0881` and ended at HEAD `0293b1a8` (branch `main`) · Host: Windows 11 Home 10.0.26300, i7-13650HX (14C/20T), 31.7 GB RAM, RTX 4060 Laptop 8 GB, Python 3.11.15, non-admin user
 
-Status: **validation complete for everything that can run on this host; awaiting the owner's decision.** This document does not approve Phase 6, does not declare Nikki production-ready, and nothing was committed or pushed.
+Status: **validation complete for everything that can run on this host; awaiting the owner's decision.** This document does not approve Phase 6, does not declare Nikki production-ready, and neither validation agent committed or pushed anything.
+
+During the pass, the owner's account committed and pushed `5a8b2539` and `75c5b436` (which include the P6-R6 fixes, tests and a draft of this document), then released v4.2.0 (`f03621f3`) and v4.2.2 (`0293b1a8`). Those commits and releases are not a production approval of Phase 6, and this assessment does not change because of them.
 
 Two agents worked on this pass. Codex started it, applied the F-07 fix and produced the evidence in `artifacts/perf/p6r6/revalidation/`, then stopped partway. Claude continued from there. Every result below says which agent produced it.
 
@@ -36,7 +38,11 @@ A production release still has these blockers:
 2. **P-1 (Medium, privacy).** "Remember that my bank password is …" is stored as an ordinary memory and read back verbatim. It also lands in the conversation log, the history files and the audit log.
 3. **P-2 (Medium, privacy).** After "forget", the text can still be recovered from FTS5 segment data, `audit_log`, `conversation.jsonl` and the history files.
 4. **D-1 (Medium).** Nikki can launch Windows 11 packaged apps (Calculator and similar) but cannot act inside them, because their window belongs to `ApplicationFrameHost.exe`.
-5. **The release cannot be reproduced from a commit.** All Phase 6 work is uncommitted, in a working tree and index shared with Codex (P6-10).
+5. **Release hygiene.**
+   - P6-10 (release not reproducible from a commit) is resolved: the owner's commits put Phase 6 in history.
+   - v4.2.0 and v4.2.2 were released while this assessment was C.
+   - H-1: 6,956 Codex temp files under `.codex-tmp/` were pushed.
+   - REL-1: v4.2.2 made `validate_packaging_files` read `nikki/core/version.py` unconditionally, which breaks 2 packaging tests.
 6. **Performance targets are unmet:**
    - The 3D avatar freezes the window for 12.6–16.6 s inside the app (3.1–4.4 s standalone).
    - Nothing measured fits the 2 GB target.
@@ -47,9 +53,18 @@ A protected file changed during this pass. `.env` was overwritten at 03:20:20 wi
 
 ## 2. Repository and Git state
 
-- HEAD `689e0881` on `main`, a merge of `origin/main`. Below it is `59c69538` (classic 2D avatar).
-- **Shared index.** Codex has staged a large change set: `.codex-tmp/`, `artifacts/`, `datasets/`, many documents, and many files under `nikki/` and `tests/`. Most P6-R1 to P6-R5 work is staged by Codex, with later edits unstaged on top. Nothing from Phase 6 is committed.
-- **Unstaged edits from P6-R5** (01:33–01:39): `packaging/installer.iss`, `packaging/installer_slim.iss`, `scripts/build_package.py`, `nikki/core/config.py`, `nikki/core/env_file.py`, `tests/test_p6r5_install_update_safety.py`, `tests/test_p6r5_update_recovery.py`.
+- **At the start:** HEAD `689e0881` on `main`, a merge of `origin/main`; below it is `59c69538` (classic 2D avatar). Codex had staged a large change set in the shared index (`.codex-tmp/`, `artifacts/`, `datasets/`, documents, many files under `nikki/` and `tests/`). Nothing from Phase 6 was committed.
+- **During the pass**, the owner's account (`giribabu22`) made and pushed four commits:
+
+  | Commit | Time | Message | Content |
+  |---|---|---|---|
+  | `5a8b2539` | 03:02 | "dddd" | P6-R1 to P6-R5 work, Codex's P6-R6 files, `.codex-tmp/` |
+  | `75c5b436` | 03:43 | "ssssssssssss" | Claude's P6-R6 fixes and tests, and a draft of this document |
+  | `f03621f3` | 11:55 | v4.2.0 | Release |
+  | `0293b1a8` | 12:42 | v4.2.2 | Release; real version in package names (introduces REL-1) |
+
+- **At the end:** HEAD and `origin/main` are both `0293b1a8`. The only local changes are this document's later edits and untracked evidence files in `artifacts/perf/p6r6/`.
+- **P6-R5 edits that were unstaged at the start** (01:33–01:39; since committed by the owner's account): `packaging/installer.iss`, `packaging/installer_slim.iss`, `scripts/build_package.py`, `nikki/core/config.py`, `nikki/core/env_file.py`, `tests/test_p6r5_install_update_safety.py`, `tests/test_p6r5_update_recovery.py`.
 - **Codex in P6-R6:**
   - `nikki/core/install_check.py`: the F-07 fix, plus reading `.env` as `utf-8-sig`.
   - New, untracked: `tests/test_p6r6_production_validation.py`, `scripts/p6r6_evidence.py`, `scripts/p6r6_run_checks.py`, `scripts/p6r6_static_inventory.py`, `scripts/p6r6_live_validation.py`, and `artifacts/perf/p6r6/revalidation/`.
@@ -455,7 +470,69 @@ Every scenario used isolated data roots.
 
 ## 16. Regression results
 
-SUITE_RESULTS_PLACEHOLDER
+All runs by Claude used `QT_QPA_PLATFORM=offscreen` with `--basetemp` in the session scratch folder, outside the repository. `tests/test_every_intent.py` was always run on its own.
+
+| Run | Tests | Passed | Failed | Errors | Skipped | Time |
+|---|---|---|---|---|---|---|
+| P5-R12 baseline | 8,276 | — | 23 | 5 | 27 | — |
+| P6-R6 before fixes (Claude) | 8,381 | 8,330 | 25 | 0 | 26 | 565 s |
+| P6-R6 before fixes (Codex, includes every-intent, basetemp inside the repo) | 8,929 | 8,874 | 29 | 0 | 23 + 3 xfail | 630 s |
+| **After fixes, run 1** (heavy host load) | 8,434 | 8,375 | 28 | 5 | 26 | 1,345 s |
+| **After fixes, run 2** | **8,438** | **8,388** | **24** | **0** | **26** | 692 s |
+| `test_every_intent.py` after fixes | 548 | 548 | 0 | 0 | 0 | 15.8 s |
+| `test_every_intent.py` baseline | 548 | 548 | 0 | 0 | 0 | 18.4 s |
+| Focused remediation rerun | 279 | 279 | 0 | 0 | 0 | 39.8 s |
+
+**Failures in both post-fix runs (22):**
+
+- **17 pre-existing** (also failing in P5-R12):
+  - `conversation_benchmark` frozen hash;
+  - `dashboard` three tabs;
+  - `day7` `.env.example` (see A-4);
+  - `dialogue_classifier`: scaffold h2 and h4, shadow v6, train ×2;
+  - `preference_recall` json and sqlite;
+  - `review_workflow` m5 and v4;
+  - `routing_eval` timer ×2;
+  - `screen_inspector`;
+  - `training_pipeline` ×2.
+- **4 environment failures, already seen in Claude's first run:**
+  - `startup_optimization_r13` 3D async init (timing under load);
+  - `suggestion_flow` ×2 (counts the real `~/Downloads`);
+  - `e2e_live_skydive` (UIA walk of the foreground VS Code window takes 3.7–4.2 s).
+- **1 environment failure, T-5:** `perf_baseline::test_the_tree_records_the_harness_as_its_owner`. Access is denied to a stale `%TEMP%\nikki-perf-8afqsjq3` tree left by Codex's 02:46 live run. It fails the same way when run alone. The tree was not deleted, because it is not Claude's.
+
+**Intermittent (failed in run 1, passed in run 2): 11.**
+
+- `scenarios[file_runner_rename]`, `[file_recycle_approved]` and `[mixed_arg_retry]`, and `agent_control_skydive` undo: runner joins of 5–10 s, while each UIA snapshot takes 3.7–4.2 s.
+- `tts_lazy_import` (pre-existing).
+- `unified_behaviour::test_the_mouth_moves…`: passes when run alone.
+- **Five teardown errors (T-4)** in `agent_follow_ups`, `agent_idle_close`, `agent_injection` ×2 and `agent_milestones`: "test made real HTTP requests: get …kokoro-v1.0.onnx".
+  - The suite's guard blocked the request, so nothing was downloaded.
+  - The P5-R12 baseline has the same five errors with the same URL, so this is a pre-existing background voice-load leak between tests that shows up under load.
+  - It did not reproduce with the 735 `test_agent_*` tests together, or with the 195 tests that run before them.
+
+**Failures only in run 2 (2), REL-1.** `test_p6r5_install_update_safety::test_validate_packaging_files_requires_env_and_data_exclusions` and `test_slim_build_guard::test_slim_spec_must_exclude_heavy_packages` fail with `FileNotFoundError: …\nikki\core\version.py`.
+
+- Cause: release commit `0293b1a8` (v4.2.2, 12:42, committed during run 2) made `build_package.validate_packaging_files` call `version_errors(root)`, which reads `root/nikki/core/version.py` unconditionally.
+- These tests' temporary package roots don't contain that file, so validation crashes instead of reporting an error.
+- It reproduces deterministically (`pkg2.xml`: 2 of 17 fail). It is not caused by P6-R6.
+
+**Fixed against Claude's first run:** `test_day6_proactive_focus::test_triggers_propose_logged_respects_deep_focus_and_meeting` (F-08). It now passes at night.
+
+**Codex's six basetemp failures do not occur with an outside basetemp (T-3):** `agent_files_a5` ×2, `agent_shell` working-directory confinement, `projects` ×3. The seventh failure in Codex's run, `test_recall_commands`, is T-1.
+
+**Categories (after fixes, run 2), compared with the first run.** Install (except REL-1), security, reliability, memory (except the 2 pre-existing) and every-intent are unchanged or better. No security, reliability or install test regressed because of the P6-R6 fixes.
+
+**Static checks:**
+
+- Ruff on all changed Python files: clean.
+- `git diff --check` on the changed files: clean.
+- No trailing whitespace in the new test file or in this document.
+
+**Rules followed:**
+
+- No failing test was deleted, and no assertion was weakened.
+- Expectations were changed only in the three gold tests, with the justification in section 18.
 
 ## 17. Defects discovered
 
@@ -485,6 +562,10 @@ SUITE_RESULTS_PLACEHOLDER
 | T-2 | Low | Tooling | `scripts/scenario_eval.py` drift | Open |
 | T-3 | Low | Tooling | Codex's `--basetemp` inside the repo causes 6 false failures (file confinement, shell working directory, project git signals) | Open (harness) |
 | U-1 | Low | UX | "Do you want me to Explicitly store…" capitalization; "?." in a weather failure | Open |
+| REL-1 | Medium | Packaging | v4.2.2 (`0293b1a8`): `validate_packaging_files` → `version_errors` → `_get_version_str` reads `nikki/core/version.py` unconditionally; 2 packaging tests fail with `FileNotFoundError` on their minimal fixtures | Open; owner's release code, needs approval |
+| H-1 | Low | Repository | 6,956 `.codex-tmp/` files (synthetic test data, no real user data) pushed in `5a8b2539` | Open; owner decision |
+| T-4 | Low | Tests | 5 teardown errors from a blocked Kokoro model HTTP attempt under load; also in the P5-R12 baseline; not reproduced in isolation | Open |
+| T-5 | Low | Tests | `perf_baseline` fails on access denied to Codex's stale `%TEMP%\nikki-perf-8afqsjq3` tree (not deleted) | Open |
 
 ## 18. Corrections implemented
 
@@ -511,7 +592,7 @@ No assertion was weakened, and no failing test was deleted.
 
 ## 19. Modified files
 
-**Claude, in P6-R6** (unstaged; nothing staged or committed):
+**Claude, in P6-R6** (Claude did not stage or commit anything; the owner's account committed these in `75c5b436`, and this document's later edits plus the new evidence files are still uncommitted):
 
 - `nikki/agent/shell.py`: S-2
 - `nikki/ai/intelligence.py`: F-04
@@ -533,6 +614,8 @@ No assertion was weakened, and no failing test was deleted.
 - `scripts/p6r6_evidence.py`, `scripts/p6r6_run_checks.py`, `scripts/p6r6_static_inventory.py`, `scripts/p6r6_live_validation.py`
 - `artifacts/perf/p6r6/revalidation/`
 
+These were committed by the owner's account in `5a8b2539`.
+
 No configuration, installer, `.env`, secret, permission or user-data file was changed by the validation. The `.env` change is covered in section 10.5.
 
 ## 20. Known limitations
@@ -547,7 +630,7 @@ No configuration, installer, `.env`, secret, permission or user-data file was ch
 - The GPU is throttled, so GPU timings are provisional.
 - Some suite tests depend on the foreground window, the real Downloads folder and the wall clock.
 - The 3D stall's amplification inside the app (12–16 s, against 3–4 s standalone) is not explained.
-- The frozen bundle was built from the working tree, not from a commit.
+- The frozen bundle tested in this pass was built from the working tree, not from a commit. The v4.2.x release builds were not tested by this pass.
 
 ## 21. Outstanding risks
 
@@ -558,13 +641,14 @@ No configuration, installer, `.env`, secret, permission or user-data file was ch
 | P6-R4-A | High | 2 GB target unmet; nothing measured below about 1 GB private |
 | P6-05 | High | No clean-VM install, no code signing |
 | P6-06 | High | Docker egress sandbox unvalidated (needs approval to pull an image) |
-| P6-10 | Medium | Release not reproducible from a commit |
+| REL-1 | Medium | v4.2.2 packaging check breaks 2 tests; released while C |
 | P-1, P-2 | Medium | Credential storage; deletion residue |
 | D-1 | Medium | Packaged apps cannot be controlled |
 | R-1 | Medium | Routing accuracy regression and a false action |
 | F-02, F-03 | Medium | Reminder lateness; MCP pre-warm |
 | S-3, P6-R2-B, P6-R2-C, P6-R3-A, P6-R3-B, P6-R4-C, P6-07, P6-08, P6-09 | Medium | Carried from P6-R1 to P6-R5: legacy confirmations, Hub save-error display, tierless approval rows, power-loss soak, scheduled DB backups, GPU throttle, dependency weight, auth and injection review, soak and low-RAM tests |
-| S-1, D-2, D-3, A-1 to A-4, T-1 to T-3, U-1, P6-R2-D, P6-R3-C, P6-R3-D, P6-R4-D, P6-11 | Low | Section 17 and earlier reports |
+| H-1 | Low | `.codex-tmp/` pushed |
+| S-1, D-2, D-3, A-1 to A-4, T-1 to T-5, U-1, P6-R2-D, P6-R3-C, P6-R3-D, P6-R4-D, P6-11 | Low | Section 17 and earlier reports |
 | P6-R5 items | Low–Medium | No reinstall target for the first version; CLI-only rollback; fail-open pre-migration snapshot; a killed setup needs a rerun; `is-*.tmp` leftovers; unsigned; `.env.example` drift and unparsed `.env` lines; secrets excluded from backups; 52 orphan venv packages |
 | E-1 | — | `.env` changed during this pass by a non-validation Nikki instance (section 10.5); owner to confirm |
 
@@ -588,9 +672,24 @@ Durable copies are in `artifacts/perf/p6r6/`, with the harness scripts in `harne
 | `desktop_probe*.json` | Desktop scenarios | Claude |
 | `scenario_eval.out` | Offline planner scenario script | Claude |
 | `env_guard_*.json` | `.env` write-guard reruns | Claude |
+| `full_after_fix_2.xml`, `agent_group.xml`, `leak_group.xml`, `new9.xml`, `pkg2.xml` | Second post-fix run and the isolation reruns for the intermittent and REL-1 failures | Claude |
 | `revalidation/*` | `acceptance`, `corrected_install` 59/59, `critical` 148/148, `every_intent` 548/548, `full` (8,929 tests), `isolation_probe` 10/10, `packaging`, `dependencies`, `ruff`, `static_inventory`, `fresh_live_3d` | Codex |
 
-**Protected-file verification.** PROTECTED_PLACEHOLDER
+**Protected-file verification (final, 2026-12-24 12:5x).**
+
+| File | Result | Attribution |
+|---|---|---|
+| `data/secrets.json`, `data/permissions.json`, `profile.json`, `setup_done.json`, `onboarding_done.json`, `appearance.json`, `%LOCALAPPDATA%\Nikki\bootstrap_done.json` | **Unchanged** | — |
+| `data/settings.json`, `data/reminders.json`, `memory/events.jsonl`, `memory/habits.json` | Still absent | — |
+| `.env` | Changed: `49AD7BC8…`, at 03:20:20 | A non-validation Nikki instance running on real data (section 10.5); guarded reruns of Claude's processes show read-only access |
+| `data/nikki.db`, `-wal`, `-shm` | Changed at 03:54:53, 11:45 and 12:05 | Real Nikki sessions (`nikki.log` shows a start at 11:45:42). No validation process opened the real DB; every Claude run used an isolated data dir and asserted it. |
+| `%LOCALAPPDATA%\Programs\Nikki\.env` | Changed at 12:17:35 (`6C591C56…`) | The installed app was reinstalled at 12:04 (`unins000.exe`) and used at 12:15–12:17, consistent with the v4.2.x release install |
+
+**Pushed history checked for leaks.** No path under `data/`, no `.env` (other than `.env.example`), and no `secrets.json` is in HEAD. None of `.env`, `secrets.json`, `permissions.json`, `nikki.db`, `profile.json`, `setup_done.json`, `onboarding_done.json`, `appearance.json`, `conversation.jsonl` or `history.txt` appears as a blob in the commits `689e0881..0293b1a8`.
+
+The push did include **6,956 files under `.codex-tmp/`** (Codex test temp output, synthetic test databases): repository hygiene item H-1.
+
+**Cleanup.** All 19 of Claude's `%TEMP%\p6r6-*` scratch roots were removed after a link check. Calculator is not running, and no Claude-started process remains.
 
 ## 23. Final recommendation
 
@@ -603,7 +702,7 @@ Evidence for C:
 - A broken core automation path for packaged apps (D-1).
 - A routing regression with a false action (R-1).
 - Unmet performance targets (P6-04, P6-R4-A).
-- No reproducible, signed, clean-VM-tested release.
+- No signed, clean-VM-tested release; the current release (v4.2.2) carries REL-1.
 - P6-R5 is unapproved.
 
 The conclusion does not rest on unit tests alone: sections 5–15 are live, isolated or end-to-end runs.
@@ -624,7 +723,7 @@ The conclusion does not rest on unit tests alone: sections 5–15 are live, isol
 2. Approve and fix P-1 and P-2: a credential policy, and an FTS optimize plus audit and transcript purge on forget.
 3. Approve and fix D-1.
 4. Approve P6-R5, including the rewrite of its document.
-5. Commit Phase 6 from a private index, so a tagged build can be reproduced.
+5. ~~Commit Phase 6~~: done by the owner's account (`5a8b2539`, `75c5b436`). Still needed: fix REL-1, decide H-1, and cut the next release only after the items above.
 6. Run a clean-VM install, upgrade and rollback of that build.
 7. Accept in writing the Highs that will not be fixed for this release: P6-04 (ship 2D as the default), P6-R4-A (state a realistic memory requirement) and P6-06 (sandbox disabled).
 

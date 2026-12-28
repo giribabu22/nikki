@@ -81,7 +81,7 @@ DEFAULT_PERMISSIONS: dict[str, bool] = {
     "comms_send": False,
     "mic_access": True,
     "camera_access": False,
-    "screen_inspection": True,
+    "screen_inspection": False,
     "network_lookup": False,
 }
 

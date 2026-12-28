@@ -378,6 +378,21 @@ def memory_transaction(db):
             _log.warning("Deferring memory index sync (%s)", type(exc).__name__)
 
 
+def purge_deleted(db) -> bool:
+    """Merge every index so tokens of deleted rows leave the segment data."""
+    if _state(db) != _READY:
+        return False
+    try:
+        sync(db)
+        with db.lock:
+            for idx in INDEXES:
+                db.conn.execute(f"INSERT INTO {idx.fts}({idx.fts}) VALUES ('optimize')")
+        return True
+    except sqlite3.Error as exc:
+        _log.warning("Memory index purge skipped (%s)", type(exc).__name__)
+        return False
+
+
 def disable(db) -> None:
     with db.transaction() as conn:
         if db.version(COMPONENT) > VERSION:

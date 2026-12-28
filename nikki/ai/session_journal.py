@@ -19,6 +19,7 @@ calendar day under data/journal/, kept RETENTION_DAYS, and covered by the
 """
 from __future__ import annotations
 
+import json
 import threading
 import time
 from collections import deque
@@ -29,7 +30,8 @@ from pathlib import Path
 
 from nikki.ai.context import CODING_APPS
 from nikki.core.config import DATA_DIR
-from nikki.core.save import append_jsonl, load_jsonl
+from nikki.core.redact import redact_sensitive
+from nikki.core.save import append_jsonl, load_jsonl, save_jsonl_atomic
 
 JOURNAL_DIR = DATA_DIR / "journal"
 
@@ -156,7 +158,7 @@ class SessionJournal:
                     self._entries.append(entry)
 
     def record(self, kind: str, summary: str, data: dict | None = None, now: float | None = None) -> JournalEntry:
-        entry = JournalEntry(time.time() if now is None else now, kind, summary, dict(data or {}))
+        entry = JournalEntry(time.time() if now is None else now, kind, redact_sensitive(summary), dict(data or {}))
         with self._lock:
             self._entries.append(entry)
             append_jsonl(self._path_for(datetime.fromtimestamp(entry.ts).date()), entry.to_dict())
@@ -191,6 +193,26 @@ class SessionJournal:
             removed = len(self._entries) - len(kept)
             self._entries = deque(kept, maxlen=_MAX_IN_MEMORY)
             self._path_for(today).unlink(missing_ok=True)
+        return removed
+
+    def forget_matching(self, term: str) -> int:
+        needle = str(term or "").strip().lower()
+        if not needle:
+            return 0
+
+        def mentions(raw) -> bool:
+            return needle in json.dumps(raw, ensure_ascii=False, default=str).lower()
+
+        removed = 0
+        with self._lock:
+            kept = [e for e in self._entries if not mentions(e.to_dict())]
+            self._entries = deque(kept, maxlen=_MAX_IN_MEMORY)
+            for path in sorted(self._dir.glob("*.jsonl")):
+                rows = load_jsonl(path, [])
+                survivors = [r for r in rows if not mentions(r)]
+                if len(survivors) != len(rows):
+                    removed += len(rows) - len(survivors)
+                    save_jsonl_atomic(path, survivors)
         return removed
 
     def forget_all(self) -> int:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import re
 import secrets
 import threading
@@ -10,7 +11,9 @@ import time
 from typing import Any, Optional
 
 from nikki.core.db import Database, shared
-from nikki.core.redact import is_secret_name, redact_text
+from nikki.core.redact import is_secret_name, redact_sensitive, redact_text
+
+_log = logging.getLogger(__name__)
 
 COMPONENT = "audit"
 _KEY_NAME = "audit_hmac_key"
@@ -39,6 +42,8 @@ MIGRATIONS = [
 ]
 
 _FIELDS = ("ts", "actor", "kind", "name", "risk", "args", "outcome", "detail", "task_id")
+_REDACTABLE = ("name", "args", "outcome", "detail")
+FORGOTTEN = "[forgotten]"
 
 
 def load_key() -> bytes:
@@ -51,8 +56,10 @@ def load_key() -> bytes:
         fresh = secrets.token_hex(32)
         if keystore.set_secret(_KEY_NAME, fresh):
             return bytes.fromhex(fresh)
-    except Exception:
-        pass
+    except Exception as exc:
+        _log.error("Audit HMAC key could not be loaded from keystore (%s); using ephemeral key for this session", type(exc).__name__)
+    else:
+        _log.error("Audit HMAC key could not be persisted in keystore; using ephemeral key for this session")
     return secrets.token_bytes(32)
 
 
@@ -67,9 +74,9 @@ def redact(value: Any) -> Any:
     if isinstance(value, tuple):
         return tuple(redact(v) for v in value)
     if isinstance(value, str):
-        return redact_text(value)
+        return redact_sensitive(redact_text(value))
     if isinstance(value, BaseException):
-        return redact_text(str(value))
+        return redact_sensitive(redact_text(str(value)))
     return value
 
 
@@ -111,11 +118,11 @@ class AuditLog:
             "ts": round(time.time(), 3),
             "actor": actor,
             "kind": kind,
-            "name": _clip(name, 200),
+            "name": _clip(redact(name), 200),
             "risk": risk,
             "args": _clip(json.dumps(redact(args), ensure_ascii=False, default=str), 2000) if args is not None else None,
-            "outcome": _clip(outcome, 200),
-            "detail": _clip(redact_text(detail), 1000) if detail is not None else None,
+            "outcome": _clip(redact(outcome), 200) if outcome is not None else None,
+            "detail": _clip(redact(detail), 1000) if detail is not None else None,
             "task_id": task_id,
         }
         with self._lock, self.db.transaction() as conn:
@@ -139,6 +146,49 @@ class AuditLog:
     def count(self) -> int:
         row = self.db.one("SELECT COUNT(*) AS n FROM audit_log")
         return int(row["n"]) if row else 0
+
+    def redact_term(self, term: str, replacement: str = FORGOTTEN) -> list[int]:
+        needle = str(term or "").strip()
+        if len(needle) < 2:
+            return []
+        pattern = re.compile(re.escape(needle), re.IGNORECASE)
+        changed: list[int] = []
+        chain_ok, _bad = self.verify()
+        with self._lock, self.db.transaction() as conn:
+            rows = [dict(r) for r in conn.execute("SELECT * FROM audit_log ORDER BY id").fetchall()]
+            prev_mac = _GENESIS
+            resealing = False
+            for row in rows:
+                edited = False
+                for f in _REDACTABLE:
+                    value = row.get(f)
+                    if isinstance(value, str) and pattern.search(value):
+                        row[f] = pattern.sub(replacement, value)
+                        edited = True
+                if edited:
+                    changed.append(int(row["id"]))
+                    resealing = chain_ok
+                    if not chain_ok:
+                        conn.execute(
+                            "UPDATE audit_log SET name = ?, args = ?, outcome = ?, detail = ? WHERE id = ?",
+                            (row["name"], row["args"], row["outcome"], row["detail"], row["id"]),
+                        )
+                        continue
+                if resealing:
+                    mac = _seal(self.key, prev_mac, row)
+                    conn.execute(
+                        "UPDATE audit_log SET name = ?, args = ?, outcome = ?, detail = ?, prev_mac = ?, mac = ? WHERE id = ?",
+                        (row["name"], row["args"], row["outcome"], row["detail"], prev_mac, mac, row["id"]),
+                    )
+                    prev_mac = mac
+                else:
+                    prev_mac = row["mac"]
+        if changed:
+            self.record(
+                "privacy", "forget_redaction", actor="user", risk="low", outcome="redacted",
+                detail=f"{len(changed)} earlier audit entr{'y' if len(changed) == 1 else 'ies'} redacted on request",
+            )
+        return changed
 
     def verify(self) -> tuple[bool, Optional[int]]:
         prev_mac = _GENESIS

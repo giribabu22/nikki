@@ -33,6 +33,7 @@ PROCESS_ALIASES = {
     "chrome": "chrome",
     "google chrome": "chrome",
     "browser": "chrome",
+    "calculator": "calculatorapp",
 }
 
 
@@ -117,12 +118,61 @@ def _process_name(pid: int, cache: dict[int, str]) -> str:
     return cache[pid]
 
 
+FRAME_HOST = "applicationframehost.exe"
+_CORE_WINDOW_CLASS = "Windows.UI.Core.CoreWindow"
+
+
+def _child_windows(hwnd: int) -> list[tuple[int, str, int]]:
+    try:
+        import win32gui
+        import win32process
+    except ImportError:
+        return []
+    found: list[tuple[int, str, int]] = []
+
+    def _cb(child, _extra):
+        try:
+            _, child_pid = win32process.GetWindowThreadProcessId(child)
+            found.append((child, win32gui.GetClassName(child), child_pid))
+        except Exception:
+            pass
+        return True
+
+    try:
+        win32gui.EnumChildWindows(hwnd, _cb, None)
+    except Exception:
+        return []
+    return found
+
+
+def hosted_app(hwnd: int, pid: int, process: str, cache: dict[int, str]) -> tuple[int, str]:
+    """(pid, process) of the packaged app a Windows frame window hosts.
+
+    Windows 11 built-in apps (Calculator, Settings, ...) draw inside a frame
+    owned by ApplicationFrameHost.exe; the app itself owns a CoreWindow child.
+    Other windows, and frames whose app is suspended, are returned unchanged.
+    """
+    if process != FRAME_HOST:
+        return pid, process
+    for _child, cls, child_pid in _child_windows(hwnd):
+        if cls == _CORE_WINDOW_CLASS and child_pid and child_pid != pid:
+            name = _process_name(child_pid, cache)
+            if name and name != FRAME_HOST:
+                return child_pid, name
+    return pid, process
+
+
+def _info(hwnd: int, title: str, pid: int, cls: str, minimized: bool, cache: dict[int, str]) -> WindowInfo:
+    app_pid, process = hosted_app(hwnd, pid, _process_name(pid, cache), cache)
+    return WindowInfo(hwnd, title, process, app_pid, cls, minimized)
+
+
 def list_windows(include_minimized: bool = True) -> list[WindowInfo]:
     """Every window enumerate_windows would see (plus minimized ones by
     default), with handle and owning process, in z-order: topmost first."""
     cache: dict[int, str] = {}
     return [
-        WindowInfo(hwnd, title, _process_name(pid, cache), pid, cls, minimized)
+        _info(hwnd, title, pid, cls, minimized, cache)
         for hwnd, title, pid, cls, minimized in _top_level(include_minimized)
     ]
 
@@ -207,13 +257,13 @@ def window_info(hwnd: int) -> WindowInfo | None:
         if not win32gui.IsWindow(hwnd):
             return None
         _, pid = win32process.GetWindowThreadProcessId(hwnd)
-        return WindowInfo(
+        return _info(
             hwnd,
             win32gui.GetWindowText(hwnd),
-            _process_name(pid, {}),
             pid,
             win32gui.GetClassName(hwnd),
             bool(win32gui.IsIconic(hwnd)),
+            {},
         )
     except Exception:
         return None

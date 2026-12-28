@@ -89,6 +89,13 @@ def _database_report(db_path: Path) -> dict:
             rows = dict(conn.execute("SELECT component, version FROM schema_versions").fetchall())
         except sqlite3.Error:
             rows = {}
+        drift = {}
+        for component, migrations in dbmod.MIGRATION_SETS:
+            try:
+                found = dbmod.missing_columns(conn, migrations, int(rows.get(component, 0)))
+            except sqlite3.Error:
+                found = []
+            drift[component] = [f"{table}.{column}" for table, column, _s in found]
     except sqlite3.Error as exc:
         return {"present": True, "ok": False, "detail": type(exc).__name__}
     finally:
@@ -97,7 +104,11 @@ def _database_report(db_path: Path) -> dict:
     for component, migrations in dbmod.MIGRATION_SETS:
         have = int(rows.get(component, 0))
         state = "current" if have == len(migrations) else ("pending" if have < len(migrations) else "newer")
+        if drift.get(component):
+            state = "drift"
         schema[component] = {"version": have, "app_expects": len(migrations), "state": state}
+        if drift.get(component):
+            schema[component]["missing_columns"] = drift[component]
     return {"present": True, "ok": quick == "ok", "detail": quick, "schema": schema}
 
 

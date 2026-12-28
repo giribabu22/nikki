@@ -35,6 +35,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
+from nikki.core.redact import redact_sensitive
 from nikki.core.save import load_jsonl, save_jsonl_atomic
 
 
@@ -139,8 +140,8 @@ class ConversationContext:
         if self._path is not None:
             rows = []
             if self._rolling_summary:
-                rows.append({"role": "summary", "text": self._rolling_summary, "at": self._rolling_summary_at})
-            rows.extend({"role": t.role, "text": t.text, "at": t.at} for t in self._turns)
+                rows.append({"role": "summary", "text": redact_sensitive(self._rolling_summary), "at": self._rolling_summary_at})
+            rows.extend({"role": t.role, "text": redact_sensitive(t.text), "at": t.at} for t in self._turns)
             save_jsonl_atomic(self._path, rows)
 
     def add_user(self, text: str, now: float | None = None) -> None:
@@ -151,7 +152,7 @@ class ConversationContext:
             ambient, self._ambient = self._ambient, None
             if ambient is not None and now - ambient.timestamp < _AMBIENT_KEEP_S:
                 self._turns.append(ambient)
-            self._turns.append(Turn(role="user", text=text, timestamp=now))
+            self._turns.append(Turn(role="user", text=redact_sensitive(text), timestamp=now))
             self._trim()
             self._save()
 
@@ -348,6 +349,24 @@ class ConversationContext:
             self._rolling_summary = ""
             self._rolling_summary_at = 0.0
             self._save()
+
+    def forget_matching(self, term: str) -> int:
+        needle = str(term or "").strip().lower()
+        if not needle:
+            return 0
+        with self._lock:
+            kept = [t for t in self._turns if needle not in t.text.lower()]
+            removed = len(self._turns) - len(kept)
+            self._turns = kept
+            if self._ambient is not None and needle in self._ambient.text.lower():
+                self._ambient = None
+            summary_cleared = bool(self._rolling_summary) and needle in self._rolling_summary.lower()
+            if summary_cleared:
+                self._rolling_summary = ""
+                self._rolling_summary_at = 0.0
+            if removed or summary_cleared:
+                self._save()
+        return removed
 
     def forget_today(self, now: float | None = None) -> int:
         """Drop the turns from today; returns how many were removed."""

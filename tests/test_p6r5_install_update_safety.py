@@ -37,6 +37,8 @@ def _make_minimal_packaging_root(root: Path, *, installer_excl: str, slim_excl: 
     (pkg / "Package.appxmanifest").write_text("<Package/>", encoding="utf-8")
     (pkg / "nikki.entitlements").write_text("<plist/>", encoding="utf-8")
     (assets / "nikki.icns").write_bytes(b"icns\x00\x00\x00\x08")
+    (root / "nikki" / "core").mkdir(parents=True)
+    (root / "nikki" / "core" / "version.py").write_text('APP_VERSION = "1.0.0"\n', encoding="utf-8")
     setup = "[Setup]\nPrivilegesRequired=lowest\nDefaultDirName={localappdata}\\Programs\\Nikki\n"
     (pkg / "installer.iss").write_text(f"{setup}[Files]\nSource: \"x\"; Excludes: \"{installer_excl}\"\n", encoding="utf-8")
     (pkg / "installer_slim.iss").write_text(f"{setup}[Files]\nSource: \"x\"; Excludes: \"{slim_excl}\"\n", encoding="utf-8")

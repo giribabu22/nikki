@@ -25,6 +25,14 @@ def read_env(path: Path) -> dict[str, str]:
     return values
 
 
+def _format_value(value: str) -> str:
+    """Keep .env values single-line so python-dotenv and read_env never split a value across lines."""
+    text = str(value)
+    if "\n" in text or "\r" in text:
+        text = " ".join(part.strip() for part in text.replace("\r\n", "\n").replace("\r", "\n").split("\n") if part.strip())
+    return text
+
+
 def update_env(path: Path, updates: dict[str, str], template: Path | None = None) -> None:
     """Set each key in `updates`. A missing .env starts from `template`
     (.env.example) so the user still gets the documented file."""
@@ -35,7 +43,7 @@ def update_env(path: Path, updates: dict[str, str], template: Path | None = None
         lines = Path(template).read_text(encoding="utf-8-sig").splitlines()
     else:
         lines = []
-    pending = dict(updates)
+    pending = {k: _format_value(v) for k, v in updates.items()}
     for i, line in enumerate(lines):
         match = _LINE.match(line)
         if match and match.group(1) in pending:

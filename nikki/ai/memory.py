@@ -293,7 +293,10 @@ class MemoryStore:
         persist habits.json, then announce any habit whose hour matches the
         current hour -- the occurrence that completed it just happened (and
         on later days this doubles as the routine's usual-time nudge)."""
+        from nikki.mind import forgetting
+
         now = time.time() if now is None else now
+        seen = forgetting.epoch()
         self.prune_old_events(now)
         counts: dict[tuple, tuple[int, set[str]]] = {}
         kinds: dict[tuple, set[str]] = {}
@@ -328,7 +331,9 @@ class MemoryStore:
                     }
                 )
         habits.sort(key=lambda h: (h["hour"], h["event"], h["value"]))
-        with self._lock:
+        with forgetting.unless_forgotten(seen) as still_wanted, self._lock:
+            if not still_wanted:
+                return
             self._habits = habits
             self._promoted = {(h["event"], h["value"], h["hour"]): h for h in habits}
             self._save_habits()

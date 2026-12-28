@@ -92,7 +92,7 @@ from nikki.perception.cursor_play import CursorPlayDetector
 from nikki.companion.battery import BatteryMonitor
 from nikki.automation.browser import Browser, BrowserUnavailable, LazyBrowser
 from nikki.core.bus import EventBus
-from nikki.automation.commands import handle
+from nikki.automation.commands import handle, muted_reply
 from nikki.core.config import AUTH_REQUIRED
 from nikki.ai.context import DesktopContext, activity_insights_enabled
 from nikki.mind import day_plan as day_plan_module
@@ -190,6 +190,7 @@ class ChatTicket:
     def __init__(self) -> None:
         self.lines: list[str] = []
         self.failed = False
+        self.muted = False
         self.done = threading.Event()
         self.abandoned = threading.Event()
 
@@ -335,7 +336,7 @@ class BrowserWorker:
         self._last_input_mode = "typed"
         self._queue_typed(phrase)
 
-    def chat_turn(self, phrase: str, timeout: float = API_CHAT_WAIT_S) -> str:
+    def chat_turn(self, phrase: str, timeout: float = API_CHAT_WAIT_S) -> dict:
         if not self._accepting_chat.is_set():
             raise ConnectionError("the conversation worker isn't running")
         ticket = ChatTicket()
@@ -350,7 +351,7 @@ class BrowserWorker:
                 raise TimeoutError("no reply in time")
         if ticket.failed and not ticket.lines:
             raise ConnectionError("that turn failed")
-        return " ".join(ticket.lines)
+        return {"reply": " ".join(ticket.lines), "muted": ticket.muted}
 
     def _queue_typed(self, phrase: str, *ticket: ChatTicket) -> None:
         with _TYPED_LOCK:
@@ -564,6 +565,8 @@ class BrowserWorker:
                 try:
                     if ticket is None:
                         self._run_command(browser, rest[0])
+                    elif self.state.muted and (reminder := muted_reply(rest[0])):
+                        ticket.lines.append(reminder)
                     else:
                         with tts.capture_lines(ticket.lines):
                             self._run_command(browser, rest[0])
@@ -574,6 +577,7 @@ class BrowserWorker:
                 finally:
                     self._current_command_typed = False
                     if ticket is not None:
+                        ticket.muted = bool(self.state.muted)
                         ticket.done.set()
             elif kind == "answer":
                 self._listen_for_answer(browser)

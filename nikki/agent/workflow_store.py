@@ -319,6 +319,27 @@ class WorkflowStore:
         )
         return [_row_to_run(r) for r in rows]
 
+    def forget(self, term: Optional[str] = None, since: Optional[float] = None) -> int:
+        needle = None if term is None else term.strip().lower()
+        if needle == "":
+            return 0
+        gone = []
+        for row in self.db.query("SELECT * FROM workflows"):
+            if since is not None and float(row["created_at"] or 0.0) < since:
+                continue
+            if needle is not None:
+                runs = self.db.query("SELECT detail FROM workflow_runs WHERE workflow_id = ?", (row["id"],))
+                saved = [json.loads(row[c] or "[]") for c in ("steps_json", "tags_json")]
+                text = [row["name"], row["goal_template"], row["trigger_phrase"], *saved, *(r["detail"] for r in runs)]
+                if needle not in " ".join(str(part) for part in text if part).lower():
+                    continue
+            gone.append(row["id"])
+        with self.db.transaction() as conn:
+            for workflow_id in gone:
+                conn.execute("DELETE FROM workflow_runs WHERE workflow_id = ?", (workflow_id,))
+                conn.execute("DELETE FROM workflows WHERE id = ?", (workflow_id,))
+        return len(gone)
+
     def delete_workflow(self, identifier: str) -> bool:
         with self.db.transaction() as conn:
             cur = conn.execute(

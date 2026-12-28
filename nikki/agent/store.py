@@ -518,7 +518,7 @@ class AgentStore:
             return cur.rowcount
 
 
-    def forget_tasks(self, term: Optional[str] = None, since: Optional[float] = None) -> int:
+    def forget_tasks(self, term: Optional[str] = None, since: Optional[float] = None, keep: str = "") -> int:
         needle = None if term is None else term.strip().lower()
         if needle == "":
             return 0
@@ -527,7 +527,7 @@ class AgentStore:
             rows = [dict(r) for r in self._db.execute("SELECT * FROM agent_tasks").fetchall()]
             gone = []
             for row in rows:
-                if row["task_type"] != "work" and row["status"] in live:
+                if row["id"] == keep or (row["task_type"] != "work" and row["status"] in live):
                     continue
                 if since is not None and float(row["created_at"] or 0.0) < since:
                     continue

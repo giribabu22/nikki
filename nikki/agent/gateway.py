@@ -179,6 +179,7 @@ def run_action(
     allow_approval: bool = True,
     inspect_elements: bool = True,
     capture_before: bool = True,
+    ask: str = "",
 ) -> GatewayResult:
     tool = request.tool
     if not isinstance(tool, str) or not tool or not isinstance(request.args, Mapping):
@@ -232,6 +233,8 @@ def run_action(
     origin = str((element or {}).get("origin") or net_guard.origin(page_url))
     decision = classify(action, element, PolicyContext(page_url, frozenset(trusted)), policy)
     decision = _raise_only(decision, adapter, action)
+    if ask and decision.allowed and not decision.needs_approval:
+        decision = replace(decision, needs_approval=True, reason=ask)
     store = host.store
     event_id = store.add_event(host.task_id, name, tool, args, decision.action_class.value, origin=origin)
     base.update(decision=decision, event_id=event_id, element=element)
@@ -250,7 +253,7 @@ def run_action(
 
     if decision.needs_approval:
         broker = host.broker
-        if broker.was_rejected(host.task_id, action, origin, element):
+        if request.source != "user" and broker.was_rejected(host.task_id, action, origin, element):
             store.finish_event(event_id, "rejected")
             return GatewayResult(Step.ALREADY_REJECTED, **base)
         host._set(TaskStatus.WAITING_APPROVAL, decision.reason)

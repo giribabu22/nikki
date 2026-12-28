@@ -2365,12 +2365,23 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="DESCRIBE_MEMORY")
 
     _FORGET_ALL_QUESTION = (
-        "Permanently delete all your stored memories, conversations and logs? "
-        "This cannot be undone. Say yes to confirm or no to cancel."
+        "Permanently delete everything I've learned or logged about you? That's your facts, memories, habits, "
+        "goals, learning, plans, past work and workflows, our conversations, my email and job application drafts, "
+        "and old copies of all that. I'll keep your notes, reminders, meetings, profile, interview history and "
+        "settings, and my own browser with its sign-ins. This cannot be undone. Say yes to confirm or no to cancel."
     )
 
-    def _old_copies_note(result: dict) -> str:
-        return " An older backup copy in my data folder may still contain it." if result.get("old_backups") else ""
+    def _left_behind(result: dict) -> str:
+        failed = result.get("failed") or []
+        note = (f" I couldn't clear these: {', '.join(failed)}. Close anything that has my data folder open, "
+                "then ask me again.") if failed else ""
+        if result.get("kept_task"):
+            note += " I kept the task I'm working on now; ask me again once it's finished."
+        if result.get("undated"):
+            note += f" I can't tell which of your {' or '.join(result['undated'])} are from today, so I kept them."
+        if result.get("old_backups"):
+            note += " An older backup copy in my data folder may still contain it."
+        return note
 
     def _handle_forget_all(state, text, approved_question=None, **_kw):
         if approved_question != _FORGET_ALL_QUESTION:
@@ -2380,9 +2391,11 @@ def register_all_intents(cmd_mod: Any) -> None:
         result: dict = {}
         forgetting.forget_all(state, result)
         tts.say(
-            "Done -- I've cleared everything I remembered: facts, memories, milestones, habits, goals, learning, "
-            "past work, our conversations, and our session log. Your notes, reminders, profile and interview "
-            "history are still there; delete those yourself if you want them gone." + _old_copies_note(result)
+            ("I cleared most of it." if result.get("failed") else
+             "Done -- I've cleared everything I'd learned or logged: facts, memories, milestones, habits, goals, "
+             "learning, plans, past work, our conversations and my drafts.")
+            + _left_behind(result) + " Your notes, reminders, meetings, profile, interview history, settings and "
+            "my browser's sign-ins are still there."
         )
         return ActionResult(intent="FORGET_ALL_MEMORY")
 
@@ -2392,8 +2405,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         "Say yes to confirm or no to cancel."
     )
     _FORGET_TODAY_QUESTION = (
-        "Permanently delete everything from today: today's memories, facts, habits, goals, learning, plan and "
-        "work, journal entries, daily summary, beliefs and suggestions, plus today's conversation and session "
+        "Permanently delete everything from today: today's memories, facts, habits, goals, learning, plan, work "
+        "and drafts, journal entries, daily summary, beliefs and suggestions, plus today's conversation and session "
         "log?" + _CANNOT_UNDO
     )
     _CLEAR_RELATIONSHIP_QUESTION = "Permanently delete all of our relationship milestones?" + _CANNOT_UNDO
@@ -2423,9 +2436,11 @@ def register_all_intents(cmd_mod: Any) -> None:
         result: dict = {}
         removed, logged = forgetting.forget_today(state, result)
         if removed:
-            tts.say(f"Cleared {removed} thing{'s' if removed != 1 else ''} from today." + _old_copies_note(result))
+            tts.say(f"Cleared {removed} thing{'s' if removed != 1 else ''} from today." + _left_behind(result))
         elif logged:
-            tts.say("Cleared today's session log." + _old_copies_note(result))
+            tts.say("Cleared today's session log." + _left_behind(result))
+        elif result.get("failed") or result.get("kept_task"):
+            tts.say("I couldn't clear everything from today." + _left_behind(result))
         else:
             tts.say("There's nothing from today to clear.")
         return ActionResult(intent="FORGET_TODAY")
@@ -2447,7 +2462,7 @@ def register_all_intents(cmd_mod: Any) -> None:
 
         result: dict = {}
         forgetting.forget_habits(state, result)
-        tts.say("Cleared everything I'd learned about your habits." + _old_copies_note(result))
+        tts.say("Cleared everything I'd learned about your habits." + _left_behind(result))
         return ActionResult(intent="CLEAR_HABITS")
 
     def _handle_episodic_summary(state, text, **_kw):
@@ -3147,7 +3162,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         topic = _topic(info or {})
         if not topic:
             return None
-        return f"Permanently delete every fact, memory and guess I have about {topic}?" + _CANNOT_UNDO
+        return (f"Permanently delete every fact, memory and guess I have about {topic}, and the conversations, "
+                "logs, drafts, workflows and past work that mention it?" + _CANNOT_UNDO)
 
     def _handle_forget_about(state, text, match_info=None, approved_question=None, **_kw):
         from nikki.mind import forgetting
@@ -3164,10 +3180,11 @@ def register_all_intents(cmd_mod: Any) -> None:
         counts, residue = forgetting.forget_topic(state, topic, result)
         kept = forgetting.kept_mentions(topic)
         note = f" Your {' and '.join(kept)} still mention it; those are yours to edit." if kept else ""
-        if sum(counts.values()) + sum(residue.values()):
-            note += _old_copies_note(result)
         total = sum(counts.values())
         cleared = sum(residue.values())
+        unfinished = bool(result.get("failed") or result.get("kept_task"))
+        if total or cleared or unfinished:
+            note += _left_behind(result)
         if total:
             tts.say(
                 f"Done. I forgot {counts['facts']} fact{'s' if counts['facts'] != 1 else ''}, "
@@ -3177,6 +3194,8 @@ def register_all_intents(cmd_mod: Any) -> None:
             )
         elif cleared:
             tts.say("I had no saved memory about that, but I cleared it from my other records." + note)
+        elif unfinished:
+            tts.say("I couldn't clear everything about that." + note)
         else:
             tts.say("I didn't have anything stored about that." + note)
         return ActionResult(intent="FORGET_ABOUT", data={"audit_text": f"forget about {audit_mod.FORGOTTEN}"})
@@ -3200,7 +3219,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         name="FORGET_ALL_MEMORY", description="Clear all stored memories and logs", risk=Risk.HIGH,
         priority=85, category="Memory", explicit_confirmation=True,
         matcher=command_stance.guarded(
-            ["clear all nikki memory", "clear all memory", "forget what you know about me", "forget everything about me"],
+            ["clear all nikki memory", "clear all memory", "forget what you know about me", "forget everything about me",
+             "forget everything"],
             tail_words=command_stance.TAIL_FILLERS,
         ),
         confirm_prompt=lambda text, info: _FORGET_ALL_QUESTION, handler=_handle_forget_all,

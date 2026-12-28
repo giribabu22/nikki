@@ -188,10 +188,15 @@ def replace_snapshots(db) -> int:
                     snapshot.unlink()
                 except OSError:
                     _log.warning("Could not remove %s after a forget request", snapshot.name)
-    left = [p for p in old if p.exists()]
-    left += [p for p in (path.parent / "backups").glob(f"pre-update-*/{path.name}")]
-    left += [p for p in path.parent.glob(f"{path.name}.corrupt.*")]
-    return len(left)
+    return sum(p.exists() for p in old)
+
+
+def older_copies(db) -> int:
+    path = Path(db.path)
+    if str(path) == ":memory:":
+        return 0
+    return len([*(path.parent / "backups").glob(f"pre-update-*/{path.name}"),
+                *path.parent.glob(f"{path.name}.corrupt.*"), *path.parent.glob(f"{path.name}.pre_rollback.*")])
 
 
 def save_last_good(

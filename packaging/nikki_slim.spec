@@ -10,6 +10,7 @@ memory model files by the in-app setup, and the camera (OpenCV), gestures
 samples, never files to decode (interaction/stt.py stubs the import)."""
 
 import os
+import platform
 import re
 import sys
 from pathlib import Path
@@ -176,6 +177,9 @@ def _allowed_entry(item) -> bool:
     return not any(pat in dest for pat in (*UNUSED_QT_PATTERNS, *UNWANTED_ASSET_PATTERNS))
 
 
+if sys.platform == "darwin" and platform.machine() == "arm64":
+    UNWANTED_ASSET_PATTERNS += ["speech_recognition/flac-"]
+
 a.binaries = [item for item in a.binaries if _allowed_entry(item)]
 
 if sys.platform == "win32":
@@ -249,6 +253,7 @@ if sys.platform == "darwin":
             "CFBundleDisplayName": "Nikki",
             "CFBundleShortVersionString": _app_version,
             "CFBundleVersion": _app_version,
+            "LSMinimumSystemVersion": "14.0",
             "LSUIElement": True,
             "NSHighResolutionCapable": True,
             "NSMicrophoneUsageDescription": "Nikki uses your microphone for voice commands and conversation.",

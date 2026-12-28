@@ -104,6 +104,15 @@ def log(category: str, **fields) -> None:
             pass
 
 
+def clear() -> None:
+    recent.clear()
+    shutdown()
+    for path in DEBUG_LOG_FILE.parent.glob(DEBUG_LOG_FILE.name + "*"):
+        path.unlink(missing_ok=True)
+    if ENABLED:
+        _configure_file_handler()
+
+
 def recent_events(limit: int = 20) -> list[dict]:
     """The most recent `limit` logged events, oldest first."""
     items = list(recent)

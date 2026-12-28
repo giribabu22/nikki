@@ -18,6 +18,7 @@ asked, restores the pre-update data snapshot.
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import re
 import shutil
@@ -37,6 +38,8 @@ from nikki.core.db import Database, readonly_uri, restore_database
 from nikki.core.save import load_json, save_json_atomic
 
 UPDATE_URL = os.getenv("NIKKI_UPDATE_URL", "").strip()
+_log = logging.getLogger(__name__)
+
 UPDATER_STATE_FILE = config.DATA_DIR / "updater.json"
 UPDATES_DIR = config.DATA_DIR / "updates"
 BACKUPS_DIR = config.DATA_DIR / "backups"
@@ -339,6 +342,25 @@ def prune_backups(backup_root: Path | None = None, keep: int | None = None) -> l
         shutil.rmtree(old, ignore_errors=True)
         removed.append(old.name)
     return removed
+
+
+def replace_backups(data_dir: Path | None = None) -> int:
+    base = Path(data_dir) if data_dir is not None else config.DATA_DIR
+    root = base / "backups"
+    old = [p for p in root.glob(f"{BACKUP_PREFIX}*") if p.is_dir()]
+    if not old or _pending_path(data_dir).is_file():
+        return len(old)
+    try:
+        fresh = backup_user_data(base, root, keep=len(old) + 1)
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        _log.warning("Old backups kept: a clean one could not be made (%s)", type(exc).__name__)
+        return len(old)
+    for path in old:
+        shutil.rmtree(path, ignore_errors=True)
+    previous = str(load_state(data_dir).get("previous_backup") or "")
+    if previous and not Path(previous).exists():
+        _update_state({"previous_backup": str(fresh)}, data_dir)
+    return sum(p.exists() for p in old)
 
 
 def backup_user_data(

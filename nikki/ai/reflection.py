@@ -120,7 +120,10 @@ class ConversationReflector:
     def reflect(self, now: float | None = None) -> tuple[list[tuple[str, str]], str]:
         """One synchronous pass over the recent turns; stores and returns
         what it learned."""
+        from nikki.mind import forgetting
+
         state = self._state
+        seen = forgetting.epoch()
         self._last_at = time.time() if now is None else now
         history = state.conversation.build_history(_HISTORY_TURNS)
         if not any(m["role"] == "user" for m in history):
@@ -143,6 +146,16 @@ class ConversationReflector:
             temperature=0.2,
         )
         facts, topic = parse_reflection(content)
+        with forgetting.unless_forgotten(seen) as still_wanted:
+            if not still_wanted:
+                debug_log.log("memory", action="reflect", status="dropped_after_forget")
+                return [], ""
+            self._keep(facts, topic)
+        return facts, topic
+
+    def _keep(self, facts: list[tuple[str, str]], topic: str) -> None:
+        state = self._state
+        semantic = getattr(state, "semantic_memory", None)
         proposed = getattr(state, "proposed_tasks", None)
         notes = getattr(state, "notes", None)
         for predicate, value in facts:
@@ -160,4 +173,3 @@ class ConversationReflector:
         if topic and episodic is not None:
             episodic.record("conversation", topic, source="conversation", importance=0.4)
         debug_log.log("memory", action="reflect", facts=len(facts), topic=bool(topic))
-        return facts, topic

@@ -15,6 +15,7 @@ import json
 import os
 import re
 import smtplib
+import time
 import uuid
 from datetime import datetime, timezone
 from email.message import EmailMessage
@@ -471,6 +472,7 @@ def email_draft(
         "subject": clean_subject,
         "body": str(body or ""),
         "confirmation_hash": conf_hash,
+        "created_at": time.time(),
     }
     drafts_file = _drafts_path()
     existing = load_json(drafts_file, default=[])

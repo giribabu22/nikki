@@ -157,9 +157,9 @@ class AuditLog:
             lambda _row, _field, value: pattern.sub(replacement, value) if pattern.search(value) else value
         )
 
-    def redact_all_text(self) -> list[int]:
+    def redact_all_text(self, since: Optional[float] = None) -> list[int]:
         def clean(row: dict, field: str, value: str) -> str:
-            if field == "outcome":
+            if field == "outcome" or (since is not None and float(row["ts"] or 0.0) < since):
                 return value
             if field == "name" and row["kind"] not in ("approval", "task") and _IDENTIFIER.fullmatch(value):
                 return value

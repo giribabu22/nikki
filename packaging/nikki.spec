@@ -2,6 +2,7 @@
 """PyInstaller spec for building standalone Nikki bundle (Windows, Linux/Ubuntu, macOS)."""
 
 import os
+import platform
 import re
 import sys
 from pathlib import Path
@@ -205,6 +206,9 @@ def _allowed_entry(item) -> bool:
     )
 
 
+if sys.platform == "darwin" and platform.machine() == "arm64":
+    UNWANTED_ASSET_PATTERNS += ["speech_recognition/flac-"]
+
 a.binaries = [item for item in a.binaries if _allowed_entry(item)]
 
 if sys.platform == "win32":
@@ -277,6 +281,7 @@ if sys.platform == "darwin":
             "CFBundleDisplayName": "Nikki",
             "CFBundleShortVersionString": _app_version,
             "CFBundleVersion": _app_version,
+            "LSMinimumSystemVersion": "14.0",
             "LSUIElement": True,
             "NSHighResolutionCapable": True,
             "NSMicrophoneUsageDescription": "Nikki uses your microphone for voice commands and conversation.",

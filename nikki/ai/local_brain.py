@@ -321,6 +321,21 @@ def _rotate_log() -> None:
         pass
 
 
+def clear_log() -> None:
+    LOG_FILE.with_name(LOG_FILE.name + ".1").unlink(missing_ok=True)
+    with _lock:
+        if _log_handle is not None:
+            _log_handle.flush()
+            _log_handle.seek(0)
+            _log_handle.truncate()
+            return
+    try:
+        LOG_FILE.unlink(missing_ok=True)
+    except PermissionError:
+        with open(LOG_FILE, "wb"):
+            pass
+
+
 def stop() -> None:
     """Stop the server this process started (one it merely reused is left
     alone). Called at exit; the server also exits on its own if Nikki dies."""

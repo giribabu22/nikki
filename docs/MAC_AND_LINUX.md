@@ -8,7 +8,7 @@ Nikki sets up on her first run, and what still works only on Windows.
 
 | Computer | File from the [Releases page](https://github.com/giribabu22/nikki/releases) |
 | :--- | :--- |
-| Mac with Apple silicon (M1 or later) | `Nikki_v…_macOS_arm64.dmg` |
+| Mac with Apple silicon (M1 or later), macOS 14 or newer | `Nikki_v…_macOS_arm64.dmg` |
 | Mac with an Intel processor | `Nikki_v…_macOS_x86_64.dmg` |
 | Ubuntu, Debian, Linux Mint | `nikki-slim_…_amd64.deb` |
 | Other Linux | `Nikki_v…_linux_x86_64.tar.gz` |

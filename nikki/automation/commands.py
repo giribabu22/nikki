@@ -2513,7 +2513,7 @@ def handle(
         return
 
     if state.muted:
-        if _WAKE_RE.search(text) or _UNMUTE_TOGGLE_RE.match(text):
+        if muted_reply(text) is None:
             _record_user_turn(spoken_text, state)
             state.muted = False
             state.focus_until = None
@@ -2760,6 +2760,11 @@ def _handle_silent_mode(state: NikkiState, text: str) -> bool:
 _MUTED_REMINDER = "I'm on mute right now -- say \"unmute\" or my name and I'm back."
 _MUTED_REMINDER_GAP_S = 30 * 60.0
 _last_muted_reminder = float("-inf")
+
+
+def muted_reply(text: str) -> str | None:
+    low = str(text or "").lower().strip()
+    return None if _WAKE_RE.search(low) or _UNMUTE_TOGGLE_RE.match(low) else _MUTED_REMINDER
 
 
 def _muted_reminder_due() -> bool:

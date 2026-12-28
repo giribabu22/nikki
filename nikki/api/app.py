@@ -864,11 +864,14 @@ def create_app(
         if handler is None:
             raise HTTPException(status_code=503, detail="Nikki isn't ready to chat yet")
         try:
-            return {"reply": handler(text) or ""}
+            turn = handler(text)
         except TimeoutError:
             raise HTTPException(status_code=504, detail="Nikki didn't answer in time")
         except ConnectionError:
             raise HTTPException(status_code=503, detail="Nikki isn't ready to chat yet")
+        if isinstance(turn, dict):
+            return {"reply": str(turn.get("reply") or ""), "muted": bool(turn.get("muted"))}
+        return {"reply": turn or "", "muted": False}
 
     # --- Memory ---
 

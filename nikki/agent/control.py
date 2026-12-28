@@ -445,9 +445,12 @@ def start_for_api(goal: str, kind: Optional[str] = None, state: Any = None) -> t
 
 
 def pause(reason: str = "You paused the task.") -> tuple[bool, str]:
+    from nikki.agent import browser_undo
+
     runner = active_runner()
     if runner is None:
         return False, "I'm not working on a task right now."
+    browser_undo.keep_paused()
     if runner.view()["status"] == "paused":
         return True, "It's already paused. Say 'resume the task' when you're ready."
     runner.pause(reason)
@@ -531,9 +534,12 @@ def resume_task(task_id: str = "", state: Any = None, confirmed: bool = False) -
 
 
 def stop(state: Any = None) -> tuple[bool, str]:
+    from nikki.agent import browser_undo
+
+    dropped = browser_undo.cancel()
     runner = active_runner()
     if runner is None:
-        return False, "I'm not working on a task right now."
+        return (True, "Okay, I won't go back.") if dropped else (False, "I'm not working on a task right now.")
     runner.cancel()
     _clear_overlays(state, runner)
     _publish(_resolve_state(state), "screen_visibility_changed", live=False, source="agent", detail="Task stopped")
@@ -595,8 +601,9 @@ def stop_everything(state: Any = None, via: str = "unknown") -> tuple[bool, str]
     runner = _runner(create=False)
     with _queue_lock:
         _queue.clear()
-    from nikki.agent import everyday
+    from nikki.agent import browser_undo, everyday
 
+    browser_undo.cancel()
     steps_stopped = everyday.cancel()
     cancelled = bool(runner is not None and runner.active and runner.cancel()) or steps_stopped
     expired = _expire_pending(runner) if runner is not None else 0
@@ -748,6 +755,16 @@ def steer(text: str, state: Any = None, *, mode: str = "append") -> tuple[bool, 
     return True, ("Okay, redirecting the task now." if steer_mode == "redirect" else "Okay, doing that next.")
 
 
+def forget_recent() -> None:
+    runner = _runner(create=False)
+    if runner is not None and not runner.active:
+        runner.task_id, runner.goal, runner.summary, runner.reason = None, "", "", ""
+        runner.sources, runner.links, runner.steps, runner.plan_steps, runner.undo_stack = [], [], [], [], []
+        _finished_at.clear()
+    with _undo_lock:
+        _undo_stack.clear()
+
+
 def push_undo(entry: UndoEntry) -> None:
     with _undo_lock:
         _undo_stack.append(entry)
@@ -755,10 +772,40 @@ def push_undo(entry: UndoEntry) -> None:
             del _undo_stack[:-50]
 
 
-def undo_last(state: Any = None) -> tuple[bool, str]:
-    from nikki.agent import files
+def _ask_browser_undo(state: Any, runner: Any, entry: UndoEntry) -> str:
+    from nikki.agent import browser_undo, gateway
     from nikki.core import audit
 
+    def keep() -> None:
+        (runner.push_undo if hasattr(runner, "push_undo") else push_undo)(entry)
+
+    def settled(result: browser_undo.UndoResult) -> None:
+        if not result.attempted:
+            keep()
+        audit.record("control", "undo_last", actor="user", risk="low", outcome=result.outcome,
+                     detail=f"browser:{entry.tool}")
+        _publish(state, "agent_undo", kind="browser", ok=result.ok, message=result.message)
+
+    adapter = (getattr(runner, "adapters", None) or {}).get(str((entry.args or {}).get("adapter") or "browser"))
+    if adapter is None or not callable(getattr(adapter, "call", None)):
+        return browser_undo.FAILED
+    tool = "mybrowser_back" if getattr(adapter, "name", "") == "user_browser" else "browser_back"
+    denial = gateway.tool_denial(tool)
+    if denial is not None:
+        settled(browser_undo.UndoResult(False, denial.reason, "refused"))
+        return denial.reason
+    reply = browser_undo.ask(runner, adapter, tool, settled, _say)
+    if reply == browser_undo.WAITING:
+        keep()
+    return reply
+
+
+def undo_last(state: Any = None) -> tuple[bool, str]:
+    from nikki.agent import browser_undo, files
+    from nikki.core import audit
+
+    if browser_undo.waiting():
+        return False, browser_undo.WAITING
     target_state = _resolve_state(state)
     runner = recent_runner() or _runner(create=False)
     entry: Optional[UndoEntry] = None
@@ -789,36 +836,7 @@ def undo_last(state: Any = None) -> tuple[bool, str]:
         return ok, msg
 
     if entry.kind == "browser":
-        adp_name = str((entry.args or {}).get("adapter") or "browser")
-        adapters = getattr(runner, "adapters", None) or {}
-        adapter = adapters.get(adp_name) or adapters.get("browser") or adapters.get("user_browser")
-        back_tool = "mybrowser_back" if getattr(adapter, "name", "") == "user_browser" else "browser_back"
-        if adapter is not None and callable(getattr(adapter, "call", None)):
-            from nikki.agent import gateway
-            from nikki.agent.schemas import AgentAction
-
-            denial = gateway.tool_denial(back_tool)
-            if denial is not None:
-                audit.record("control", "undo_last", actor="user", risk="low", outcome="refused",
-                             detail=f"browser:{entry.tool}")
-                return False, denial.reason
-            try:
-                outcome = adapter.call(AgentAction(getattr(adapter, "name", adp_name), back_tool, {}))
-            except Exception:
-                outcome = None
-            if outcome is not None and getattr(outcome, "ok", False):
-                if runner is not None and getattr(runner, "active", False) and hasattr(runner, "steer"):
-                    try:
-                        runner.steer("User undid the last step; went back one page.", mode="append")
-                    except TypeError:
-                        runner.steer("User undid the last step; went back one page.")
-                msg = "Went back to the previous page."
-                audit.record("control", "undo_last", actor="user", risk="low", outcome="undone", detail=f"browser:{entry.tool}")
-                _publish(target_state, "agent_undo", kind="browser", ok=True, message=msg)
-                return True, msg
-        if runner is not None and getattr(runner, "active", False):
-            return steer("Go back to the previous page.", state=target_state, mode="redirect")
-        return False, "I couldn't go back in the browser."
+        return False, _ask_browser_undo(target_state, runner, entry)
 
     if entry.kind == "desktop":
         if entry.tool not in ("app_type", "app_send_keys"):

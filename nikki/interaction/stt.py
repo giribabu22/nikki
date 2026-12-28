@@ -35,7 +35,7 @@ import speech_recognition as sr
 
 from nikki.core import config, debug_log, language, latency, permissions, resources, windows_privacy
 from nikki.core.config import MIC_DEVICE, OWNER_NAME, STT_BACKEND, STT_DEVICE, STT_LANGUAGE, STT_MODEL
-from nikki.interaction import audio_duck, audio_lock, follow_up, stt_filter, tts
+from nikki.interaction import audio_duck, audio_lock, flac_audio, follow_up, stt_filter, tts
 
 _INITIAL_MIC_DEVICE = MIC_DEVICE
 _last_mic_spec: str | None = None
@@ -499,7 +499,7 @@ def _google_hear(audio: sr.AudioData) -> tuple[str, float | None]:
     heard, sr.RequestError when Google can't be reached."""
     global last_alternatives
     last_alternatives = []
-    result = _recognizer.recognize_google(audio, show_all=True, **_google_language())
+    result = _recognizer.recognize_google(flac_audio.portable(audio), show_all=True, **_google_language())
     if isinstance(result, str):
         return result, None
     alternatives = [a for a in (result.get("alternative") if isinstance(result, dict) else None) or []

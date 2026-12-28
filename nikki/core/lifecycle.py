@@ -1,12 +1,18 @@
 """Process-local health snapshots. No user text, exception messages or I/O under lock."""
 
+import re
 import threading
 import uuid
 from collections import deque
+from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
+
+_SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+_SNAPSHOT_KEYS = ("overall", "components", "running", "failed", "degraded")
+_SEQ_TYPES = (tuple, list, set, frozenset)
 
 
 class State(str, Enum):
@@ -133,6 +139,76 @@ class Lifecycle:
             raise
         else:
             self.set(key, end, expected=revision, correlation=correlation)
+
+
+_VALID_STATES = frozenset(s.value for s in State)
+
+
+def _unavailable_summary() -> dict:
+    return {
+        "available": False,
+        "overall": "unknown",
+        "counts": {"total": 0, "running": 0, "degraded": 0, "failed": 0},
+        "degraded": [],
+        "failed": [],
+    }
+
+
+def _safe_ids(items) -> tuple[list[str], int]:
+    if not isinstance(items, _SEQ_TYPES):
+        return [], 0
+    safe: set[str] = set()
+    total = 0
+    for item in items:
+        if isinstance(item, str) and _SAFE_ID_RE.match(item):
+            if item not in safe:
+                safe.add(item)
+                total += 1
+        else:
+            total += 1
+    return sorted(safe), total
+
+
+def summarize_snapshot(snapshot) -> dict:
+    """Return a JSON-safe, text-free summary of a lifecycle snapshot."""
+    if not isinstance(snapshot, Mapping) or not snapshot:
+        return _unavailable_summary()
+    if not any(k in snapshot for k in _SNAPSHOT_KEYS):
+        return _unavailable_summary()
+    raw_overall = snapshot.get("overall")
+    if isinstance(raw_overall, State):
+        overall = raw_overall.value
+    elif isinstance(raw_overall, str) and raw_overall in _VALID_STATES:
+        overall = raw_overall
+    else:
+        overall = "unknown"
+    degraded_ids, degraded_count = _safe_ids(snapshot.get("degraded"))
+    failed_ids, failed_count = _safe_ids(snapshot.get("failed"))
+    if overall == State.RUNNING.value and (failed_count or degraded_count):
+        overall = State.DEGRADED.value
+    components = snapshot.get("components")
+    running = snapshot.get("running")
+    return {
+        "available": True,
+        "overall": overall,
+        "counts": {
+            "total": len(components) if isinstance(components, Mapping) else 0,
+            "running": len(running) if isinstance(running, _SEQ_TYPES) else 0,
+            "degraded": degraded_count,
+            "failed": failed_count,
+        },
+        "degraded": degraded_ids,
+        "failed": failed_ids,
+    }
+
+
+def health_summary(snapshot_getter=None) -> dict:
+    """Safely read and summarize lifecycle.snapshot() without raising."""
+    try:
+        snap = snapshot_getter() if snapshot_getter is not None else lifecycle.snapshot()
+        return summarize_snapshot(snap)
+    except Exception:
+        return _unavailable_summary()
 
 
 lifecycle = Lifecycle()

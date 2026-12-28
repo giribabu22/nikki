@@ -194,13 +194,27 @@ def _unmute_for_user(state) -> None:
 
 
 def _background_step(stage, action, *args, **kwargs):
+    comp_id = "reminder_" + stage
     try:
         start = State.RECOVERING if stage == "recovery" else State.BUSY
-        with lifecycle.operation("reminder_" + stage, start):
-            return action(*args, **kwargs)
-    except Exception:
+        with lifecycle.operation(comp_id, start):
+            result = action(*args, **kwargs)
+    except Exception as exc:
         logging.getLogger(__name__).exception("background_step_failed", extra={"stage": stage})
+        try:
+            from nikki.core import health_notifications
+
+            health_notifications.record_step_failure(comp_id, exc)
+        except Exception:
+            pass
         return None
+    try:
+        from nikki.core import health_notifications
+
+        health_notifications.record_step_success(comp_id)
+    except Exception:
+        pass
+    return result
 
 
 class BrowserWorker:
@@ -2172,10 +2186,16 @@ def _run_application() -> None:
             except Exception:
                 pass
 
+    from nikki.core import health_notifications
+
     api_server = start_local_api(worker)
+    health_notifications.start_monitor(
+        is_busy=lambda: health_notifications.should_defer_for_worker(worker),
+    )
     app.aboutToQuit.connect(warmup.cancel)
     app.aboutToQuit.connect(bubble.stop_live_controls)
     app.aboutToQuit.connect(_shutdown_avatar_3d)
+    app.aboutToQuit.connect(health_notifications.stop_monitor)
     app.aboutToQuit.connect(lambda: stop_local_api(api_server))
     app.aboutToQuit.connect(worker.submit_quit)
     QTimer.singleShot(400, warmup.start)
@@ -2186,4 +2206,5 @@ def _run_application() -> None:
         warmup.cancel()
         bubble.stop_live_controls()
         _shutdown_avatar_3d()
+        health_notifications.stop_monitor()
         stop_local_api(api_server)

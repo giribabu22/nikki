@@ -2513,9 +2513,10 @@ class NikkiAppWindow(QMainWindow):
             os.environ["NIKKI_LLM_MODEL"] = model
         os.environ["NIKKI_LLM_BACKEND"] = backend
         os.environ["NIKKI_RESPONSE_LENGTH"] = resp_len
+        key_stored = True
         if key:
             os.environ["NIKKI_LLM_API_KEY"] = key
-            keystore.set_secret("NIKKI_LLM_API_KEY", key)
+            key_stored = keystore.set_secret("NIKKI_LLM_API_KEY", key)
 
         try:
             from nikki.core.env_file import update_env
@@ -2525,6 +2526,8 @@ class NikkiAppWindow(QMainWindow):
                 "NIKKI_LLM_BACKEND": backend,
                 "NIKKI_RESPONSE_LENGTH": resp_len,
             }
+            if not key_stored:
+                updates["NIKKI_LLM_API_KEY"] = key
             update_env(keystore.ENV_PATH, updates)
         except Exception:
             pass

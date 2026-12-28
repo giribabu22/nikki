@@ -9,7 +9,7 @@ import pytest
 
 from nikki.automation import app_launcher
 
-ON_WINDOWS = pytest.mark.skipif(sys.platform != "win32", reason="pretends os.name is nt, which breaks pathlib elsewhere")
+ON_WINDOWS = pytest.mark.skipif(sys.platform != "win32", reason="checks Windows shortcuts and programs, or pretends os.name is nt")
 
 
 @pytest.fixture(autouse=True)
@@ -63,6 +63,7 @@ def test_match_in_empty_index_returns_none():
     assert app_launcher._match_in({}, "notepad") is None
 
 
+@ON_WINDOWS
 def test_refresh_index_builds_from_configured_dirs(monkeypatch, tmp_path):
     start_menu = tmp_path / "StartMenu"
     start_menu.mkdir()
@@ -96,6 +97,7 @@ def test_find_blank_name_returns_none(monkeypatch, tmp_path):
     assert app_launcher.find("   ") is None
 
 
+@ON_WINDOWS
 def test_find_force_rebuilds_once_on_a_miss(monkeypatch, tmp_path):
     start_menu = tmp_path / "StartMenu"
     start_menu.mkdir()
@@ -167,6 +169,7 @@ def test_open_common_folder_missing_folder_returns_false(monkeypatch, tmp_path):
 
 
 
+@ON_WINDOWS
 def test_built_in_apps_launch_by_program_not_fuzzy_shortcut(monkeypatch, tmp_path):
     start_menu = tmp_path / "StartMenu"
     start_menu.mkdir()
@@ -189,6 +192,7 @@ def test_loose_fuzzy_matches_are_refused(monkeypatch, tmp_path):
     assert app_launcher.resolve("VS Code") is None
 
 
+@ON_WINDOWS
 def test_vs_code_aliases_find_the_visual_studio_code_shortcut(monkeypatch, tmp_path):
     start_menu = tmp_path / "StartMenu"
     start_menu.mkdir()
@@ -206,6 +210,7 @@ def test_canonical_name_folds_aliases_and_exe():
     assert app_launcher.canonical_name("Spotify") == "spotify"
 
 
+@ON_WINDOWS
 def test_build_index_discovers_url_shortcuts_and_prefers_lnk(monkeypatch, tmp_path):
     start_menu = tmp_path / "StartMenu"
     start_menu.mkdir()
@@ -218,6 +223,7 @@ def test_build_index_discovers_url_shortcuts_and_prefers_lnk(monkeypatch, tmp_pa
     assert index["slack"] == start_menu / "Slack.lnk"
 
 
+@ON_WINDOWS
 def test_discover_start_apps_parses_json_and_handles_timeout(monkeypatch):
     import subprocess
     from types import SimpleNamespace
@@ -258,6 +264,7 @@ def test_open_app_launches_store_aumid_via_explorer(monkeypatch, tmp_path):
     assert launched == [["explorer.exe", r"shell:AppsFolder\SpotifyAB.SpotifyMusic!Spotify"]]
 
 
+@ON_WINDOWS
 def test_discover_app_paths_reads_registry_and_prefers_start_menu(monkeypatch, tmp_path):
     import sys
     from types import SimpleNamespace

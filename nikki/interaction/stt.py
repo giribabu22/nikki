@@ -673,7 +673,8 @@ class _GuardedMicrophone:
 
 def _microphone() -> _GuardedMicrophone:
     index = _resolve_device()
-    return _GuardedMicrophone(sr.Microphone() if index is None else sr.Microphone(device_index=index))
+    with audio_lock.LOCK:
+        return _GuardedMicrophone(sr.Microphone() if index is None else sr.Microphone(device_index=index))
 
 
 def microphone_name() -> str:

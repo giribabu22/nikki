@@ -75,6 +75,19 @@ SLIM_FORBIDDEN_PATHS = (
 )
 SLIM_BUNDLE_BUDGET_MB = {"win32": 450, "darwin": 600, "linux": 600}
 SLIM_SETUP_BUDGET_MB = 130
+DEB_DEPENDS = (
+    "libc6 (>= 2.35)",
+    "ca-certificates",
+    "libasound2-data",
+    "libegl1",
+    "libgl1",
+    "libpulse0",
+    "libwayland-client0",
+    "libwayland-cursor0",
+    "libwayland-egl1",
+    "libwayland-server0",
+)
+DEB_RECOMMENDS = ("libgtk-3-0 | libgtk-3-0t64", "fonts-noto-color-emoji")
 
 
 def _budget_mb(env_name: str, default: int) -> int:
@@ -605,6 +618,8 @@ def build_deb(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> i
         "Section: utils\n"
         "Priority: optional\n"
         f"Architecture: {deb_arch}\n"
+        f"Depends: {', '.join(DEB_DEPENDS)}\n"
+        f"Recommends: {', '.join(DEB_RECOMMENDS)}\n"
         "Maintainer: Nikki Contributors <noreply@example.com>\n"
         "Description: Nikki AI Desktop Companion\n"
         " Interactive 3D/2D desktop companion with voice, chat, and automation.\n"

@@ -18,15 +18,20 @@ this is transient, developer-facing tracing, not a persisted store.
 """
 from __future__ import annotations
 
+import atexit
 import logging
+import logging.handlers
 import os
 import time
 from collections import deque
+from pathlib import Path
 
 from nikki.core.config import DATA_DIR
-from nikki.core.redact import redact_data
+from nikki.core.redact import redact_data, redact_text
 
 DEBUG_LOG_FILE = DATA_DIR / "debug.log"
+DEBUG_LOG_MAX_BYTES = 1024 * 1024
+DEBUG_LOG_BACKUP_COUNT = 3
 
 ENABLED = os.getenv("NIKKI_DEBUG", "false").strip().lower() == "true"
 
@@ -35,11 +40,53 @@ recent: deque[dict] = deque(maxlen=_RECENT_MAXLEN)
 
 _logger = logging.getLogger("nikki.debug")
 _logger.propagate = False
-if ENABLED and not _logger.handlers:
-    _handler = logging.FileHandler(DEBUG_LOG_FILE, encoding="utf-8")
-    _handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
-    _logger.addHandler(_handler)
+
+
+def shutdown() -> None:
+    """Flush, close, and detach any debug log file handlers cleanly."""
+    for handler in list(_logger.handlers):
+        if getattr(handler, "_nikki_debug_log", False):
+            try:
+                handler.flush()
+            except OSError:
+                pass
+            try:
+                handler.close()
+            except OSError:
+                pass
+            _logger.removeHandler(handler)
+
+
+def _configure_file_handler(
+    path: Path | None = None,
+    *,
+    max_bytes: int = DEBUG_LOG_MAX_BYTES,
+    backup_count: int = DEBUG_LOG_BACKUP_COUNT,
+) -> logging.Handler | None:
+    """Attach a bounded RotatingFileHandler to `nikki.debug`, failing safely on I/O errors."""
+    shutdown()
+    target = Path(path or DEBUG_LOG_FILE)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        handler = logging.handlers.RotatingFileHandler(
+            target,
+            maxBytes=max(1, int(max_bytes)),
+            backupCount=max(0, int(backup_count)),
+            encoding="utf-8",
+            delay=True,
+        )
+    except OSError:
+        return None
+    handler._nikki_debug_log = True  # type: ignore[attr-defined]
+    handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+    _logger.addHandler(handler)
     _logger.setLevel(logging.DEBUG)
+    return handler
+
+
+if ENABLED and not _logger.handlers:
+    _configure_file_handler()
+atexit.register(shutdown)
 
 
 def log(category: str, **fields) -> None:
@@ -50,8 +97,11 @@ def log(category: str, **fields) -> None:
     entry = {"ts": time.time(), "category": category, **safe_fields}
     recent.append(entry)
     if ENABLED:
-        line = " ".join(f"{k}={v}" for k, v in entry.items() if k != "ts")
-        _logger.debug(line)
+        line = redact_text(" ".join(f"{k}={v}" for k, v in entry.items() if k != "ts"))
+        try:
+            _logger.debug(line)
+        except OSError:
+            pass
 
 
 def recent_events(limit: int = 20) -> list[dict]:

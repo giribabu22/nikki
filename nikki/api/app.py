@@ -117,6 +117,22 @@ def _default_audit() -> Any:
     return audit.log()
 
 
+def _lifecycle_health(snapshot_getter: Optional[Callable[[], Any]] = None) -> dict[str, Any]:
+    try:
+        from nikki.core.lifecycle import health_summary
+
+        return health_summary(snapshot_getter)
+    except Exception as exc:
+        log.debug("lifecycle summary unavailable (%s)", type(exc).__name__)
+        return {
+            "available": False,
+            "overall": "unknown",
+            "counts": {"total": 0, "running": 0, "degraded": 0, "failed": 0},
+            "degraded": [],
+            "failed": [],
+        }
+
+
 def create_app(
     *,
     token: Optional[str] = None,
@@ -128,6 +144,7 @@ def create_app(
     chat_handler: Optional[Callable[[str], str]] = None,
     memory_getter: Optional[Callable[[], Any]] = None,
     health_getter: Optional[Callable[[], dict]] = None,
+    lifecycle_getter: Optional[Callable[[], Any]] = None,
     thumbnail_getter: Optional[Callable[[], Optional[str]]] = None,
     bus_getter: Optional[Callable[[], Any]] = None,
 ) -> FastAPI:
@@ -939,10 +956,15 @@ def create_app(
     @app.get("/v1/health", dependencies=[auth_dep])
     def health() -> dict:
         if health_getter is not None:
-            return health_getter()
-        from nikki.ai import smol_brain
+            raw = health_getter()
+            payload = dict(raw) if isinstance(raw, Mapping) else {"ok": True}
+        else:
+            from nikki.ai import smol_brain
 
-        return {"ok": True, "runtime": smol_brain.runtime_summary()}
+            payload = {"ok": True, "runtime": smol_brain.runtime_summary()}
+        if "lifecycle" not in payload:
+            payload["lifecycle"] = _lifecycle_health(lifecycle_getter)
+        return payload
 
     return app
 

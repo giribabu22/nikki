@@ -5,7 +5,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules, copy_metadata
 
 ROOT = Path(SPECPATH).parent
 
@@ -86,6 +86,10 @@ hiddenimports = [
     "nikki.core.mcp.servers.dev_tools_server",
     "nikki.core.mcp.servers.browser_mcp_server",
 ]
+
+if sys.platform != "win32":
+    hiddenimports += collect_submodules("keyring.backends")
+    datas += copy_metadata("keyring")
 
 if sys.platform == "win32":
     hiddenimports += [

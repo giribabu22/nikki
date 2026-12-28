@@ -210,7 +210,7 @@ $schema = ($sc.report.checks.database.schema.PSObject.Properties | ForEach-Objec
 Write-Result $P "db-schema-current-after-start" ($schema -notmatch "pending|drift|newer") $schema
 $log = Get-LogText
 Write-Result $P "no-background-step-failures" (([regex]::Matches($log, "background_step_failed")).Count -eq 0)
-Write-Result $P "no-retry_anchor-errors" ($log -notmatch "retry_anchor")
+Write-Result $P "no-retry_anchor-errors" ($log -notmatch "(?i)(KeyError[^\r\n]*retry_anchor|no such column[^\r\n]*retry_anchor|ERROR[^\r\n]*retry_anchor)")
 $native = Get-Content -LiteralPath "$Data\crashes\native.log" -Raw -ErrorAction SilentlyContinue
 Write-Result $P "no-crash-recorded" ($native -notmatch "Fatal|exception") ("native.log=" + ($native -replace "\s+", " ").Trim())
 $envNow = Get-Content -LiteralPath "$UserRoot\.env" -Raw

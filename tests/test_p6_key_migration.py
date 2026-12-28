@@ -139,3 +139,34 @@ def test_migrate_all_env_secrets_moves_custom_password_and_restores_to_environ(t
     keystore.load_into_environ(store)
     assert os.environ["NIKKI_BLOG_PASSWORD"] == blog_pw
     assert os.environ[keystore.API_KEY] == KEY
+
+
+def test_migration_message_is_recorded_in_default_app_log(tmp_path):
+    """app_log defaults to WARNING; keystore migration must record the moved key name (never value)."""
+    import logging
+    from nikki.core import app_log
+
+    log_file = tmp_path / "nikki.log"
+    root_logger = logging.getLogger("nikki")
+    prev_handlers = list(root_logger.handlers)
+    prev_level = root_logger.level
+    for h in prev_handlers:
+        root_logger.removeHandler(h)
+    try:
+        app_log.setup(log_file)
+        env = _env(tmp_path, "NIKKI_LLM_API_KEY=" + KEY + "\n")
+        store = tmp_path / "data" / "secrets.json"
+        assert keystore.migrate_env_key(env, store) is True
+        for h in root_logger.handlers:
+            h.flush()
+        text = log_file.read_text(encoding="utf-8")
+        assert "Moved NIKKI_LLM_API_KEY" in text
+        _assert_no_secret(text)
+    finally:
+        for h in list(root_logger.handlers):
+            if h not in prev_handlers:
+                root_logger.removeHandler(h)
+                h.close()
+        for h in prev_handlers:
+            root_logger.addHandler(h)
+        root_logger.setLevel(prev_level)

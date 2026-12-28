@@ -9,6 +9,8 @@ on:
         default: true
         type: boolean
   push:
+    branches:
+      - "ci/p6-install-test"
     tags:
       - "v*"
 
@@ -40,6 +42,7 @@ jobs:
             libxcb-shape0 \
             libxcb-xinerama0 \
             libdbus-1-3 \
+            xvfb \
             dpkg
       - name: Install Python dependencies
         run: |
@@ -71,6 +74,22 @@ jobs:
           APP=dist/Nikki_Slim/Nikki
           [ -x "$APP" ] || APP=dist/Nikki_App/Nikki
           NIKKI_WRITABLE_ROOT="$RUNNER_TEMP/nikki-smoke" "$APP" --bootstrap
+      - name: Check that the installed .deb starts and stays open
+        timeout-minutes: 5
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          export NIKKI_WRITABLE_ROOT="$RUNNER_TEMP/nikki-smoke"
+          /opt/nikki/Nikki --self-check
+          xvfb-run -a /opt/nikki/Nikki > "$RUNNER_TEMP/nikki-gui.log" 2>&1 &
+          APP_PID=$!
+          sleep 25
+          cat "$RUNNER_TEMP/nikki-gui.log"
+          kill -0 "$APP_PID" || { echo "::error::Nikki closed within 25 seconds of starting"; exit 1; }
+          kill "$APP_PID"
+          if grep -rE "Nikki crashed|native fault|STARTUP CRASH" "$NIKKI_WRITABLE_ROOT/data" --include=nikki.log; then
+            echo "::error::Nikki crashed and was restarted while starting"
+            exit 1
+          fi
       - name: Upload Ubuntu artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -146,6 +165,22 @@ jobs:
       - name: Check the first-run voice download
         timeout-minutes: 5
         run: NIKKI_WRITABLE_ROOT="$RUNNER_TEMP/nikki-smoke" dist/Nikki.app/Contents/MacOS/Nikki --bootstrap
+      - name: Check that Nikki.app starts and stays open
+        timeout-minutes: 5
+        run: |
+          export NIKKI_WRITABLE_ROOT="$RUNNER_TEMP/nikki-smoke"
+          APP=dist/Nikki.app/Contents/MacOS/Nikki
+          "$APP" --self-check
+          "$APP" > "$RUNNER_TEMP/nikki-gui.log" 2>&1 &
+          APP_PID=$!
+          sleep 25
+          cat "$RUNNER_TEMP/nikki-gui.log"
+          kill -0 "$APP_PID" || { echo "::error::Nikki closed within 25 seconds of starting"; exit 1; }
+          kill "$APP_PID"
+          if grep -rE "Nikki crashed|native fault|STARTUP CRASH" "$NIKKI_WRITABLE_ROOT/data" --include=nikki.log; then
+            echo "::error::Nikki crashed and was restarted while starting"
+            exit 1
+          fi
       - name: Notarize Nikki.app
         if: env.NIKKI_CODESIGN_IDENTITY != '' && env.APPLE_ID != ''
         run: |

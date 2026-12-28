@@ -82,6 +82,33 @@ def test_app_window_llm_config(monkeypatch):
     win.close()
 
 
+def test_app_window_keeps_the_api_key_when_the_encrypted_store_is_missing(monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QMessageBox
+
+    from nikki.core import keystore
+    from nikki.core.env_file import read_env
+
+    monkeypatch.setattr(QMessageBox, "information", lambda *args, **kwargs: None)
+    for name in ("NIKKI_LLM_API_KEY", "NIKKI_LLM_BASE_URL", "NIKKI_LLM_MODEL", "NIKKI_LLM_BACKEND", "NIKKI_RESPONSE_LENGTH"):
+        monkeypatch.setenv(name, "")
+    env = tmp_path / ".env"
+    env.write_text("", encoding="utf-8")
+    monkeypatch.setattr(keystore, "ENV_PATH", env)
+    _app = _get_app()
+    win = NikkiAppWindow()
+    win.tabs.setCurrentIndex(2)
+    win._api_key_input.setText("test-key-1")
+
+    monkeypatch.setattr(keystore, "set_secret", lambda *a, **k: True)
+    win._on_save_llm_config()
+    assert not read_env(env).get("NIKKI_LLM_API_KEY")
+
+    monkeypatch.setattr(keystore, "set_secret", lambda *a, **k: False)
+    win._on_save_llm_config()
+    assert read_env(env).get("NIKKI_LLM_API_KEY") == "test-key-1"
+    win.close()
+
+
 def test_app_window_mic_signals_and_meter():
     _app = _get_app()
     win = NikkiAppWindow()

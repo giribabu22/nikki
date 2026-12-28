@@ -53,6 +53,10 @@ pyperclip==1.11.0
 
 zstandard==0.26.0; sys_platform == "linux"
 
+# Saves API keys in the macOS Keychain or the Linux Secret Service (Windows
+# uses DPAPI and needs nothing extra).
+keyring==25.7.0; sys_platform != "win32"
+
 # Music/dance reaction: detect when audio is actually playing (Windows only,
 # via pycaw's audio-session enumeration).
 pycaw==20240210; sys_platform == "win32"

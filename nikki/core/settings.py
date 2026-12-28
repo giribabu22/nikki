@@ -153,6 +153,8 @@ _TABLE = [
     _s("NIKKI_THEME", "str", "", "System", "light (the default), dark, or system to follow Windows"),
     _s("NIKKI_DATA_DIR", "str", None, "System", "Where all state is stored"),
     _s("NIKKI_DEBUG", "bool", False, "System", "Write data/debug.log"),
+    _s("NIKKI_HEALTH_NOTIFICATIONS", "bool", True, "System", "Show brief toast notes when background components fail or recover"),
+    _s("NIKKI_RESOURCE_MONITOR_INTERVAL_S", "float", 10.0, "System", "Live CPU and RAM sampling interval in seconds (1-300; default 10)"),
     _s("NIKKI_FAKE_HOUR", "int", None, "System", "Pretend it is this hour (testing)"),
     _s("NIKKI_CRASH_REPORTS", "str", "", "System", "true or false; empty uses the menu choice"),
     _s("NIKKI_CRASH_REPORT_URL", "str", "", "System", "Where opted-in crash reports are sent", "cloud"),

@@ -268,5 +268,5 @@ After explicit owner approval (`"go ahead!"`), the following targeted code-side 
 **Remaining items requiring owner action / external infrastructure:**
 - `SEC-01` (external): Windows Authenticode signing certificate + production Ed25519 key pair (`NIKKI_UPDATE_PUBLIC_KEY`).
 - `DEP-01` (external): Commit/push `.github/workflows/p6-clean-install.yml` and run the clean-VM `windows-latest` CI matrix.
-- `SEC-03` (remaining essential permissions): Owner decision on whether `ESSENTIAL_PERMISSIONS` (`win_control`, `browser_tabs`, `personal_info`, `files_read`, `files_write`, `mic_access`) should also require explicit onboarding consent before defaulting to `True`.
-- `SEC-11` (`H-1b`): Owner decision on Git history containing restricted 3D assets (`5a8b2539`).
+- `SEC-03` (remaining essential permissions): **Decided & accepted (2026-12-28)** — keep `ESSENTIAL_PERMISSIONS` defaulting to `True`; all non-essential permissions remain strictly opt-in (`False`).
+- `SEC-11` (`H-1b`): **Decided & accepted (2026-12-28)** — accepted for private repo; defer Git history rewrite of `5a8b2539` until public release.

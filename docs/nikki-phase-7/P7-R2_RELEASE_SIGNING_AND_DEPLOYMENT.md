@@ -96,11 +96,19 @@ git push --force-with-lease --all
 
 ## 5. Final Release Checklist (Before Tagging `v4.2.2`)
 
-- [ ] Resolve `SEC-01` (Authenticode cert + `NIKKI_UPDATE_PUBLIC_KEY`).
+- [ ] Resolve `SEC-01` (partially complete):
+  - [x] Production Ed25519 key pair generated outside repo (`%USERPROFILE%\.nikki-signing-keys\ed25519_private.pem`, **keep secret / offline**).
+  - [x] Public key (`NIKKI_UPDATE_PUBLIC_KEY`): `7d2y+YRrzHvl38MUm6QvF7GME6zp/Z0mXK4eies3AlY=`
+  - [x] Signed manifest created & verified: `dist/update_manifest_v4.2.2.json` (`# Verified locally: True`).
+  - [ ] External step: provision Windows Authenticode cert (EV/OV or SignPath Foundation) and sign `dist/Nikki_Slim_Setup_v4.2.2.exe`.
 - [ ] Run and pass `p6-clean-install.yml` (`DEP-01`).
-- [ ] Record owner decision for `SEC-03` (essential permissions default).
-- [ ] Record owner decision for `SEC-11` (`H-1b` visibility / history purge).
+- [x] Record owner decision for `SEC-03` (2026-12-28): **Approved — keep `ESSENTIAL_PERMISSIONS` defaulting to `True`**; all non-essential permissions (`browser_agent`, `comms_send`, `camera_access`, `screen_inspection`, `network_lookup`) remain strictly opt-in (`False`).
+- [x] Record owner decision for `SEC-11` / `H-1b` (2026-12-28): **Approved — accepted for private repo / defer Git history rewrite of `5a8b2539` until public release.**
 - [ ] Commit reviewed Phase 6 + Phase 7 working-tree changes cleanly.
-- [ ] Build fresh `v4.2.2` slim installer: `.venv\Scripts\python.exe scripts/build_package.py --format inno --slim`.
+- [x] Build fresh `v4.2.2` slim installer: `.venv\Scripts\python.exe scripts/build_package.py --format pyinstaller --slim && --format check --slim && --format inno --slim`.
+  - Bundle: `dist/Nikki_Slim/` (`396 MB`, budget `450 MB`, `upx=False`, zero `phonemizer`/`espeak` files bundled).
+  - Installer: `dist/Nikki_Slim_Setup_v4.2.2.exe` (`108.5 MB`, budget `130 MB`).
+  - SHA-256: `3CF63A5A123B00616BACF30358302900139ED885DB7C55B357407A9B88857B03`.
+  - Frozen `--self-check`: `ok: true` (`app_version: "4.2.2"`, isolated temp `NIKKI_WRITABLE_ROOT`).
 - [ ] Sign the installer (Authenticode + `scripts/sign_update.py sign`).
 - [ ] Smoke-test the signed `v4.2.2` installer on a clean Windows 11 (and Windows 10 if supported) machine.

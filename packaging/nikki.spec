@@ -105,7 +105,11 @@ if sys.platform == "win32":
         "pythoncom",
         "pywintypes",
         "nikki.core.mcp.servers.windows_automation_server",
+        "nikki.agent.drivers.rust_ctl",
     ]
+    _nikki_ctl_exe = ROOT / "native" / "nikki-ctl" / "target" / "release" / "nikki-ctl.exe"
+    if _nikki_ctl_exe.is_file():
+        binaries.append((str(_nikki_ctl_exe), "."))
 
 excludes = [
     "phonemizer",

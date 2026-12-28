@@ -35,9 +35,16 @@ _PASSWORD_TITLE_RE = re.compile(
     re.IGNORECASE,
 )
 _PRIVATE_TITLE_RE = re.compile(
-    r"\b(?:inprivate|incognito|private browsing|tor browser)\b",
+    r"\b(?:inprivate|incognito|private browsing|private window|tor browser)\b",
     re.IGNORECASE,
 )
+_BROWSER_PRIVATE_MARKER_RE = re.compile(
+    r"(?:\(\s*private\s*\)|\[\s*private\s*\]|[-–—]\s*private\b|\bprivate\s*[-–—]\s*(?:brave|opera)\b)",
+    re.IGNORECASE,
+)
+_BROWSER_STEMS = frozenset({
+    "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", "dia", "zen", "chromium", "tor",
+})
 _SECRET_FILE_RE = re.compile(
     r"(?:(?<![a-z0-9_])\.env(?:\.[a-z0-9_-]+)?(?![a-z0-9_])|"
     r"\b(?:secrets?\.(?:json|ya?ml|toml|txt)|credentials(?:\.json)?|id_rsa|id_ed25519)\b|"
@@ -79,13 +86,13 @@ def _app_name(win: Any, stem: str, title: str) -> str:
     return str(title or "").strip()[:40]
 
 
-def classify_window(win: Any) -> SensitiveStatus:
+def classify_window(win: Any, *, block_private: bool = False) -> SensitiveStatus:
     """Classify a window (WindowInfo, mapping, or None) for sensitive content or blocked state."""
     if win is None:
         return SensitiveStatus(sensitive=False)
 
     title = str(_field(win, "title", "") or "").strip()
-    process = str(_field(win, "process", "") or "").strip()
+    process = str(_field(win, "process", "") or _field(win, "process_name", "") or "").strip()
     stem = process.lower().removesuffix(".exe").strip()
     cls = str(_field(win, "class_name", "") or "").strip()
     pid = _field(win, "pid", None)
@@ -121,13 +128,18 @@ def classify_window(win: Any) -> SensitiveStatus:
             blocked=True,
         )
 
-    if stem == "tor" or _PRIVATE_TITLE_RE.search(title):
+    is_private = (
+        stem == "tor"
+        or bool(_PRIVATE_TITLE_RE.search(title))
+        or (stem in _BROWSER_STEMS and bool(_BROWSER_PRIVATE_MARKER_RE.search(title)))
+    )
+    if is_private:
         return SensitiveStatus(
             sensitive=True,
             category="private_browsing",
             app=app or "Private Browser",
             reason="A private or incognito browser window is in the foreground.",
-            blocked=False,
+            blocked=bool(block_private),
         )
 
     if _SECRET_FILE_RE.search(title):
@@ -166,6 +178,36 @@ def foreground_window() -> Optional[win32_windows.WindowInfo]:
     return win32_windows.window_info(hwnd)
 
 
-def inspect_foreground() -> SensitiveStatus:
+def is_uia_browser_blocked(win: Any) -> SensitiveStatus:
+    """Classify a window for UIA browser tab ops, hard-blocking private browsing too."""
+    return classify_window(win, block_private=True)
+
+
+def inspect_target_window(target: Any, *, block_private: bool = False) -> SensitiveStatus:
+    """Inspect a target window (mapping, WindowInfo, hwnd int, or title/process string)."""
+    if target is None or target == "":
+        return classify_window(None, block_private=block_private)
+    if isinstance(target, Mapping) or hasattr(target, "title"):
+        return classify_window(target, block_private=block_private)
+    raw = str(target).strip()
+    if not raw:
+        return classify_window(None, block_private=block_private)
+    text_status = classify_window({"title": raw, "process": raw}, block_private=block_private)
+    if text_status.blocked:
+        return text_status
+    if raw.isdigit():
+        info = win32_windows.window_info(int(raw))
+        if info is not None:
+            return classify_window(info, block_private=block_private)
+        return text_status
+    needle = raw.lower()
+    for info in win32_windows.list_windows(include_minimized=True):
+        hay = f"{info.title} {info.process}".lower()
+        if needle in hay:
+            return classify_window(info, block_private=block_private)
+    return text_status
+
+
+def inspect_foreground(*, block_private: bool = False) -> SensitiveStatus:
     """Inspect the active foreground window and return its SensitiveStatus."""
-    return classify_window(foreground_window())
+    return classify_window(foreground_window(), block_private=block_private)

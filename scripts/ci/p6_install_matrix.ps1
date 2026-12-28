@@ -78,7 +78,7 @@ function Invoke-Uninstall([string]$name) {
 
 function Invoke-Nikki([string[]]$argv, [int]$timeoutSec = 180) {
     $p = Start-Process -FilePath "$(Get-InstallDir)\Nikki.exe" -ArgumentList $argv -PassThru
-    if (-not $p.WaitForExit($timeoutSec * 1000)) { Stop-Process -Id $p.Id -Force; return -999 }
+    if (-not $p.WaitForExit($timeoutSec * 1000)) { & taskkill.exe /T /F /PID $p.Id | Out-Null; Start-Sleep -Seconds 3; return -999 }
     return $p.ExitCode
 }
 
@@ -190,6 +190,8 @@ Write-Result $P "installer-upgraded" ((Get-DisplayVersion) -eq $NewVersion) "Dis
 $mid = Get-TreeHashes $UserRoot
 $diff = Compare-Hashes $seedHashes $mid
 Write-Result $P "installer-left-user-files-byte-identical" ($diff.Count -eq 0) ($diff -join ",")
+$drift = Invoke-Helper @("drift", "$Data\nikki.db")
+Write-Result $P "F-09-drift-recreated-after-backup-repaired-it" (-not $drift.reminders_has_retry_anchor)
 $sc = Invoke-SelfCheck "after_upgrade_before_start"
 Write-Result $P "self-check" ($sc.rc -eq 0 -and $sc.report.app_version -eq $NewVersion) "app_version=$($sc.report.app_version)"
 Write-Result $P "self-check-shows-F-09-drift-before-start" ($sc.report.checks.database.schema.reminders.state -eq "drift") "reminders=$($sc.report.checks.database.schema.reminders.state)"
@@ -242,11 +244,16 @@ Write-Result $P "data-restored-from-pre-update-backup" ($perm -match '"shell": f
 Write-Result $P "newer-data-kept-beside" ([bool](Get-ChildItem -LiteralPath $Data -Filter "permissions.json.pre_rollback.*"))
 $rc = Invoke-Setup $OldSetup "rollback_old"
 Write-Result $P "old-installer-downgrades" ($rc -eq 0 -and (Get-DisplayVersion) -eq $OldVersion) "rc=$rc version=$(Get-DisplayVersion)"
-$sc = Invoke-SelfCheck "after_rollback"
-Write-Result $P "self-check-after-rollback" ($sc.rc -eq 0 -and $sc.report.app_version -eq $OldVersion) "app_version=$($sc.report.app_version)"
+$oldKnowsUpdates = [version]$OldVersion -ge [version]"4.2.0"
+if ($oldKnowsUpdates) {
+    $sc = Invoke-SelfCheck "after_rollback"
+    Write-Result $P "self-check-after-rollback" ($sc.rc -eq 0 -and $sc.report.app_version -eq $OldVersion) "app_version=$($sc.report.app_version)"
+} else {
+    Write-Result $P "self-check-after-rollback(info)" $true "$OldVersion has no --self-check"
+}
 $gui = Start-NikkiGui 90
 Write-Result $P "old-gui-runs-on-rolled-back-data" (-not $gui.exited_early) ("exit=" + $gui.exit_code)
-Write-Result $P "rollback-settled" (-not (Test-Path -LiteralPath "$Data\update_pending.json"))
+if ($oldKnowsUpdates) { Write-Result $P "rollback-settled" (-not (Test-Path -LiteralPath "$Data\update_pending.json")) }
 $rows = Invoke-Helper @("count", "$Data\nikki.db")
 $rows | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$OutDir\db_after_rollback.json" -Encoding utf8
 Write-Result $P "db-rows-preserved" ($rows.integrity -eq "ok" -and $rows.seed_found -and $rows.reminders_seeded_intact) ($rows | ConvertTo-Json -Compress -Depth 5)
@@ -271,6 +278,7 @@ $sc = Invoke-SelfCheck "after_reinstall"
 Write-Result $P "self-check-after-reinstall" ($sc.rc -eq 0 -and $sc.report.app_version -eq $NewVersion) "app_version=$($sc.report.app_version)"
 $gui = Start-NikkiGui 60
 Write-Result $P "gui-ran-60s" (-not $gui.exited_early) ("exit=" + $gui.exit_code)
+Write-Result $P "rollback-marker-settled" (-not (Test-Path -LiteralPath "$Data\update_pending.json"))
 $rows = Invoke-Helper @("count", "$Data\nikki.db")
 Write-Result $P "db-rows-preserved" ($rows.integrity -eq "ok" -and $rows.seed_found -and $rows.reminders_seeded_intact -and $rows.reminders_has_retry_anchor) ($rows | ConvertTo-Json -Compress -Depth 5)
 Write-Result $P "key-still-decrypts" (Invoke-Helper @("secret", "$Data\secrets.json")).decrypts_to_synthetic

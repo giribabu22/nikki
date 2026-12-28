@@ -1,11 +1,13 @@
-"""Nikki in the user's own Chrome or Edge, through Microsoft's Playwright MCP
-server in extension mode (C6, docs/NIKKI_COMPUTER_CONTROL_V1_REVIEW.md).
+"""Nikki in the user's own Chrome or Edge.
 
-Off unless NIKKI_USER_BROWSER=extension. The user installs the Playwright
-extension and picks the tab to share; Nikki never attaches to a browser on
-its own and never opens a debugging port. Every click, typed text and Enter
-asks first, because this browser holds the user's real logins. Tools are
-named mybrowser_* so they never mix with Nikki's own browser_* tools."""
+Off unless `NIKKI_USER_BROWSER` is set:
+  - `extension`: Microsoft's Playwright MCP server in extension mode (C6). The user
+    installs the Playwright extension and picks the single tab to share.
+  - `uia`: read/switch browser tab strip titles via `RustControlDriver` (`nikki-ctl`),
+    strictly gated by `window_guard` (private/incognito/password-manager hard-blocked)
+    and `ApprovalBroker`. All DOM tools remain `not_supported` in `uia` mode.
+
+No silent switching between `extension` and `uia`, and no URL shell launch fallback."""
 from __future__ import annotations
 
 import json
@@ -30,6 +32,8 @@ _OWN_BROWSER = re.compile(
     re.IGNORECASE,
 )
 _SNAPSHOT_CAP = 6000
+_MAX_TAB_QUERY_LEN = 120
+_UIA_ALLOWED_TAB_ACTIONS = frozenset({"list", "select"})
 
 TOOLS = {
     "mybrowser_snapshot": "browser_snapshot",
@@ -83,13 +87,49 @@ SCHEMAS = {
                                 {"full_page": {"type": "boolean"}}),
     "mybrowser_tabs": _fn("mybrowser_tabs", "List, select, open, or close tabs in the user's browser.",
                           {"action": {"type": "string", "enum": ["list", "select", "new", "close"]},
-                           "index": {"type": "integer"}, "url": {"type": "string"}},
+                           "index": {"type": "integer"}, "url": {"type": "string"},
+                           "window": {"type": "string"}, "query": {"type": "string"}},
                           ["action"]),
 }
 
 
+def mode() -> str:
+    """Return explicit NIKKI_USER_BROWSER mode: 'off', 'extension', or 'uia'."""
+    raw = os.getenv("NIKKI_USER_BROWSER", "").strip().lower()
+    if raw in ("extension", "uia"):
+        return raw
+    return "off"
+
+
 def enabled() -> bool:
-    return os.getenv("NIKKI_USER_BROWSER", "").strip().lower() == "extension"
+    """True only in Playwright extension mode (kept backwards-compatible)."""
+    return mode() == "extension"
+
+
+def uia_enabled() -> bool:
+    """True only when NIKKI_USER_BROWSER=uia."""
+    return mode() == "uia"
+
+
+def _has_control_chars(text: str) -> bool:
+    return any(ord(c) <= 0x1F or 0x7F <= ord(c) <= 0x9F for c in text)
+
+
+def _validate_tab_query(raw: Any) -> tuple[Optional[str], Optional[str]]:
+    if not isinstance(raw, str):
+        return None, "Tab query must be a non-empty string."
+    if _has_control_chars(raw):
+        return None, "Tab query must not contain control characters."
+    trimmed = raw.strip()
+    if not (1 <= len(trimmed) <= _MAX_TAB_QUERY_LEN):
+        return None, f"Tab query length must be between 1 and {_MAX_TAB_QUERY_LEN} characters."
+    return trimmed, None
+
+
+def _mask_tab_title(title: Any) -> str:
+    from nikki.agent.approvals import mask_value
+
+    return mask_value(str(title or "")[:_MAX_TAB_QUERY_LEN], "tab_title")
 
 
 def node_ok() -> tuple[bool, str]:
@@ -311,13 +351,170 @@ class UserBrowserAdapter:
     name = "user_browser"
     element_tools = ELEMENT_TOOLS
 
-    def __init__(self, link: Any = None) -> None:
-        self._link = link if link is not None else _TextLink()
+    def __init__(self, link: Any = None, *, driver: Any = None) -> None:
+        self._driver = driver
+        if link is not None:
+            self._link = link
+        elif mode() == "uia":
+            self._link = None
+        else:
+            self._link = _TextLink()
         self.last_snapshot = ""
         self.last_url = ""
         self.last_title = ""
         self.has_page = False
         self._response = ""
+
+    def _ensure_link(self) -> Any:
+        if self._link is None:
+            self._link = _TextLink()
+        return self._link
+
+    def _get_driver(self) -> Any:
+        if self._driver is not None:
+            return self._driver
+        from nikki.agent.drivers import get_driver
+
+        return get_driver()
+
+    def _require_rust_driver(self) -> tuple[Any, Optional[ToolOutcome]]:
+        driver = self._get_driver()
+        if getattr(driver, "name", "") != "rust":
+            return None, ToolOutcome(
+                ok=False,
+                for_model=(
+                    "NIKKI_USER_BROWSER=uia requires NIKKI_COMPUTER_BACKEND=native "
+                    "(RustControlDriver); no fallback to extension or Python driver."
+                ),
+                data={},
+                error="not_supported",
+            )
+        if not getattr(driver, "available", True):
+            return None, ToolOutcome(
+                ok=False,
+                for_model=(
+                    "Rust sidecar executable not found. Build native/nikki-ctl or switch "
+                    "NIKKI_COMPUTER_BACKEND=python."
+                ),
+                data={},
+                error="sidecar_missing",
+            )
+        return driver, None
+
+    def _check_uia_window_guard(self, window: str, driver: Any) -> Optional[ToolOutcome]:
+        from nikki.agent import window_guard
+
+        if window:
+            status = window_guard.inspect_target_window(window, block_private=True)
+            if status.blocked:
+                return ToolOutcome(ok=False, for_model=status.reason, data={}, error="blocked_window")
+            list_fn = getattr(driver, "list_windows", None)
+            if callable(list_fn):
+                listed = list_fn()
+                needle = window.lower()
+                for w in (listed or {}).get("windows") or ():
+                    if not isinstance(w, dict):
+                        continue
+                    hwnd_match = window.isdigit() and str(w.get("hwnd")) == window
+                    text_match = (
+                        needle in str(w.get("title") or "").lower()
+                        or needle in str(w.get("process") or "").lower()
+                        or needle in str(w.get("process_name") or "").lower()
+                    )
+                    if hwnd_match or text_match:
+                        w_status = window_guard.is_uia_browser_blocked(w)
+                        if w_status.blocked:
+                            return ToolOutcome(ok=False, for_model=w_status.reason, data={}, error="blocked_window")
+        else:
+            status = window_guard.inspect_foreground(block_private=True)
+            if status.blocked:
+                return ToolOutcome(ok=False, for_model=status.reason, data={}, error="blocked_window")
+        return None
+
+    def _call_uia(self, action: AgentAction) -> ToolOutcome:
+        from nikki.agent.browser_session import AgentError
+
+        args = dict(action.args or {})
+        tool = action.tool
+        if tool != "mybrowser_tabs":
+            return ToolOutcome(
+                ok=False,
+                for_model=(
+                    f"'{tool}' isn't supported in NIKKI_USER_BROWSER=uia mode "
+                    "(use NIKKI_USER_BROWSER=extension for DOM tools)."
+                ),
+                data={},
+                error="not_supported",
+            )
+        act = str(args.get("action") or "list").strip().lower()
+        if act not in _UIA_ALLOWED_TAB_ACTIONS:
+            return ToolOutcome(
+                ok=False,
+                for_model=f"mybrowser_tabs(action='{act}') isn't supported in NIKKI_USER_BROWSER=uia mode.",
+                data={},
+                error="not_supported",
+            )
+        window = str(args.get("window") or "").strip()
+        clean_query = ""
+        if act == "select":
+            raw_query = args.get("query") if "query" in args and args.get("query") is not None else args.get("title")
+            clean_q, err_msg = _validate_tab_query(raw_query)
+            if err_msg is not None or clean_q is None:
+                return ToolOutcome(ok=False, for_model=err_msg or "Invalid tab query.", data={}, error="invalid_args")
+            clean_query = clean_q
+
+        driver, err = self._require_rust_driver()
+        if err is not None:
+            return err
+
+        try:
+            blocked = self._check_uia_window_guard(window, driver)
+            if blocked is not None:
+                return blocked
+            if act == "list":
+                res = driver.list_browser_tabs(window)
+                raw_tabs = list((res or {}).get("tabs") or [])
+                safe_tabs = [
+                    {
+                        "title": _mask_tab_title(t.get("title")),
+                        "is_selected": bool(t.get("is_selected")),
+                        "hwnd": t.get("hwnd"),
+                        "process_name": str(t.get("process_name") or ""),
+                    }
+                    for t in raw_tabs
+                    if isinstance(t, dict)
+                ]
+                data = {
+                    "window": (res or {}).get("window") or {},
+                    "count": int((res or {}).get("count", len(safe_tabs))),
+                    "tabs": safe_tabs,
+                    "mode": "uia",
+                }
+                if not safe_tabs:
+                    summary = "No browser tabs found."
+                else:
+                    lines = [
+                        f"- {'[active] ' if t['is_selected'] else ''}{t['title']}"
+                        for t in safe_tabs[:25]
+                    ]
+                    summary = f"Open browser tabs ({len(safe_tabs)}):\n" + "\n".join(lines)
+                return ToolOutcome(ok=True, for_model=summary, data=data)
+
+            res = driver.activate_browser_tab(window, clean_query)
+            raw_tab = dict((res or {}).get("tab") or {})
+            safe_tab = {
+                "title": _mask_tab_title(raw_tab.get("title") or clean_query),
+                "is_selected": bool(raw_tab.get("is_selected", True)),
+                "hwnd": raw_tab.get("hwnd"),
+                "process_name": str(raw_tab.get("process_name") or ""),
+            }
+            return ToolOutcome(
+                ok=bool((res or {}).get("activated", True)),
+                for_model=f"Switched to tab '{safe_tab['title']}'.",
+                data={"activated": bool((res or {}).get("activated", True)), "tab": safe_tab, "mode": "uia"},
+            )
+        except AgentError as exc:
+            return ToolOutcome(ok=False, for_model=exc.message, data={}, error=exc.code)
 
     def handles(self, tool: str) -> bool:
         return tool in TOOLS
@@ -332,7 +529,7 @@ class UserBrowserAdapter:
     def _raw(self, tool: str, args: dict, *, extra_data: Optional[dict] = None) -> ToolOutcome:
         prev_snap = self.last_snapshot
         prev_url = self.last_url
-        res = self._link.call(TOOLS[tool], args)
+        res = self._ensure_link().call(TOOLS[tool], args)
         text = str(res.get("for_model") or "")
         self._response = text
         data: dict = {}
@@ -368,7 +565,7 @@ class UserBrowserAdapter:
         found = read_field(response, ref)
         if found is not None:
             return found
-        res = self._link.call("browser_snapshot", {})
+        res = self._ensure_link().call("browser_snapshot", {})
         text = str(res.get("for_model") or "")
         if not res.get("ok") or "[ref=" not in text:
             return None
@@ -389,6 +586,8 @@ class UserBrowserAdapter:
         return out
 
     def snapshot(self) -> ToolOutcome:
+        if mode() == "uia":
+            return self._call_uia(AgentAction(self.name, "mybrowser_snapshot", {}))
         out = self._raw("mybrowser_snapshot", {})
         if out.ok and self.last_snapshot:
             out.data.setdefault("refs", list(parse_refs(self.last_snapshot).values()))
@@ -398,6 +597,13 @@ class UserBrowserAdapter:
         return self.call(AgentAction("user_browser", "mybrowser_screenshot", {"full_page": bool(full_page)}))
 
     def inspect(self, ref: str) -> tuple[Optional[dict], ToolOutcome]:
+        if mode() == "uia":
+            return None, ToolOutcome(
+                ok=False,
+                for_model="Element inspection isn't supported in NIKKI_USER_BROWSER=uia mode.",
+                data={},
+                error="not_supported",
+            )
         snap = self.snapshot()
         if not snap.ok:
             return None, snap
@@ -411,6 +617,9 @@ class UserBrowserAdapter:
 
     def call(self, action: AgentAction) -> ToolOutcome:
         from nikki.agent.browser_session import is_allowed_key, normalize_url
+
+        if mode() == "uia":
+            return self._call_uia(action)
 
         args = dict(action.args or {})
         tool = action.tool
@@ -508,14 +717,25 @@ class UserBrowserAdapter:
         return self._raw(tool, {})
 
     def context(self) -> dict:
+        if mode() == "uia":
+            driver = self._get_driver()
+            alive = getattr(driver, "name", "") == "rust" and bool(getattr(driver, "available", False))
+            return {
+                "alive": alive,
+                "mode": "uia",
+                "url": "",
+                "title": "",
+                "has_page": False,
+            }
         return {
-            "alive": getattr(self._link, "status", "") == "connected",
+            "alive": getattr(self._link, "status", "") == "connected" if self._link is not None else False,
             "url": self.last_url,
             "title": self.last_title,
             "has_page": self.has_page,
         }
 
     def close(self) -> None:
-        close = getattr(self._link, "close", None)
-        if close is not None:
-            close()
+        if self._link is not None:
+            close = getattr(self._link, "close", None)
+            if close is not None:
+                close()

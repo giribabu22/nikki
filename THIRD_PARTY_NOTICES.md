@@ -50,3 +50,22 @@ listed in `requirements.txt` for local source installs, while the public
 Windows build (`packaging/nikki.spec`) explicitly excludes `phonemizer` and
 `espeakng_loader` so the distributed installer remains under MIT terms.
 Without them installed, Nikki automatically falls back to Windows' built-in voice.
+
+## Native computer-control sidecar (`native/nikki-ctl`, optional)
+
+- `native/nikki-ctl` links three local reference crates from
+  **BUADive** (`https://github.com/AliSharjeell/BUADive`, v4.0.0, by Ali Sharjeel,
+  commit `3df1764b86529edcefb3578f8d1cdc4c6f3d5d8d`):
+  `buadive-core`, `buadive-uia`, and `buadive-cursor`.
+- **License metadata:** `external/BUADive/Cargo.toml` declares `license = "MIT"`.
+  Note that the cloned repository root does not include a standalone `LICENSE`
+  file as of the commit checked out on 2026-12-29; confirm and include the full
+  upstream MIT license text before distributing any public binary built with
+  BUADive crates.
+- **Optional bundling:** On Windows, `packaging/nikki.spec` includes
+  `nikki.agent.drivers.rust_ctl` in `hiddenimports` and appends
+  `native/nikki-ctl/target/release/nikki-ctl.exe` to `binaries` **only** when
+  that file exists at build time. PyInstaller builds succeed without it, and
+  Nikki continues operating with its Python `WindowsDriver` when absent
+  (default `NIKKI_COMPUTER_BACKEND=python`). Do not bundle `nikki-ctl.exe` in
+  public binary releases until the upstream MIT `LICENSE` text is confirmed.

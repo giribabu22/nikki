@@ -124,8 +124,15 @@ def _site(origin: str) -> str:
 def _details(action: AgentAction, site: str, element: Optional[Mapping[str, Any]]) -> dict[str, str]:
     args = action.args or {}
     details: dict[str, Any] = {"site": site, "action": action.tool.replace("browser_", "").replace("_", " ")}
-    if element and element.get("name"):
+    if element and element.get("name") and not element.get("is_protected"):
         details["element"] = str(element["name"])[:80]
+    if action.tool == "mybrowser_tabs":
+        win = str(args.get("window") or "").strip()
+        if win:
+            details["window"] = win
+        tab_q = args.get("query") if args.get("query") is not None else args.get("title")
+        if tab_q is not None and str(tab_q).strip():
+            details["tab"] = str(tab_q).strip()
     if action.tool == "browser_fill" and "text" in args:
         details["value"] = args["text"]
     if action.tool == "browser_select" and "option" in args:

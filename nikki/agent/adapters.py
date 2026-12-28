@@ -450,6 +450,107 @@ class WindowsAdapter:
         self.local = tuple(n for n in local if n in LOCAL_SCHEMAS)
         self._observed_hwnd = None
         self._observed_elements = ()
+        self._observed_restart_epoch: Optional[int] = None
+
+    @staticmethod
+    def _is_rust_driver(driver: Any) -> bool:
+        return getattr(driver, "name", "") == "rust"
+
+    def _clear_observed_cache(self) -> None:
+        self._observed_hwnd = None
+        self._observed_elements = ()
+
+    def _sync_driver_epoch(self, driver: Any) -> None:
+        if not self._is_rust_driver(driver):
+            return
+        client = getattr(driver, "client", None)
+        epoch = getattr(client, "restart_epoch", None)
+        if epoch is not None and self._observed_restart_epoch is not None and epoch != self._observed_restart_epoch:
+            self._clear_observed_cache()
+        if epoch is not None:
+            self._observed_restart_epoch = epoch
+
+    def _find_observed_node(self, window: str, control: str) -> Optional[dict[str, Any]]:
+        ctrl = str(control or "").strip()
+        if not ctrl or not self._observed_elements:
+            return None
+        win_raw = str(window or "").strip()
+        if win_raw.isdigit() and self._observed_hwnd is not None and int(win_raw) != int(self._observed_hwnd):
+            return None
+        for node in self._observed_elements:
+            if not isinstance(node, dict):
+                continue
+            if str(node.get("id") or "").strip() == ctrl:
+                return node
+        needle = ctrl.lower()
+        matches = [
+            node
+            for node in self._observed_elements
+            if isinstance(node, dict) and str(node.get("name") or "").strip().lower() == needle
+        ]
+        if len(matches) == 1:
+            return matches[0]
+        return None
+
+    @staticmethod
+    def _element_verify_kwargs(node: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "element_id": str(node.get("id") or "").strip(),
+            "expected_role": str(node.get("role") or "").strip(),
+            "expected_name": "" if node.get("is_protected") else str(node.get("name") or "").strip(),
+            "expected_rect": node.get("rect"),
+        }
+
+    def verify_control_target(self, action: AgentAction, element: Optional[dict] = None) -> dict[str, Any]:
+        """Verify a cached UIA target before consuming approval or invoking."""
+        from nikki.agent.browser_session import AgentError
+        from nikki.agent.drivers import get_driver
+
+        driver = get_driver()
+        if not self._is_rust_driver(driver):
+            return {"status": "matched"}
+        self._sync_driver_epoch(driver)
+
+        args = action.args or {}
+        node: Optional[dict[str, Any]] = None
+        if isinstance(element, dict) and (element.get("element_id") or element.get("id")):
+            eid = str(element.get("element_id") or element.get("id") or "").strip()
+            node = {
+                "id": eid,
+                "role": element.get("expected_role") or element.get("role") or "",
+                "name": element.get("expected_name") or element.get("name") or "",
+                "rect": element.get("expected_rect") if element.get("expected_rect") is not None else element.get("rect"),
+                "is_protected": bool(element.get("is_protected")),
+            }
+        elif action.tool == "app_click" and "desired_state" not in args:
+            node = self._find_observed_node(str(args.get("window") or ""), str(args.get("control") or ""))
+
+        if node is None or not str(node.get("id") or "").strip():
+            return {"status": "matched"}
+
+        try:
+            res = driver.verify_target(**self._element_verify_kwargs(node))
+        except AgentError as exc:
+            if exc.code == "sidecar_crashed":
+                self._clear_observed_cache()
+            if exc.code == "protected_field":
+                return {"status": "protected", "reason": "Protected credential field."}
+            if exc.code == "target_not_cached":
+                return {"status": "not_cached"}
+            return {"status": "stale", "reason": exc.message}
+
+        status = str((res or {}).get("status") or "stale")
+        if status == "protected":
+            # Never leak password/credential field names.
+            return {"status": "protected", "reason": "Protected credential field."}
+        if status == "matched":
+            out: dict[str, Any] = {"status": "matched"}
+            if "center" in res:
+                out["center"] = res["center"]
+            return out
+        if status == "not_cached":
+            return {"status": "not_cached"}
+        return {"status": "stale", "reason": str(res.get("reason") or "Target changed since last snapshot.")}
 
     def _mcp(self) -> Any:
         if self._client is None:
@@ -505,6 +606,8 @@ class WindowsAdapter:
 
     def inspect(self, window: str) -> tuple[Optional[dict], ToolOutcome]:
         from nikki.agent import apps
+        from nikki.agent.browser_session import AgentError
+        from nikki.agent.drivers import get_driver
 
         target = str(window or "").strip()
         if not target:
@@ -512,12 +615,35 @@ class WindowsAdapter:
         fn = getattr(apps, "inspect_target", None)
         info = fn(target) if fn is not None else None
         if info is None:
+            driver = get_driver()
+            if self._is_rust_driver(driver):
+                self._sync_driver_epoch(driver)
+                try:
+                    listed = driver.list_windows()
+                except AgentError as exc:
+                    if exc.code == "sidecar_crashed":
+                        self._clear_observed_cache()
+                    return None, ToolOutcome(False, exc.message, {}, exc.code)
+                needle = target.lower()
+                for w in listed.get("windows") or ():
+                    if target.isdigit() and str(w.get("hwnd")) == target:
+                        info = dict(w)
+                        break
+                    if (
+                        needle in str(w.get("title") or "").lower()
+                        or needle in str(w.get("process") or "").lower()
+                        or needle in str(w.get("process_name") or "").lower()
+                    ):
+                        info = dict(w)
+                        break
+        if info is None:
             return None, ToolOutcome(False, f"I couldn't find an open window for '{target}'.", {}, "window_not_found")
-        proc = str(info.get("process") or "")
+        proc = str(info.get("process") or info.get("process_name") or "")
         title = str(info.get("title") or "")
         hwnd = info.get("hwnd")
         fp = {
             **info,
+            "process": proc,
             "tag": "window",
             "type": proc,
             "role": "window",
@@ -598,6 +724,7 @@ class WindowsAdapter:
                 driver = get_driver()
                 if not driver.available:
                     raise NotSupported(driver.platform, action.tool)
+                self._sync_driver_epoch(driver)
 
                 if action.tool == "app_open":
                     data = driver.open_app(str(args.get("app") or ""))
@@ -618,13 +745,46 @@ class WindowsAdapter:
                         data = apps.app_control_state(str(args.get("window") or ""), str(args.get("control") or ""),
                                                       str(args["desired_state"]), expected_target=action.control_target)
                         return ToolOutcome(True, data["evidence"], data)
-                    data = driver.click_control(str(args.get("window") or ""), str(args.get("control") or ""))
+                    win = str(args.get("window") or "")
+                    ctrl = str(args.get("control") or "")
+                    if self._is_rust_driver(driver):
+                        node = self._find_observed_node(win, ctrl)
+                        if node is not None and node.get("id"):
+                            data = driver.invoke_control(**self._element_verify_kwargs(node))
+                            msg = str(data.get("message") or "").strip() or f"Clicked {ctrl} in {win}."
+                            return ToolOutcome(True, msg, data)
+                    data = driver.click_control(win, ctrl)
                     return ToolOutcome(True, f"Clicked {data['control']} in {data['window']}.", data)
                 if action.tool == "app_type":
                     win = str(args.get("window") or "")
                     ctrl = str(args.get("control") or "")
                     txt = str(args.get("text") or "")
-                    data = driver.type_into(win, ctrl, txt, replace=bool(args.get("replace", False)))
+                    replace = bool(args.get("replace", False))
+                    if self._is_rust_driver(driver):
+                        node = self._find_observed_node(win, ctrl)
+                        if node is not None and node.get("id"):
+                            if node.get("is_protected"):
+                                return ToolOutcome(False, "Protected credential field.", {}, "protected_field")
+                            if not replace and node.get("has_value"):
+                                return ToolOutcome(
+                                    False,
+                                    "Field already contains text; pass replace=True to overwrite.",
+                                    {},
+                                    "value_exists",
+                                )
+                            call_args = {**self._element_verify_kwargs(node), "value": txt}
+                            res = driver.client.call("set_value", call_args)
+                            data = {
+                                "window": win,
+                                "control": str(node.get("name") or node.get("id")),
+                                "element_id": str(node.get("id")),
+                                "used_pattern": bool(res.get("used_pattern")),
+                                "verified": bool(res.get("verified")),
+                                "message": str(res.get("message") or "Set value on element via UIA ValuePattern."),
+                                "center": res.get("center"),
+                            }
+                            return ToolOutcome(True, f"Typed into {data['control']} in {win}.", data)
+                    data = driver.type_into(win, ctrl, txt, replace=replace)
                     return ToolOutcome(True, f"Typed into {data['control']} in {data['window']}.", data)
                 if action.tool == "list_windows":
                     data = driver.list_windows()
@@ -665,6 +825,7 @@ class WindowsAdapter:
                     data = driver.observe(win).raw
                     self._observed_hwnd = data.get("hwnd")
                     self._observed_elements = tuple(data.get("elements") or ())
+                    self._sync_driver_epoch(driver)
                     return ToolOutcome(True, _snapshot_for_model(data, win), data)
                 if action.tool == "app_screenshot":
                     win = str(args.get("window") or "")
@@ -699,6 +860,33 @@ class WindowsAdapter:
                     if action.tool == "screen_info":
                         data = driver.screen_info()
                     elif action.tool == "app_wait":
+                        if self._is_rust_driver(driver):
+                            raw_timeout = args.get("timeout_ms")
+                            if raw_timeout is None:
+                                raw_s = args.get("timeout_s", 1.5)
+                                try:
+                                    raw_timeout = int(float(raw_s) * 1000)
+                                except (TypeError, ValueError):
+                                    raw_timeout = 1500
+                            else:
+                                try:
+                                    raw_timeout = int(raw_timeout)
+                                except (TypeError, ValueError):
+                                    raw_timeout = 1500
+                            timeout_ms = max(100, min(5000, raw_timeout))
+                            raw_settle = args.get("settle_ms", 200)
+                            try:
+                                settle_ms = max(50, min(1000, int(raw_settle)))
+                            except (TypeError, ValueError):
+                                settle_ms = 200
+                            data = driver.cv_wait_transition(timeout_ms=timeout_ms, settle_ms=settle_ms)
+                            ok = bool(data.get("changed") or data.get("settled")) if ("changed" in data or "settled" in data) else data.get("ready") is not False
+                            summary = (
+                                "app_wait completed."
+                                if ok
+                                else "No visual transition detected before timeout."
+                            )
+                            return ToolOutcome(ok, summary, data, None if ok else "window_timeout")
                         data = driver.wait(window, timeout_s=args.get("timeout_s", 10))
                     elif action.tool == "app_scroll":
                         data = apps.app_scroll(window, args.get("delta"))
@@ -797,6 +985,10 @@ class WindowsAdapter:
                 )
                 return ToolOutcome(ok, msg, data, err)
         except AgentError as exc:
+            if exc.code == "sidecar_crashed":
+                self._clear_observed_cache()
+            if exc.code == "protected_field":
+                return ToolOutcome(False, "Protected credential field.", {}, "protected_field")
             return ToolOutcome(False, exc.message, {}, exc.code)
         return ToolOutcome(False, f"{action.tool} isn't available.", {}, "unknown_tool")
 

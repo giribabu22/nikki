@@ -1,0 +1,14 @@
+C:\Users\durga\Desktop\my-world\nikki\native\nikki-ctl\target\release\deps\thiserror-1940193e12ac5526.d: C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\lib.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\aserror.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\display.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\var.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\private.rs C:\Users\durga\Desktop\my-world\nikki\native\nikki-ctl\target\release\build\thiserror-0704baad79339ed1\out/private.rs
+
+C:\Users\durga\Desktop\my-world\nikki\native\nikki-ctl\target\release\deps\libthiserror-1940193e12ac5526.rlib: C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\lib.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\aserror.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\display.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\var.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\private.rs C:\Users\durga\Desktop\my-world\nikki\native\nikki-ctl\target\release\build\thiserror-0704baad79339ed1\out/private.rs
+
+C:\Users\durga\Desktop\my-world\nikki\native\nikki-ctl\target\release\deps\libthiserror-1940193e12ac5526.rmeta: C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\lib.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\aserror.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\display.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\var.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\private.rs C:\Users\durga\Desktop\my-world\nikki\native\nikki-ctl\target\release\build\thiserror-0704baad79339ed1\out/private.rs
+
+C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\lib.rs:
+C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\aserror.rs:
+C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\display.rs:
+C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\var.rs:
+C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\private.rs:
+C:\Users\durga\Desktop\my-world\nikki\native\nikki-ctl\target\release\build\thiserror-0704baad79339ed1\out/private.rs:
+
+# env-dep:OUT_DIR=C:\\Users\\durga\\Desktop\\my-world\\nikki\\native\\nikki-ctl\\target\\release\\build\\thiserror-0704baad79339ed1\\out

@@ -7,9 +7,9 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Any, Callable, Iterable, Mapping, Optional
 
-from nikki.agent import net_guard, results, tool_registry
+from nikki.agent import net_guard, results, tool_registry, window_guard
 from nikki.agent.approvals import Outcome
-from nikki.agent.policy import ELEMENT_TOOLS, SUBMIT_TOOLS, PolicyContext, classify
+from nikki.agent.policy import ELEMENT_TOOLS, SUBMIT_TOOLS, PolicyContext, _user_browser_mode, classify
 from nikki.agent.schemas import (
     ActionClass,
     ActionRequest,
@@ -244,12 +244,29 @@ def run_action(
         store.finish_event(event_id, "refused", result_summary=decision.reason, error=error)
         return GatewayResult(Step.REFUSED, reason=decision.reason, code=error, **base)
 
-    if preflight is not None and tool.startswith(("mouse_", "app_")):
-        status = preflight()
-        if status is not None and status.blocked and tool not in _PREFLIGHT_EXEMPT:
-            store.finish_event(event_id, "refused", result_summary=status.reason, error="sensitive_window")
-            return GatewayResult(Step.BLOCKED, reason=status.reason, code="sensitive_window",
-                                 blocked_app=str(getattr(status, "app", "") or ""), **base)
+    is_uia_browser = tool.startswith("mybrowser_") and _user_browser_mode() == "uia"
+    needs_preflight = tool.startswith(("mouse_", "app_")) or is_uia_browser
+    if needs_preflight:
+        if preflight is not None:
+            status = preflight()
+            if (
+                status is not None
+                and tool not in _PREFLIGHT_EXEMPT
+                and (
+                    status.blocked
+                    or (is_uia_browser and getattr(status, "category", "") == "private_browsing")
+                )
+            ):
+                store.finish_event(event_id, "refused", result_summary=status.reason, error="sensitive_window")
+                return GatewayResult(Step.BLOCKED, reason=status.reason, code="sensitive_window",
+                                     blocked_app=str(getattr(status, "app", "") or ""), **base)
+        target_win = args.get("window")
+        if tool not in _PREFLIGHT_EXEMPT and target_win is not None and str(target_win).strip():
+            t_status = window_guard.inspect_target_window(target_win, block_private=is_uia_browser)
+            if t_status.blocked:
+                store.finish_event(event_id, "refused", result_summary=t_status.reason, error="sensitive_window")
+                return GatewayResult(Step.BLOCKED, reason=t_status.reason, code="sensitive_window",
+                                     blocked_app=str(getattr(t_status, "app", "") or ""), **base)
 
     if decision.needs_approval:
         broker = host.broker
@@ -288,6 +305,39 @@ def run_action(
         fresh = element
         if needs_element and (state_tool or hasattr(adapter, "inspect")):
             fresh, _ = inspect_target()
+        verify_fn = getattr(adapter, "verify_control_target", None)
+        if callable(verify_fn):
+            verdict = verify_fn(action, element)
+            if isinstance(verdict, Mapping):
+                v_status = str(verdict.get("status") or "").strip().lower()
+                if v_status in ("stale", "not_cached"):
+                    broker.cancel(req.approval_id, Outcome.CHANGED)
+                    store.finish_event(
+                        event_id,
+                        Outcome.CHANGED.value,
+                        result_summary="Target control changed before execution.",
+                        error="stale_target",
+                    )
+                    return GatewayResult(
+                        Step.CHANGED,
+                        code=Outcome.CHANGED.value,
+                        reason="The target control changed before I could act on it.",
+                        **base,
+                    )
+                if v_status == "protected":
+                    broker.cancel(req.approval_id, Outcome.REVOKED)
+                    store.finish_event(
+                        event_id,
+                        Outcome.REVOKED.value,
+                        result_summary="Protected credential field.",
+                        error="protected_field",
+                    )
+                    return GatewayResult(
+                        Step.BLOCKED,
+                        code=Outcome.REVOKED.value,
+                        reason="That control is a protected credential field, so I won't click it.",
+                        **base,
+                    )
         fresh_url = str((fresh or {}).get("url") or "")
         fresh_origin = str((fresh or {}).get("origin") or (net_guard.origin(fresh_url) if fresh_url else origin))
         used = broker.consume(req.approval_id, action, fresh_origin, fresh)

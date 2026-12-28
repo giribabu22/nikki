@@ -147,6 +147,26 @@ def test_val5_a_yes_over_the_api_cannot_wipe_her_memory(home, monkeypatch):
     assert said[-1].startswith("Done") and TERM.encode() not in _everything_on_disk(home)
 
 
+@pytest.mark.parametrize("action", ["ask", "run"])
+def test_val5_a_yes_to_one_step_does_not_cover_a_risky_later_step(home, monkeypatch, action):
+    said = []
+    monkeypatch.setattr(tts, "say", lambda text, *a, **k: said.append(text))
+    monkeypatch.setattr(tts, "perform", lambda text, *a, **k: said.append(text))
+    store = home.state.threads = threads.ThreadStore()
+    _fill(home, TERM)
+    first, later = "remember that i like chess", "forget everything"
+    with approvals.answers_from("api"):
+        store.open(threads.CONFIRM, "Should I remember that?", context={
+            "pending_intent": "REMEMBER_FACT", "text": first, "source": "typed", "match_info": REGISTRY.match(first)[1],
+            "remaining_steps": [{"action": action, "intent": "FORGET_ALL_MEMORY", "command": later, "tool": "", "args": {}}]})
+        assert commands._resolve_open_thread("yes", home.state) is True
+        assert any("chess" in str(f) for f in home.state.semantic_memory.all_facts())
+        assert store.active().context["pending_intent"] == "FORGET_ALL_MEMORY"
+        assert commands._resolve_open_thread("yes", home.state) is True
+    assert said[-1] == approvals.NEEDS_LOCAL and TERM.encode() in _everything_on_disk(home)
+    assert store.active().context["pending_intent"] == "FORGET_ALL_MEMORY"
+
+
 def test_def06_forgetting_a_topic_clears_every_store_and_keeps_the_rest(home):
     _fill(home, "keepsake")
     kept = json.loads((home.path / "projects.json").read_text("utf-8"))

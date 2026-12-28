@@ -141,7 +141,7 @@ def create_app(
     broker_getter: Optional[Callable[[], Any]] = None,
     audit_getter: Callable[[], Any] = _default_audit,
     control: Any = None,
-    chat_handler: Optional[Callable[[str], str]] = None,
+    chat_handler: Optional[Callable[[str], str | dict[str, Any]]] = None,
     memory_getter: Optional[Callable[[], Any]] = None,
     health_getter: Optional[Callable[[], dict]] = None,
     lifecycle_getter: Optional[Callable[[], Any]] = None,
@@ -325,7 +325,7 @@ def create_app(
     app.state.ensure_listeners = _ensure_listeners
     app.state.attach_bus = _attach_bus
 
-    def _attach_chat_handler(handler: Optional[Callable[[str], str]]) -> None:
+    def _attach_chat_handler(handler: Optional[Callable[[str], str | dict[str, Any]]]) -> None:
         app.state.chat_handler = handler
 
     app.state.chat_handler = None

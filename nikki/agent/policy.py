@@ -661,6 +661,14 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
         if action.tool == "app_close":
             return _ask(ActionClass.CONSEQUENTIAL, f"Close {app}?", "app_close")
         if action.tool == "app_click":
+            if element and (
+                bool(element.get("is_protected"))
+                or str(element.get("status") or "").strip().lower() == "protected"
+            ):
+                return _never(
+                    "That control is a protected credential field, so I won't click it.",
+                    "protected_field",
+                )
             ctrl = str(args.get("control") or "that control")
             if "desired_state" in args:
                 state = args["desired_state"]
@@ -711,12 +719,56 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
     return _ask(ActionClass.DESTRUCTIVE, f"{action.tool} can't be undone.", "destructive")
 
 
+def _user_browser_mode() -> str:
+    try:
+        from nikki.agent import user_browser
+
+        mode_fn = getattr(user_browser, "mode", None)
+        if callable(mode_fn):
+            return str(mode_fn() or "off").strip().lower()
+        if getattr(user_browser, "enabled", None) and user_browser.enabled():
+            return "extension"
+    except Exception:
+        pass
+    return "off"
+
+
+def _has_control_chars(text: str) -> bool:
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in text)
+
+
 def _user_browser(action: AgentAction, element: Optional[Mapping[str, Any]], policy: AgentPolicy) -> PolicyDecision:
     from nikki.agent.approvals import _SECRET_WORDS
     from nikki.agent.browser_session import ALLOWED_KEYS
 
     args = action.args or {}
     tool = action.tool
+    if _user_browser_mode() == "uia":
+        if tool == "mybrowser_tabs":
+            act = str(args.get("action") or "list").strip().lower()
+            target_desc = mask_value(str(args.get("window") or "your browser").strip() or "your browser", "window")
+            if act == "list":
+                return _ask(
+                    ActionClass.READ,
+                    f"List open tabs in {target_desc}?",
+                    "mybrowser_tabs_list_uia",
+                )
+            if act == "select":
+                raw_query = args.get("query") if "query" in args else args.get("title")
+                if not isinstance(raw_query, str) or _has_control_chars(raw_query):
+                    return _never("Tab query must be a non-empty string without control characters.", "invalid_args")
+                query = raw_query.strip()
+                if not query or len(query) > 120:
+                    return _never("Tab query length must be between 1 and 120 characters.", "invalid_args")
+                shown = mask_value(query, "tab_title")
+                return _ask(
+                    ActionClass.NAVIGATE,
+                    f"Switch to tab '{shown}' in {target_desc}?",
+                    "mybrowser_tabs_select_uia",
+                )
+            return _never(f"Tab action '{act}' isn't supported in UIA browser mode.", "not_supported")
+        return _never(f"'{tool}' isn't supported in UIA browser mode.", "not_supported")
+
     if tool in ("mybrowser_snapshot", "mybrowser_screenshot", "mybrowser_wait") or (
         tool == "mybrowser_tabs" and str(args.get("action") or "list").lower() == "list"
     ):

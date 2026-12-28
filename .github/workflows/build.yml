@@ -105,23 +105,56 @@ jobs:
       slim: ${{ github.event_name != 'workflow_dispatch' || inputs.slim }}
     secrets: inherit
 
-  build-macos-retry:
+  check-macos:
     needs: build-macos
-    if: always() && needs.build-macos.result == 'cancelled'
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      state: ${{ steps.job.outputs.state }}
+    steps:
+      - name: See whether GitHub gave us a Mac
+        id: job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          STATE=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "build-macos / build") | if .conclusion == "success" then "built" elif (.steps | length) == 0 then "no-runner" else "failed" end')
+          echo "build-macos: $STATE"
+          echo "state=$STATE" >> "$GITHUB_OUTPUT"
+          [ -n "$STATE" ]
+
+  build-macos-retry:
+    needs: check-macos
+    if: always() && needs.check-macos.outputs.state == 'no-runner'
     uses: ./.github/workflows/build-macos.yml
     with:
       runner: macos-15
       slim: ${{ github.event_name != 'workflow_dispatch' || inputs.slim }}
     secrets: inherit
 
-  build-macos-last-try:
+  check-macos-retry:
     needs: build-macos-retry
-    if: always() && needs.build-macos-retry.result == 'cancelled'
-    uses: ./.github/workflows/build-macos.yml
-    with:
-      runner: macos-latest
-      slim: ${{ github.event_name != 'workflow_dispatch' || inputs.slim }}
-    secrets: inherit
+    if: always() && needs.build-macos-retry.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      state: ${{ steps.job.outputs.state }}
+    steps:
+      - name: See whether GitHub gave us a Mac
+        id: job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          STATE=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "build-macos-retry / build") | if .conclusion == "success" then "built" elif (.steps | length) == 0 then "no-runner" else "failed" end')
+          echo "build-macos-retry: $STATE"
+          echo "state=$STATE" >> "$GITHUB_OUTPUT"
+          [ -n "$STATE" ]
 
   build-windows:
     runs-on: windows-latest
@@ -164,15 +197,33 @@ jobs:
             dist/*.zip
             dist/Nikki*_Setup_v*.exe
 
+  report:
+    needs: [build-ubuntu, check-macos, build-macos-retry, check-macos-retry, build-windows]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    outputs:
+      files: ${{ steps.report.outputs.files }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Say what was built and what went wrong
+        id: report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/build_report.py
+      - name: Keep the release notes
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+
   release:
-    needs: [build-ubuntu, build-macos, build-macos-retry, build-macos-last-try, build-windows]
-    if: >-
-      always() && startsWith(github.ref, 'refs/tags/v')
-      && needs.build-ubuntu.result == 'success'
-      && needs.build-windows.result == 'success'
-      && needs.build-macos.result != 'failure'
-      && needs.build-macos-retry.result != 'failure'
-      && needs.build-macos-last-try.result != 'failure'
+    needs: report
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.report.result == 'success' && needs.report.outputs.files != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -181,11 +232,10 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Create GitHub Release
+      - name: Publish the builds that passed
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: |
-            artifacts/nikki-ubuntu/*
-            artifacts/nikki-macos-*/*
-            artifacts/nikki-windows/*
+          fail_on_unmatched_files: true
+          body_path: artifacts/release-notes/release-notes.md
+          files: ${{ needs.report.outputs.files }}

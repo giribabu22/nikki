@@ -44,6 +44,8 @@ from nikki.perception import win32_windows
 log = logging.getLogger(__name__)
 
 _MAX_FAILED_STEPS = 3
+_NOBODY_HERE = "Nobody was here to approve that step, so I stopped."
+_NEEDS_NIKKI = "That step needs your OK in Nikki's own window, so I stopped."
 
 
 def _stdin_is_interactive() -> bool:
@@ -57,19 +59,26 @@ def console_presenter(
     broker: ApprovalBroker,
     ask: Callable[[str], str] = input,
     interactive: Callable[[], bool] = _stdin_is_interactive,
+    declined: Optional[Callable[[str], None]] = None,
 ) -> Callable[[approvals.ApprovalRequest], None]:
     def present(req: approvals.ApprovalRequest) -> None:
-        approved = False
-        if interactive():
+        approved, why = False, ""
+        if broker.needs_local(req.approval_id):
+            why = _NEEDS_NIKKI
+        elif not interactive():
+            why = _NOBODY_HERE
+        else:
             try:
                 approved = ask(f"{approvals.question_for(req)} [y/N] ").strip().lower() in ("y", "yes")
-            except (EOFError, KeyboardInterrupt, OSError):
+            except KeyboardInterrupt:
                 approved = False
-        else:
-            log.warning("No one can approve this here, so I declined it: %s", req.summary)
-        if not broker.decide(req.approval_id, approved, "console") and approved:
-            log.warning("That action needs approval in Nikki's own dialog, so I declined it.")
-            broker.decide(req.approval_id, False, "console")
+            except (EOFError, OSError):
+                why = _NOBODY_HERE
+        if why:
+            log.warning("%s (%s)", why, req.summary)
+        if declined is not None:
+            declined(why)
+        broker.decide(req.approval_id, approved, "console")
 
     return present
 
@@ -127,6 +136,7 @@ class ComputerUseAgent:
         self._presenter = presenter
         self._trusted: set[str] = set()
         self._failed_steps = 0
+        self._declined = ""
         self.state = AgentState(
             goal=config.goal,
             task_type=config.task_type,
@@ -222,7 +232,7 @@ class ComputerUseAgent:
             store = agent_store.shared()
 
         broker = ApprovalBroker(store)
-        broker.add_presenter(self._presenter or console_presenter(broker))
+        broker.add_presenter(self._presenter or console_presenter(broker, declined=self._note_declined))
 
         runner = TaskRunner(
             step_model=step_model,
@@ -240,6 +250,9 @@ class ComputerUseAgent:
             ),
         )
         return runner
+
+    def _note_declined(self, why: str) -> None:
+        self._declined = why
 
     def _print_state(self, label: str = "") -> None:
         if not self.config.verbose:
@@ -531,7 +544,7 @@ class ComputerUseAgent:
         else:
             reason = gw.reason or {
                 Step.ELEMENT_MISSING: "that control wasn't found",
-                Step.REJECTED: "you said no",
+                Step.REJECTED: "it wasn't approved" if self._declined else "you said no",
                 Step.ALREADY_REJECTED: "you already said no",
                 Step.NO_ANSWER: "I didn't get an answer",
                 Step.CHANGED: "the target changed after you approved it",
@@ -556,7 +569,7 @@ class ComputerUseAgent:
 
         self._print_state(f"Step {self.state.step_count}")
         if gw.step in (Step.REJECTED, Step.ALREADY_REJECTED, Step.CANCELLED):
-            self._stop("cancelled", "You said no, so I stopped.")
+            self._stop("cancelled", self._declined or "You said no, so I stopped.")
         elif gw.step in (Step.NO_ANSWER, Step.PAUSED, Step.PAUSED_BEFORE_APPROVAL):
             self._stop("failed", "I didn't get an approval, so I stopped.")
         return ok

@@ -141,10 +141,38 @@ def test_def04_a_silent_model_ends_the_run(agent):
 ])
 def test_def04_the_console_question_defaults_to_no(typed, interactive, expected):
     decided = []
-    broker = SimpleNamespace(decide=lambda _id, ok, via: decided.append(ok) or True)
+    broker = SimpleNamespace(decide=lambda _id, ok, via: decided.append(ok) or True, needs_local=lambda _id: False)
     req = SimpleNamespace(approval_id="a", summary="Click Seven", site="", details={}, tier="medium")
     cua.console_presenter(broker, ask=lambda _q: typed, interactive=lambda: interactive)(req)
     assert decided == [expected]
+
+
+TYPE = StepChoice(tool="app_type", args={"window": "Calculator", "control": "Display", "text": "7"})
+
+
+@pytest.mark.parametrize("step,here,typed,summary", [
+    (TYPE, False, "y", cua._NOBODY_HERE), (TYPE, True, "n", "You said no, so I stopped."),
+    (TYPE, True, EOFError, cua._NOBODY_HERE), (TYPE, True, KeyboardInterrupt, "You said no, so I stopped."),
+    (CLICK, True, "y", cua._NEEDS_NIKKI), (CLICK, False, "y", cua._NEEDS_NIKKI),
+])
+def test_val5_a_declined_step_says_who_declined_it(agent, monkeypatch, step, here, typed, summary):
+    asked = []
+
+    def ask(question):
+        asked.append(question)
+        if not isinstance(typed, str):
+            raise typed
+        return typed
+
+    real = cua.console_presenter
+    monkeypatch.setattr(cua, "console_presenter", lambda broker, declined=None: real(
+        broker, ask=ask, interactive=lambda: here, declined=declined))
+    made = agent(step, DONE)
+    state = made.run()
+    assert (made.windows.ran, state.status, state.summary) == ([], "cancelled", summary)
+    assert len(asked) == (1 if here and step is TYPE else 0)
+    rows = made.db.database.query("SELECT decision, decided_via FROM action_approvals")
+    assert [(r["decision"], r["decided_via"]) for r in rows] == [("rejected", "console")]
 
 
 A_PAGE, B_PAGE = "https://shop.example/basket", "https://shop.example/pay"

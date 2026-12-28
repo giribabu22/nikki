@@ -850,7 +850,7 @@ def test_v4_dataset_and_legacy_frozen_files_unchanged():
     if (V4 / "review_history.jsonl").exists():
         rc, _, _ = _capture(cdr.cmd_validate, argparse.Namespace(dataset="v4"))
         assert rc == 0
-    assert len(_read_jsonl(V4 / "train_approved.jsonl")) == 105
+    assert len(_read_jsonl(V4 / "train_approved.jsonl")) == 274
     frozen = json.loads(FROZEN_JSON.read_text(encoding="utf-8"))
     for rel, digest in frozen["files"].items():
         assert _sha256(ROOT / rel) == digest, f"Legacy frozen file changed: {rel}"

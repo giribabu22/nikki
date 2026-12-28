@@ -38,7 +38,7 @@ def _another_instance_running() -> bool:
     try:
         from nikki.core import single_instance
 
-        pid = int(single_instance.LOCK_FILE.read_text().strip())
+        pid = int(single_instance.LOCK_FILE.read_text(encoding="utf-8").strip())
         return pid != os.getpid() and single_instance._pid_is_this_app(pid)
     except Exception:
         return False

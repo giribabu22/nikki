@@ -8,3 +8,5 @@
 *.jpg   binary
 *.gif   binary
 *.wav   binary
+# Keep frozen evaluation fixture hash stable across Windows/POSIX checkouts.
+tests/fixtures/conversation_benchmark/unseen_v1.jsonl text eol=lf

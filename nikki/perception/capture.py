@@ -163,7 +163,8 @@ def _grab_mss(rect: tuple[int, int, int, int] | None = None) -> Image.Image | No
     except ImportError:
         return None
     try:
-        with mss_mod.mss() as sct:
+        mss_cls = mss_mod.MSS if hasattr(mss_mod, "MSS") else mss_mod.mss
+        with mss_cls() as sct:
             if rect is not None:
                 left, top, right, bottom = rect
                 monitor = {

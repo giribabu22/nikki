@@ -238,6 +238,16 @@ class SpeechArbiter:
             self.last_verdict = verdict
         if verdict.allow and self._trace is not None and request.text:
             self._trace.expect_reason(request.text, verdict.reason, request.source or request.kind)
+        elif not verdict.allow and request.kind == "agenda":
+            from nikki.core import debug_log
+
+            debug_log.log(
+                "speech_arbiter",
+                action="agenda_held",
+                source=request.source or "agenda",
+                urgency=request.urgency,
+                reason=verdict.reason,
+            )
         return verdict
 
     def _decide(self, request: SpeechRequest, signals: SpeechSignals) -> SpeechVerdict:

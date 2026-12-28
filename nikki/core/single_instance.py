@@ -47,7 +47,7 @@ def acquire_or_exit() -> None:
     otherwise claim it and release it automatically on normal exit."""
     if LOCK_FILE.exists():
         try:
-            existing_pid = int(LOCK_FILE.read_text().strip())
+            existing_pid = int(LOCK_FILE.read_text(encoding="utf-8").strip())
         except ValueError:
             existing_pid = -1
         if _pid_is_this_app(existing_pid):
@@ -65,13 +65,13 @@ def acquire_or_exit() -> None:
                     pass
             sys.exit(1)
 
-    LOCK_FILE.write_text(str(os.getpid()))
+    LOCK_FILE.write_text(str(os.getpid()), encoding="utf-8")
     atexit.register(_release)
 
 
 def _release() -> None:
     try:
-        if LOCK_FILE.exists() and LOCK_FILE.read_text().strip() == str(os.getpid()):
+        if LOCK_FILE.exists() and LOCK_FILE.read_text(encoding="utf-8").strip() == str(os.getpid()):
             LOCK_FILE.unlink()
     except OSError:
         pass

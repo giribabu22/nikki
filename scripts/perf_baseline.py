@@ -543,9 +543,9 @@ def stale_trees(temp: Path | None = None, now: float | None = None, processes=No
             continue
         alive = _owner_alive(scratch)
         if alive is None:
-            if not (scratch / "tree" / "_perf_boot.py").is_file():
-                continue
             try:
+                if not (scratch / "tree" / "_perf_boot.py").is_file():
+                    continue
                 if now - scratch.stat().st_mtime < LEGACY_STALE_S:
                     continue
             except OSError:

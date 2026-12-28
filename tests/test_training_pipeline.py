@@ -75,16 +75,16 @@ def _make_mini_ds(ds_dir: Path, per_class: int = 8) -> Path:
 
 def test_latest_dataset_detection_and_validation():
     latest = ctp.detect_latest_dataset()
-    assert latest == "v7"
+    assert latest == "v8"
     policy = ctp.load_policy()
     v4_val = ctp.validate_dataset_full(V4, policy)
     assert v4_val["ready"] is False
     v5_val = ctp.validate_dataset_full(V5, policy)
     assert v5_val["ready"] is True
     assert v5_val["errors"] == []
-    v7_val = ctp.validate_dataset_full(ROOT / "datasets" / "conversation_intelligence" / "v7", policy)
-    assert v7_val["ready"] is True
-    assert v7_val["errors"] == []
+    v8_val = ctp.validate_dataset_full(ROOT / "datasets" / "conversation_intelligence" / "v8", policy)
+    assert v8_val["ready"] is True
+    assert v8_val["errors"] == []
 
 
 def test_contradictory_review_note_blocks_dataset_validation(tmp_path: Path):

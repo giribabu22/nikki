@@ -35,5 +35,5 @@ class DashboardModel:
         return DashboardSnapshot(
             header=now.strftime("%A, %B %d"),
             tabs=tabs,
-            suggestions=suggestions_mod.describe_report(log.report(30)) if log is not None else "",
+            suggestions=suggestions_mod.describe_report(log.report(30, now=now.timestamp())) if log is not None else "",
         )

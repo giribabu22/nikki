@@ -367,6 +367,14 @@ def _supported_patterns(control: Any) -> tuple[str, ...]:
     return tuple(found)
 
 
+def _runtime_id(control: Any) -> tuple[int, ...]:
+    try:
+        raw = control.GetRuntimeId()
+        return tuple(int(x) for x in raw) if raw else ()
+    except Exception:
+        return ()
+
+
 def _to_element_node(node: _Node) -> UIElementNode:
     return UIElementNode(
         name=node.info.name,
@@ -375,7 +383,7 @@ def _to_element_node(node: _Node) -> UIElementNode:
         rect=_bounding_rect(node.control),
         enabled=node.info.enabled,
         patterns=_supported_patterns(node.control),
-        runtime_id=tuple(node.control.GetRuntimeId() or ()),
+        runtime_id=_runtime_id(node.control),
     )
 
 
@@ -909,6 +917,17 @@ def _new_modal(win: WindowInfo, previous: frozenset[int]) -> bool:
     return False
 
 
+def _readout_signature(nodes: list[_Node]) -> tuple[tuple[str, str, str], ...]:
+    """Lightweight signature of visible text/status readouts (e.g. Calculator
+    display, status bars) so clicks that update a separate label instead of
+    the window title, focus, or clicked button state are still verified."""
+    return tuple(
+        (n.info.control_type, n.info.automation_id, n.info.name)
+        for n in nodes
+        if n.info.control_type in ("Text", "StatusBar") and n.info.name and not n.info.is_password
+    )
+
+
 def click_control(window: str | int | WindowInfo, name: str, control_type: str | None = None,
                   allow_destructive: bool = False) -> UIResult:
     """Press, toggle, select or expand a control through its automation
@@ -944,6 +963,7 @@ def click_control(window: str | int | WindowInfo, name: str, control_type: str |
         refusal = _click_refusal(node, name, allow_destructive)
         if refusal is None:
             before = _snapshot(win, node.control)
+            before_readout = _readout_signature(nodes)
             invoking = (win, before[1], node.info)
             how = _activate(node.control)
             if how is None:
@@ -961,7 +981,14 @@ def click_control(window: str | int | WindowInfo, name: str, control_type: str |
             after = _snapshot(win, node.control)
             if after[2] == pressed:
                 after = (after[0], after[1], before[2], after[3])
-            return after != before
+            if after != before:
+                return True
+            if before_readout:
+                try:
+                    return _readout_signature(_walk(win)) != before_readout
+                except Exception:
+                    return False
+            return False
 
         verified = _wait_for(changed)
         info = win32_windows.window_info(win.hwnd)

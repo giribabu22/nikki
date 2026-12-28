@@ -41,6 +41,7 @@ def env(tmp_path, monkeypatch):
     state = SimpleNamespace(
         muted=False, bus=bus, agenda=Agenda(), threads=store, suggestions=log, notes=notes, plan_store=plans,
         goals=GoalStore(tmp_path / "g.json"), situation=None, digests=None, projects=None,
+        tidy_dir=tmp_path / "empty_downloads",
         user_controls=SimpleNamespace(quip_interval_factor=lambda: 1.0),
     )
     a, b = notes.add_todo("write report"), notes.add_todo("review pr")

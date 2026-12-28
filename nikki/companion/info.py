@@ -164,8 +164,9 @@ def weather(place: str) -> str | None:
     if not lookup_allowed():
         tts.say(lookup_off_line("Weather"))
         return None
-    if not place.strip():
-        tts.say("Weather needs a city. Tell me one or save Your city in Nikki Hub Settings.")
+    place = place.strip(" .,!?")
+    if not place:
+        tts.say("Weather needs a city. Tell me one or save your city in Nikki Hub Settings.")
         return None
     text = weather_line(place)
     if text is None:
@@ -182,7 +183,7 @@ def who_is(query: str) -> str | None:
     if not lookup_allowed():
         _say_lookup_refused()
         return None
-    query = query.strip()
+    query = query.strip(" .,!?")
     if not query:
         tts.say("Who?")
         return None
@@ -219,7 +220,7 @@ def time_in(place: str) -> str | None:
     answered on this PC. Anything else is looked up online, which needs the
     network_lookup permission: worldtimeapi.org first, then a Google search
     page for place names the API doesn't recognise."""
-    place = place.strip()
+    place = place.strip(" .,!?")
     if not place:
         tts.say("Time in where?")
         return None

@@ -193,11 +193,11 @@ def _reference_lines(state: object, query: str | None) -> list[str]:
 
 
 def _reply_length(spoken_text: str | None, context: dict | None) -> str:
-    if _DETAIL_ASK_RE.search(spoken_text or ""):
-        return "detailed"
     preferred = (context or {}).get("answer_length")
     if preferred in ("short", "detailed"):
         return preferred
+    if _DETAIL_ASK_RE.search(spoken_text or ""):
+        return "detailed"
     return response_length_mode()
 
 

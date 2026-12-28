@@ -54,6 +54,7 @@ _BACKUP_SKIP_FILES = frozenset({
 _BACKUP_SKIP_SUFFIXES = (".log", ".tmp", ".part", ".lock", "-wal", "-shm", "-journal", ".pyc")
 _BACKUP_MAX_FILE_BYTES = 256 * 1024 * 1024
 _DISK_HEADROOM_BYTES = 64 * 1024 * 1024
+MAX_INSTALLER_BYTES = 1024 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,27 @@ class UpdateInfo:
     url: str
     sha256: str = ""
     notes: str = ""
+    signature: str = ""
+
+
+def verify_signature(ver: str, sha256: str, signature_b64: str, public_key_b64: str) -> bool:
+    """Verify a base64-encoded Ed25519 signature over '<version>:<sha256>'."""
+    import base64
+
+    if not ver or not _SHA256_RE.match(sha256.strip().lower()) or not signature_b64 or not public_key_b64:
+        return False
+    try:
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+        pub_bytes = base64.b64decode(public_key_b64.strip())
+        sig_bytes = base64.b64decode(signature_b64.strip())
+        pub = Ed25519PublicKey.from_public_bytes(pub_bytes)
+        payload = f"{ver.strip()}:{sha256.strip().lower()}".encode("ascii")
+        pub.verify(sig_bytes, payload)
+        return True
+    except (InvalidSignature, ValueError, TypeError, ImportError):
+        return False
 
 
 def _now() -> str:
@@ -151,6 +173,7 @@ def check_for_update(
         url=dl_url,
         sha256=str(data.get("sha256") or "").strip().lower(),
         notes=str(data.get("notes") or "").strip(),
+        signature=str(data.get("signature") or "").strip(),
     )
     _update_state({"last_checked": _now(), "available": candidate})
     return info
@@ -162,9 +185,10 @@ def download_update(
     *,
     allow_http: bool = False,
     require_sha256: bool = True,
+    public_key_b64: str | None = None,
     timeout: float = 30.0,
 ) -> Path:
-    """Download `info.url` to `dest_dir` and verify SHA-256 checksum."""
+    """Download `info.url` to `dest_dir` and verify SHA-256 (and Ed25519 signature when configured)."""
     url = info.url.strip()
     if not (url.lower().startswith("https://") or (allow_http and url.lower().startswith("http://"))):
         raise ValueError("Update download URL must use https://")
@@ -175,6 +199,10 @@ def download_update(
     if expected_sha and not _SHA256_RE.match(expected_sha):
         raise ValueError("Update SHA-256 checksum format is invalid")
 
+    pub_key = (os.getenv("NIKKI_UPDATE_PUBLIC_KEY", "") if public_key_b64 is None else public_key_b64).strip()
+    if pub_key and not info.signature:
+        raise ValueError("Update download requires a valid Ed25519 signature when NIKKI_UPDATE_PUBLIC_KEY is set")
+
     target_dir = Path(dest_dir) if dest_dir is not None else UPDATES_DIR
     target_dir.mkdir(parents=True, exist_ok=True)
     filename = _safe_installer_name(url, info.version)
@@ -182,17 +210,31 @@ def download_update(
     tmp = dest.with_suffix(dest.suffix + ".part")
 
     digest = hashlib.sha256()
+    downloaded = 0
     try:
         with requests.get(url, stream=True, timeout=timeout) as resp:
             resp.raise_for_status()
+            content_length = (getattr(resp, "headers", None) or {}).get("Content-Length")
+            if content_length:
+                try:
+                    if int(content_length) > MAX_INSTALLER_BYTES:
+                        raise ValueError(f"Update download exceeds maximum allowed size ({MAX_INSTALLER_BYTES} bytes)")
+                except (TypeError, ValueError) as exc:
+                    if "maximum allowed size" in str(exc):
+                        raise
             with tmp.open("wb") as fh:
                 for chunk in resp.iter_content(chunk_size=65536):
                     if chunk:
+                        downloaded += len(chunk)
+                        if downloaded > MAX_INSTALLER_BYTES:
+                            raise ValueError(f"Update download exceeds maximum allowed size ({MAX_INSTALLER_BYTES} bytes)")
                         fh.write(chunk)
                         digest.update(chunk)
         actual = digest.hexdigest().lower()
         if expected_sha and actual != expected_sha:
             raise ValueError(f"Checksum mismatch for {filename}: expected {expected_sha}, got {actual}")
+        if pub_key and not verify_signature(info.version, actual, info.signature, pub_key):
+            raise ValueError(f"Signature verification failed for {filename}")
         tmp.replace(dest)
     except BaseException:
         tmp.unlink(missing_ok=True)
@@ -538,7 +580,7 @@ def reconcile_pending_update(current_version: str = version.APP_VERSION, data_di
 def _nikki_running(data_dir: Path | None) -> bool:
     lock = (Path(data_dir) if data_dir is not None else config.DATA_DIR) / "nikki.lock"
     try:
-        pid = int(lock.read_text().strip())
+        pid = int(lock.read_text(encoding="utf-8").strip())
     except (OSError, ValueError):
         return False
     if pid == os.getpid():

@@ -30,6 +30,9 @@ def test_app_tools_and_risky_click_policy(monkeypatch):
         lambda w, c, t: SimpleNamespace(ok=True, verified=True, message="Typed", data={}),
     )
 
+    from nikki.agent import drivers
+    monkeypatch.setenv(drivers.BACKEND_ENV, "python")
+    drivers.set_driver(None)
     out_open = WindowsAdapter().call(AgentAction("windows", "app_open", {"app": "Notepad"}))
     assert out_open.ok and out_open.data["verified"]
 
@@ -370,6 +373,9 @@ def test_same_window_decoy_rejected_before_pointer_dispatch(monkeypatch):
 
 
 def test_adapter_rejects_control_replaced_since_snapshot(monkeypatch):
+    from nikki.agent import drivers
+    monkeypatch.setenv(drivers.BACKEND_ENV, "python")
+    drivers.set_driver(None)
     target = {"hwnd": 123, "name": "Save", "control_type": "Button", "rect": (0, 0, 20, 20)}
     monkeypatch.setattr(apps, "app_snapshot", lambda w: {"hwnd": 123, "elements": [target]})
     monkeypatch.setattr(apps, "click_target", lambda *_: {

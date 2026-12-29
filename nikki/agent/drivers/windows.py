@@ -28,7 +28,7 @@ class WindowsDriver(ComputerDriver):
         foreground = window_guard.foreground_window()
         if not foreground or foreground.process.lower() != process:
             raise Pending("The requested application is not in front.")
-        if window_guard.classify_window(foreground).blocked:
+        if window_guard.classify_window(foreground, block_private=True).blocked:
             raise Blocked("A protected window is in front.")
         data = self.observe().raw
         win = data.get("active_window") or {}

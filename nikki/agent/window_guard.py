@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import asdict, dataclass
-from typing import Any, Mapping, Optional
+from dataclasses import asdict, dataclass, replace
+from typing import Any, Iterable, Mapping, Optional
 
 from nikki.automation import ui_policy
 from nikki.perception import win32_windows
@@ -59,6 +59,12 @@ _BANK_AUTH_RE = re.compile(
 )
 
 
+_WINDOW_FIELDS = ("title", "process", "process_name", "class_name")
+_ACTIVE_WINDOW_NAMES = frozenset({"window", "this window", "current window", "the window", "active window"})
+UNVERIFIED = "unverified"
+NOT_FOUND = "not_found"
+
+
 @dataclass(frozen=True)
 class SensitiveStatus:
     sensitive: bool
@@ -77,26 +83,43 @@ def _field(win: Any, key: str, default: Any = "") -> Any:
     return getattr(win, key, default)
 
 
-def _app_name(win: Any, stem: str, title: str) -> str:
-    if stem:
-        friendly = ui_policy.FRIENDLY_NAMES.get(stem)
-        if friendly:
-            return friendly
-        return stem
-    return str(title or "").strip()[:40]
+def _text(win: Any, key: str) -> str:
+    value = _field(win, key, "")
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _describes_window(target: Any) -> bool:
+    if isinstance(target, (str, bytes, bytearray, int, float)):
+        return False
+    return any(_text(target, key) for key in _WINDOW_FIELDS)
+
+
+def unverified() -> SensitiveStatus:
+    return SensitiveStatus(
+        sensitive=True,
+        category=UNVERIFIED,
+        reason="I couldn't check what that window is, so I won't touch it.",
+        blocked=True,
+    )
+
+
+def _app_name(stem: str) -> str:
+    return ui_policy.FRIENDLY_NAMES.get(stem) or stem
 
 
 def classify_window(win: Any, *, block_private: bool = False) -> SensitiveStatus:
     """Classify a window (WindowInfo, mapping, or None) for sensitive content or blocked state."""
     if win is None:
         return SensitiveStatus(sensitive=False)
+    if not _describes_window(win):
+        return unverified()
 
-    title = str(_field(win, "title", "") or "").strip()
-    process = str(_field(win, "process", "") or _field(win, "process_name", "") or "").strip()
+    title = _text(win, "title")
+    process = _text(win, "process") or _text(win, "process_name")
     stem = process.lower().removesuffix(".exe").strip()
-    cls = str(_field(win, "class_name", "") or "").strip()
+    cls = _text(win, "class_name")
     pid = _field(win, "pid", None)
-    app = _app_name(win, stem, title)
+    app = _app_name(stem)
 
     if pid is not None and pid == os.getpid():
         return SensitiveStatus(sensitive=False, category="self", app="Nikki", reason="", blocked=False)
@@ -142,6 +165,9 @@ def classify_window(win: Any, *, block_private: bool = False) -> SensitiveStatus
             blocked=bool(block_private),
         )
 
+    if not stem:
+        return unverified()
+
     if _SECRET_FILE_RE.search(title):
         return SensitiveStatus(
             sensitive=True,
@@ -163,19 +189,25 @@ def classify_window(win: Any, *, block_private: bool = False) -> SensitiveStatus
     return SensitiveStatus(sensitive=False, category="", app=app, reason="", blocked=False)
 
 
+def _unreadable_window(hwnd: int = 0) -> win32_windows.WindowInfo:
+    return win32_windows.WindowInfo(hwnd, "", "", 0, "", False)
+
+
+def window_by_handle(hwnd: int) -> win32_windows.WindowInfo:
+    return win32_windows.window_info(hwnd) or _unreadable_window(hwnd)
+
+
 def foreground_window() -> Optional[win32_windows.WindowInfo]:
-    """Return WindowInfo for the current OS foreground window, or None if unavailable."""
+    """Return WindowInfo for the current OS foreground window, or None when nothing is in front."""
     try:
         import win32gui
     except ImportError:
-        return None
+        return _unreadable_window() if os.name == "nt" else None
     try:
         hwnd = int(win32gui.GetForegroundWindow() or 0)
     except Exception:
-        return None
-    if not hwnd:
-        return None
-    return win32_windows.window_info(hwnd)
+        return _unreadable_window()
+    return window_by_handle(hwnd) if hwnd else None
 
 
 def is_uia_browser_blocked(win: Any) -> SensitiveStatus:
@@ -183,29 +215,67 @@ def is_uia_browser_blocked(win: Any) -> SensitiveStatus:
     return classify_window(win, block_private=True)
 
 
+def matches(win: Any, name: str) -> bool:
+    if name.isdecimal() and str(_field(win, "hwnd", "")) == name:
+        return True
+    needle = name.lower()
+    return any(needle in _text(win, key).lower() for key in ("title", "process", "process_name"))
+
+
+def _windows_named(name: str) -> list[Any]:
+    found = []
+    if name.isdecimal():
+        found.append(win32_windows.window_info(int(name)))
+    if name.lower() in _ACTIVE_WINDOW_NAMES:
+        found.append(foreground_window())
+    ranked = win32_windows.find_windows(name)
+    if not ranked:
+        ranked = [win for win in win32_windows.list_windows(include_minimized=True) if matches(win, name)]
+    return [win for win in (*found, *ranked[:1]) if win is not None]
+
+
 def inspect_target_window(target: Any, *, block_private: bool = False) -> SensitiveStatus:
     """Inspect a target window (mapping, WindowInfo, hwnd int, or title/process string)."""
-    if target is None or target == "":
-        return classify_window(None, block_private=block_private)
-    if isinstance(target, Mapping) or hasattr(target, "title"):
-        return classify_window(target, block_private=block_private)
-    raw = str(target).strip()
-    if not raw:
-        return classify_window(None, block_private=block_private)
-    text_status = classify_window({"title": raw, "process": raw}, block_private=block_private)
-    if text_status.blocked:
-        return text_status
-    if raw.isdigit():
-        info = win32_windows.window_info(int(raw))
-        if info is not None:
-            return classify_window(info, block_private=block_private)
-        return text_status
-    needle = raw.lower()
-    for info in win32_windows.list_windows(include_minimized=True):
-        hay = f"{info.title} {info.process}".lower()
-        if needle in hay:
-            return classify_window(info, block_private=block_private)
-    return text_status
+    if isinstance(target, (bytes, bytearray)):
+        try:
+            target = bytes(target).decode("utf-8")
+        except UnicodeDecodeError:
+            return unverified()
+    if isinstance(target, bool) or not isinstance(target, (str, int)):
+        return _as_target(unverified() if target is None else classify_window(target, block_private=block_private))
+    name = str(target).strip()
+    if not name:
+        return unverified()
+    named = classify_window({"title": name, "process": name}, block_private=block_private)
+    if named.blocked:
+        return _as_target(named)
+    try:
+        windows = _windows_named(name)
+    except Exception:
+        return unverified()
+    if not windows:
+        return SensitiveStatus(
+            sensitive=True,
+            category=NOT_FOUND,
+            reason=f"I couldn't find an open window for '{name[:80]}'.",
+            blocked=True,
+        )
+    statuses = [classify_window(win, block_private=block_private) for win in windows]
+    return _as_target(next((status for status in statuses if status.blocked), statuses[0]))
+
+
+def _as_target(status: SensitiveStatus) -> SensitiveStatus:
+    return replace(status, reason=status.reason.replace("is in the foreground", "is the target"))
+
+
+def first_blocked(names: Iterable[Any], windows: Iterable[Any]) -> Optional[SensitiveStatus]:
+    names = list(names)
+    located = [win for win in windows if win is not None]
+    statuses = [classify_window(win, block_private=True) for win in located]
+    if names:
+        statuses = [_as_target(status) for status in statuses]
+        statuses += [inspect_target_window(name, block_private=True) for name in names]
+    return next((s for s in statuses if s.blocked and not (located and s.category == NOT_FOUND)), None)
 
 
 def inspect_foreground(*, block_private: bool = False) -> SensitiveStatus:

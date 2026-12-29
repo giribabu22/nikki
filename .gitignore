@@ -61,6 +61,9 @@ nikki/assets/art/
 /dist/
 *.egg-info/
 /import_times*.log
+# Rust sidecar build output (keep compiled artifacts out of git)
+native/target/
+native/nikki-ctl/target/
 
 # Editor config and generated render outputs
 .vscode/

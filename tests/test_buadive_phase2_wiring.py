@@ -592,10 +592,10 @@ def test_sidecar_restart_and_crash_clear_observed_cache():
     assert adapter._observed_hwnd == 2468
     assert len(adapter._observed_elements) == 2
 
-    # Increment restart_epoch -> cache must clear on next verify_control_target.
+    # Increment restart_epoch -> cache must clear on next verify_control_target and fail closed.
     drv.client.restart_epoch = 2
     res = adapter.verify_control_target(gateway.AgentAction("windows", "app_click", {"window": "Docs", "control": "Save"}))
-    assert res == {"status": "matched"}
+    assert res == {"status": "not_cached"}
     assert adapter._observed_hwnd is None
     assert adapter._observed_elements == ()
 

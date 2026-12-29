@@ -107,8 +107,10 @@ if sys.platform == "win32":
         "nikki.core.mcp.servers.windows_automation_server",
         "nikki.agent.drivers.rust_ctl",
     ]
-    _nikki_ctl_exe = ROOT / "native" / "nikki-ctl" / "target" / "release" / "nikki-ctl.exe"
-    if _nikki_ctl_exe.is_file():
+    # Opt-in bundling for the clean-room MIT Nikki workspace sidecar (see THIRD_PARTY_NOTICES.md).
+    # Set NIKKI_BUNDLE_CTL=1 to include nikki-ctl.exe in a build.
+    _nikki_ctl_exe = ROOT / "native" / "target" / "release" / "nikki-ctl.exe"
+    if os.environ.get("NIKKI_BUNDLE_CTL", "").strip() == "1" and _nikki_ctl_exe.is_file():
         binaries.append((str(_nikki_ctl_exe), "."))
 
 excludes = [

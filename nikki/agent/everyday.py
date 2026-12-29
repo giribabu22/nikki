@@ -76,7 +76,8 @@ def _toast(title: str, text: str = "", tone: str = "purple") -> None:
         pass
 
 
-_STATUS_WORDS = {"ok": "done", "retried": "done on the second try", "unknown": "done", "unchecked": "done",
+_STATUS_WORDS = {"ok": "done", "retried": "done on the second try", "unknown": "not confirmed", "unchecked": "not checked",
+                 "started": "started; waiting for verification",
                  "asked": "waiting for you", "failed": "didn't work", "rescued": "handed to my browser agent"}
 
 
@@ -628,6 +629,9 @@ def dispatch_checked(state: Any, command: str, browser: Any = None, source: str 
     res = run(state, command, browser=browser, source=source)
     if res is None:
         return None
+    if (getattr(res, "data", None) or {}).get("backend") == "native":
+        status = "started" if res.data.get("task_started") else "failed"
+        return StepResult(intent_name, command, status, getattr(res, "speech", ""))
     status, detail = verify(intent_name, before, res, state)
     handler_thought_ok = getattr(res, "ok", True) is not False
     if status == "failed" and intent_name in RETRY and detail:

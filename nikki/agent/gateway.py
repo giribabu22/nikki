@@ -25,7 +25,8 @@ MOUSE_TOOLS = frozenset({
     "mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll", "mouse_move",
     "mouse_right_click", "mouse_triple_click", "app_scroll",
 })
-_PREFLIGHT_EXEMPT = frozenset({"app_open", "app_focus", "list_windows"})
+_PREFLIGHT_EXEMPT = frozenset({"app_open", "app_focus", "list_windows", "window_manage"})
+_WINDOW_TOOL_PREFIXES = ("mouse_", "app_", "window_", "clipboard_")
 
 _ACTIVE_APPROVAL: contextvars.ContextVar[Optional[tuple[str, str, str, str]]] = contextvars.ContextVar(
     "nikki_active_approval",
@@ -144,6 +145,33 @@ def adapter_name(adapter: Any, tool: str) -> str:
     return str(getattr(adapter, "name", "") or ("overlay" if tool.startswith("overlay_") else "windows"))
 
 
+def _blocked_window(adapter: Any, action: AgentAction,
+                    element: Optional[Mapping[str, Any]]) -> Optional[window_guard.SensitiveStatus]:
+    names = [action.args[key] for key in ("window", "app") if str(action.args.get(key) or "").strip()]
+    try:
+        in_reach = getattr(adapter, "windows_in_reach", None)
+        if callable(in_reach):
+            windows = list(in_reach(action))
+        else:
+            windows = [] if names else [window_guard.foreground_window()]
+        if element:
+            windows.append({**element, "process": element.get("process") or element.get("type")})
+        return window_guard.first_blocked(names, windows)
+    except Exception:
+        return window_guard.unverified()
+
+
+def _refuse_window(store: Any, status: Any, base: Mapping[str, Any]) -> GatewayResult:
+    missing = getattr(status, "category", "") == window_guard.NOT_FOUND
+    code = "window_not_found" if missing else "sensitive_window"
+    store.finish_event(base["event_id"], "refused", result_summary=status.reason, error=code)
+    if missing:
+        return GatewayResult(Step.ELEMENT_MISSING, reason=status.reason, code=code,
+                             inspected=ToolOutcome(False, status.reason, {}, code), **base)
+    return GatewayResult(Step.BLOCKED, reason=status.reason, code=code,
+                         blocked_app=str(getattr(status, "app", "") or ""), **base)
+
+
 def _raise_only(decision: PolicyDecision, adapter: Any, action: AgentAction) -> PolicyDecision:
     spec = tool_registry.spec_for(action.tool)
     tier = tool_registry.tier(spec, action.args)
@@ -203,9 +231,42 @@ def run_action(
         return GatewayResult(Step.REFUSED, decision=decision, event_id=event_id, reason=denial.reason,
                              code=denial.code, **base)
 
+    is_browser = tool.startswith("mybrowser_")
+    is_uia_browser = is_browser and _user_browser_mode() == "uia"
+    guarded = is_uia_browser if is_browser else tool.startswith(_WINDOW_TOOL_PREFIXES) or bool(args.get("window"))
     element = None
+
+    def blocked_window() -> Optional[window_guard.SensitiveStatus]:
+        if not guarded or tool == "app_open":
+            return None
+        status = _blocked_window(adapter, action, element)
+        if tool == "app_wait" and status is not None and status.category == window_guard.NOT_FOUND:
+            return None
+        return status
+
+    unsafe = blocked_window()
+    if unsafe is not None and unsafe.category != window_guard.NOT_FOUND:
+        event_id = host.store.add_event(host.task_id, name, tool, args, spec.action_class.value,
+                                        origin=net_guard.origin(page_url))
+        decision = PolicyDecision(spec.action_class, False, False, unsafe.reason, "sensitive_window",
+                                  tool_registry.tier(spec, args))
+        return _refuse_window(host.store, unsafe, {**base, "decision": decision, "event_id": event_id})
+
     target_key = str(args.get("ref") or args.get("window") or args.get("app") or "")
+    from nikki.agent.drivers import get_driver
+
     point_tool = tool in getattr(adapter, "point_tools", ())
+    rust_pointer_tool = (
+        tool in ("app_scroll", "mouse_move", "mouse_drag", "mouse_scroll")
+        and getattr(get_driver(), "name", "") == "rust"
+    )
+    bind_point_target = point_tool or rust_pointer_tool
+    app_scroll_no_coords = (
+        rust_pointer_tool
+        and tool == "app_scroll"
+        and args.get("x") is None
+        and args.get("y") is None
+    )
     state_tool = tool == "app_click" and "desired_state" in args
     if state_tool and (not inspect_elements or not hasattr(adapter, "inspect_state")):
         return GatewayResult(Step.UNAVAILABLE, reason="Control state inspection is required.", code="unsupported_state", **base)
@@ -213,10 +274,12 @@ def run_action(
     def inspect_target():
         if state_tool:
             return adapter.inspect_state(args)
-        return adapter.inspect_click(args) if point_tool else adapter.inspect(target_key)
+        if app_scroll_no_coords:
+            return adapter.inspect(target_key)
+        return adapter.inspect_click(args) if bind_point_target else adapter.inspect(target_key)
 
     needs_element = inspect_elements and (
-        point_tool or state_tool or tool in ELEMENT_TOOLS
+        bind_point_target or state_tool or tool in ELEMENT_TOOLS
         or (tool == "browser_press" and args.get("ref"))
         or tool in getattr(adapter, "element_tools", ())
         or (tool in MOUSE_TOOLS and bool(args.get("window")))
@@ -225,7 +288,7 @@ def run_action(
         element, inspected = inspect_target()
         if element is None:
             return GatewayResult(Step.ELEMENT_MISSING, inspected=inspected, **base)
-        if point_tool or state_tool:
+        if bind_point_target or state_tool:
             action = replace(action, control_target=element) if state_tool else replace(action, point_target=element)
             base["action"] = action
         page_url = str(element.get("url") or page_url)
@@ -244,29 +307,18 @@ def run_action(
         store.finish_event(event_id, "refused", result_summary=decision.reason, error=error)
         return GatewayResult(Step.REFUSED, reason=decision.reason, code=error, **base)
 
-    is_uia_browser = tool.startswith("mybrowser_") and _user_browser_mode() == "uia"
-    needs_preflight = tool.startswith(("mouse_", "app_")) or is_uia_browser
-    if needs_preflight:
-        if preflight is not None:
-            status = preflight()
-            if (
-                status is not None
-                and tool not in _PREFLIGHT_EXEMPT
-                and (
-                    status.blocked
-                    or (is_uia_browser and getattr(status, "category", "") == "private_browsing")
-                )
-            ):
-                store.finish_event(event_id, "refused", result_summary=status.reason, error="sensitive_window")
-                return GatewayResult(Step.BLOCKED, reason=status.reason, code="sensitive_window",
-                                     blocked_app=str(getattr(status, "app", "") or ""), **base)
-        target_win = args.get("window")
-        if tool not in _PREFLIGHT_EXEMPT and target_win is not None and str(target_win).strip():
-            t_status = window_guard.inspect_target_window(target_win, block_private=is_uia_browser)
-            if t_status.blocked:
-                store.finish_event(event_id, "refused", result_summary=t_status.reason, error="sensitive_window")
-                return GatewayResult(Step.BLOCKED, reason=t_status.reason, code="sensitive_window",
-                                     blocked_app=str(getattr(t_status, "app", "") or ""), **base)
+    if guarded and preflight is not None:
+        status = preflight()
+        if (
+            status is not None
+            and tool not in _PREFLIGHT_EXEMPT
+            and (status.blocked or (is_uia_browser and getattr(status, "category", "") == "private_browsing"))
+        ):
+            return _refuse_window(store, status, base)
+    if unsafe is not None:
+        unsafe = blocked_window()
+        if unsafe is not None:
+            return _refuse_window(store, unsafe, base)
 
     if decision.needs_approval:
         broker = host.broker
@@ -302,6 +354,10 @@ def run_action(
             base["decision"] = replace(decision, allowed=False, needs_approval=False,
                                        reason=denial.reason, category=denial.code)
             return GatewayResult(Step.REFUSED, reason=denial.reason, code=denial.code, **base)
+        unsafe = blocked_window()
+        if unsafe is not None:
+            broker.cancel(req.approval_id, Outcome.REVOKED)
+            return _refuse_window(store, unsafe, base)
         fresh = element
         if needs_element and (state_tool or hasattr(adapter, "inspect")):
             fresh, _ = inspect_target()

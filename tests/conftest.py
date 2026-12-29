@@ -191,6 +191,15 @@ def _no_real_input_idle(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_foreground_window(monkeypatch):
+    if "1" in (os.getenv("NIKKI_UI_LIVE_TESTS"), os.getenv("NIKKI_LIVE_E2E")):
+        return
+    from nikki.agent import window_guard
+
+    monkeypatch.setattr(window_guard, "foreground_window", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _never_lock_the_screen(monkeypatch):
     """No test may lock the PC, whatever path it takes to the lock intent."""
     from nikki.interaction import system_control

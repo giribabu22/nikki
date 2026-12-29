@@ -111,6 +111,11 @@ def uia_enabled() -> bool:
     return mode() == "uia"
 
 
+def any_enabled() -> bool:
+    """True when either explicit user-browser mode ('extension' or 'uia') is active."""
+    return mode() in ("extension", "uia")
+
+
 def _has_control_chars(text: str) -> bool:
     return any(ord(c) <= 0x1F or 0x7F <= ord(c) <= 0x9F for c in text)
 
@@ -401,35 +406,25 @@ class UserBrowserAdapter:
             )
         return driver, None
 
-    def _check_uia_window_guard(self, window: str, driver: Any) -> Optional[ToolOutcome]:
+    def windows_in_reach(self, action: AgentAction) -> list[Any]:
         from nikki.agent import window_guard
 
-        if window:
-            status = window_guard.inspect_target_window(window, block_private=True)
-            if status.blocked:
-                return ToolOutcome(ok=False, for_model=status.reason, data={}, error="blocked_window")
-            list_fn = getattr(driver, "list_windows", None)
-            if callable(list_fn):
-                listed = list_fn()
-                needle = window.lower()
-                for w in (listed or {}).get("windows") or ():
-                    if not isinstance(w, dict):
-                        continue
-                    hwnd_match = window.isdigit() and str(w.get("hwnd")) == window
-                    text_match = (
-                        needle in str(w.get("title") or "").lower()
-                        or needle in str(w.get("process") or "").lower()
-                        or needle in str(w.get("process_name") or "").lower()
-                    )
-                    if hwnd_match or text_match:
-                        w_status = window_guard.is_uia_browser_blocked(w)
-                        if w_status.blocked:
-                            return ToolOutcome(ok=False, for_model=w_status.reason, data={}, error="blocked_window")
-        else:
-            status = window_guard.inspect_foreground(block_private=True)
-            if status.blocked:
-                return ToolOutcome(ok=False, for_model=status.reason, data={}, error="blocked_window")
-        return None
+        window = str((action.args or {}).get("window") or "").strip()
+        if not window:
+            return [window_guard.foreground_window()]
+        driver, _missing = self._require_rust_driver()
+        listed = (driver.list_windows() or {}).get("windows") or () if driver is not None else ()
+        return [win for win in listed if isinstance(win, dict) and window_guard.matches(win, window)]
+
+    def _check_uia_window_guard(self, action: AgentAction) -> Optional[ToolOutcome]:
+        from nikki.agent import window_guard
+
+        window = str((action.args or {}).get("window") or "").strip()
+        status = window_guard.first_blocked([window] if window else [], self.windows_in_reach(action))
+        if status is None:
+            return None
+        missing = status.category == window_guard.NOT_FOUND
+        return ToolOutcome(ok=False, for_model=status.reason, data={}, error="no_window" if missing else "blocked_window")
 
     def _call_uia(self, action: AgentAction) -> ToolOutcome:
         from nikki.agent.browser_session import AgentError
@@ -468,7 +463,7 @@ class UserBrowserAdapter:
             return err
 
         try:
-            blocked = self._check_uia_window_guard(window, driver)
+            blocked = self._check_uia_window_guard(action)
             if blocked is not None:
                 return blocked
             if act == "list":

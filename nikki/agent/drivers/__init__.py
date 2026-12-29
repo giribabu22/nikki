@@ -10,11 +10,15 @@ BACKEND_ENV = "NIKKI_COMPUTER_BACKEND"
 _driver: Optional[ComputerDriver] = None
 
 
+def _default_windows_backend() -> str:
+    return "python"
+
+
 def selected_backend(backend: Optional[str] = None) -> str:
-    raw = backend if backend is not None else os.getenv(BACKEND_ENV, "python")
+    raw = backend if backend is not None else os.getenv(BACKEND_ENV, "")
     value = str(raw or "").strip().lower()
     if not value:
-        return "python"
+        return _default_windows_backend() if sys.platform.startswith("win") else "python"
     if value not in ("python", "native"):
         raise ValueError(f"Unknown {BACKEND_ENV}={value!r}; expected 'python' or 'native'.")
     return value
@@ -52,6 +56,19 @@ def set_driver(driver: Optional[ComputerDriver]) -> None:
     _driver = driver
 
 
+def reset_driver() -> None:
+    """Shut down (best-effort) and clear the cached driver so env changes take effect."""
+    global _driver
+    prev, _driver = _driver, None
+    if prev is not None:
+        shutdown = getattr(prev, "shutdown", None)
+        if callable(shutdown):
+            try:
+                shutdown()
+            except Exception:
+                pass
+
+
 __all__ = [
     "BACKEND_ENV",
     "ComputerDriver",
@@ -59,6 +76,7 @@ __all__ = [
     "Observation",
     "get_driver",
     "make_driver",
+    "reset_driver",
     "selected_backend",
     "set_driver",
 ]

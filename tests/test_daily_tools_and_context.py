@@ -10,15 +10,33 @@ from nikki.core.intents import REGISTRY
 
 
 def test_clipboard_tools_read_and_write(monkeypatch):
+    import os
     import pyperclip
+    from nikki.perception.win32_windows import WindowInfo
 
-    buf = {"text": "initial"}
+    buf = {"text": "initial", "seq": 42}
     monkeypatch.setattr(pyperclip, "paste", lambda: buf["text"])
-    monkeypatch.setattr(pyperclip, "copy", lambda s: buf.__setitem__("text", s))
+
+    def _copy(s):
+        buf["text"] = s
+        buf["seq"] += 1
+
+    monkeypatch.setattr(pyperclip, "copy", _copy)
+    monkeypatch.setattr(apps, "_clipboard_sequence_number", lambda: buf["seq"])
+    monkeypatch.setattr(
+        apps,
+        "_clipboard_owner_window",
+        lambda: WindowInfo(101, "notes.txt - Notepad", "notepad.exe", 9999, "Notepad", False),
+    )
 
     r = WindowsAdapter().call(AgentAction("windows", "clipboard_read", {}))
     assert r.ok and r.data["text"] == "initial" and r.data["verified"]
 
+    monkeypatch.setattr(
+        apps,
+        "_clipboard_owner_window",
+        lambda: WindowInfo(102, "Nikki", "python.exe", os.getpid(), "Static", False),
+    )
     w = WindowsAdapter().call(AgentAction("windows", "clipboard_write", {"text": "copied text"}))
     assert w.ok and w.data["verified"] and buf["text"] == "copied text"
 

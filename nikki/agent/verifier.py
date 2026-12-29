@@ -332,7 +332,12 @@ class Verifier:
             # A receipt, a UI change or the requested action name alone cannot prove the effect.
             if (data.get("verified") is not True or data.get("window_ready") is False
                     or (action.tool.startswith("mouse_") and data.get("changed") is False)):
-                return Verification(Verdict.UNCERTAIN, str(evidence or "The expected result wasn't confirmed."))
+                fallback = (
+                    "Input was sent, but the expected result wasn't confirmed."
+                    if data.get("sent") is True and data.get("verified") is not True
+                    else "The expected result wasn't confirmed."
+                )
+                return Verification(Verdict.UNCERTAIN, str(evidence or fallback))
             return Verification(Verdict.VERIFIED, str(evidence or "Confirmed the expected result."))
         if action.tool == "shell_exec":
             if data.get("timed_out"):

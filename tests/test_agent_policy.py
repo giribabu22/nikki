@@ -278,7 +278,8 @@ def test_new_browser_and_windows_tools_policy():
 
     assert is_auto(decide(AgentAction("windows", "list_windows", {})))
     assert is_auto(decide(AgentAction("windows", "app_inspect", {"window": "Notepad"})))
-    assert is_auto(decide(AgentAction("windows", "window_manage", {"app": "Notepad", "action": "focus"})))
+    assert is_ask(decide(AgentAction("windows", "window_manage", {"app": "Notepad", "action": "focus"})))
+    assert is_auto(decide(AgentAction("windows", "window_manage", {"app": "Notepad", "action": "focus"}), policy=AgentPolicy(desktop_needs_approval=False)))
     assert is_never(decide(AgentAction("windows", "window_manage", {"app": "Notepad", "action": "nuke"})))
 
     hotkey = decide(AgentAction("windows", "app_hotkey", {"window": "Notepad", "keys": "ctrl+s"}))

@@ -53,19 +53,30 @@ Without them installed, Nikki automatically falls back to Windows' built-in voic
 
 ## Native computer-control sidecar (`native/nikki-ctl`, optional)
 
-- `native/nikki-ctl` links three local reference crates from
-  **BUADive** (`https://github.com/AliSharjeell/BUADive`, v4.0.0, by Ali Sharjeel,
-  commit `3df1764b86529edcefb3578f8d1cdc4c6f3d5d8d`):
-  `buadive-core`, `buadive-uia`, and `buadive-cursor`.
-- **License metadata:** `external/BUADive/Cargo.toml` declares `license = "MIT"`.
-  Note that the cloned repository root does not include a standalone `LICENSE`
-  file as of the commit checked out on 2026-12-29; confirm and include the full
-  upstream MIT license text before distributing any public binary built with
-  BUADive crates.
+- `native/Cargo.toml` is a clean-room, MIT-licensed Nikki-owned Rust workspace
+  consisting of five workspace crates (`nikki-ctl`, `nikki-uia`,
+  `nikki-desktop`, `nikki-browser`, and `nikki-vision`). It links **zero**
+  BUADive crates and **zero** `arboard`/`tiny-skia`/`fontdue`/`rune`
+  dependencies.
+- **Transitive Windows Cargo dependencies (54 reachable packages via
+  `native/Cargo.lock`, all permissive):**
+  - 42 `MIT` / `MIT OR Apache-2.0` / `Apache-2.0 OR MIT` (including the 5
+    Nikki workspace crates)
+  - 8 `MIT`/`Apache-2.0`/`Zlib`/`0BSD`/`Unlicense` disjunctive crates
+    (`adler2@2.0.1`, `bytemuck@1.25.2`, `byteorder-lite@0.1.0`,
+    `memchr@2.8.4`, `miniz_oxide@0.8.9`, `miniz_oxide@0.9.1`,
+    `zune-core@0.5.6`, `zune-jpeg@0.5.19`)
+  - `zlib-rs@0.6.10` (`Zlib`, via `image` PNG support)
+  - `moxcms@0.8.2`, `pxfm@0.2.5` (`BSD-3-Clause OR Apache-2.0`, via `image`)
+  - `unicode-ident@1.0.27` (`(MIT OR Apache-2.0) AND Unicode-3.0`, build-time
+    proc-macro dependency)
 - **Optional bundling:** On Windows, `packaging/nikki.spec` includes
-  `nikki.agent.drivers.rust_ctl` in `hiddenimports` and appends
-  `native/nikki-ctl/target/release/nikki-ctl.exe` to `binaries` **only** when
-  that file exists at build time. PyInstaller builds succeed without it, and
-  Nikki continues operating with its Python `WindowsDriver` when absent
-  (default `NIKKI_COMPUTER_BACKEND=python`). Do not bundle `nikki-ctl.exe` in
-  public binary releases until the upstream MIT `LICENSE` text is confirmed.
+  `nikki.agent.drivers.rust_ctl` in `hiddenimports` and appends the release
+  `nikki-ctl.exe` binary to `binaries` **only** when `NIKKI_BUNDLE_CTL=1` is
+  explicitly set and the binary exists at build time. PyInstaller builds
+  succeed without it, and Nikki continues operating with its Python
+  `WindowsDriver` when absent (default `NIKKI_COMPUTER_BACKEND=python`).
+  Before setting `NIKKI_BUNDLE_CTL=1` for public releases, retain the required
+  permissive crate notices (e.g. `Zlib` for `zlib-rs`, chosen `BSD-3-Clause` or
+  `Apache-2.0` text for `moxcms`/`pxfm`, and `MIT`/`Apache-2.0` notices) and
+  complete binary signing.

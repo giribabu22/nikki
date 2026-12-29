@@ -13,6 +13,7 @@ import sys
 import time
 from typing import Any, Optional
 
+from nikki.agent import window_guard
 from nikki.agent.browser_session import AgentError
 from nikki.automation import app_launcher, ui_automation, ui_policy
 from nikki.core import permissions
@@ -57,6 +58,16 @@ def _find_window(query: str) -> Any:
         return None
 
 
+def _refuse_protected(target: str, win: Any) -> None:
+    status = window_guard.first_blocked([target], [win])
+    if status is not None and status.category != window_guard.NOT_FOUND:
+        raise AgentError("sensitive_window", status.reason)
+
+
+def _is_protected(win: Any) -> bool:
+    return window_guard.classify_window(win, block_private=True).blocked
+
+
 def open_app(app_name: str, wait_s: Optional[float] = None) -> dict:
     name = _require(app_name, "no_app", "Which app should I open?")
     if not app_launcher.open_app(name):
@@ -79,7 +90,7 @@ def open_app(app_name: str, wait_s: Optional[float] = None) -> dict:
            "window_ready": win is not None}
     if win is None:
         out["evidence"] = "Launch requested, but the application window didn't appear."
-    if win is not None:
+    if win is not None and not _is_protected(win):
         out.update({"hwnd": win.hwnd, "title": win.title, "process": win.process})
     return out
 
@@ -87,6 +98,7 @@ def open_app(app_name: str, wait_s: Optional[float] = None) -> dict:
 def focus_app(app_name: str) -> dict:
     name = _require(app_name, "no_app", "Which app should I focus?")
     win = _find_window(name)
+    _refuse_protected(name, win)
     if not win or not win32_windows.focus_window(win.hwnd):
         raise AgentError("focus_failed", f"I couldn't focus '{name}'.")
     focused = _foreground_window_info()[0] == win.hwnd
@@ -97,6 +109,7 @@ def focus_app(app_name: str) -> dict:
 def close_app(app_name: str) -> dict:
     name = _require(app_name, "no_app", "Which app should I close?")
     win = _find_window(name)
+    _refuse_protected(name, win)
     if not win or not win32_windows.close_window(win.hwnd):
         raise AgentError("close_failed", f"I couldn't close '{name}'.")
     closed = ui_automation._wait_for(lambda: win32_windows.window_info(win.hwnd) is None)
@@ -231,7 +244,7 @@ def list_windows() -> dict:
     items: list[dict[str, Any]] = []
     for w in win32_windows.list_windows():
         stem = w.process.lower().removesuffix(".exe")
-        if w.pid == own_pid or stem in ui_policy.BLOCKED_PROCESSES:
+        if w.pid == own_pid or _is_protected(w):
             continue
         items.append({
             "app": ui_policy.app_label(w),
@@ -251,27 +264,35 @@ def list_windows() -> dict:
 
 
 def _ocr_fallback(target: str, win: Any) -> str:
+    if win is None or _is_protected(win):
+        return ""
+    try:
+        rect = win32_windows.visible_rect(win.hwnd)
+    except Exception:
+        return ""
+    if _protected_in_view(win, rect):
+        return ""
     try:
         from nikki.perception import ocr
 
-        if win is not None and ocr.available():
-            rect = win32_windows.visible_rect(win.hwnd)
-            if rect and rect[2] > rect[0] and rect[3] > rect[1]:
-                from PIL import ImageGrab
+        if ocr.available() and rect and rect[2] > rect[0] and rect[3] > rect[1]:
+            from PIL import ImageGrab
 
-                img = ImageGrab.grab(bbox=rect)
-                extracted = ocr.ocr_image(img, max_chars=1200)
-                if extracted:
-                    return extracted
+            img = ImageGrab.grab(bbox=rect)
+            extracted = ocr.ocr_image(img, max_chars=1200)
+            if extracted:
+                return extracted
     except Exception:
         pass
     try:
         from nikki.perception import screen_inspector
 
         info = screen_inspector.inspect_screen()
-        if info.active_window and win is not None and info.active_window.hwnd == win.hwnd:
+        if info.active_window and info.active_window.hwnd == win.hwnd and not _is_protected(info.active_window):
             return str(info.ocr_text or info.active_text or "").strip()[:1200]
-        if info.terminal_info and win is not None and win.process.lower() in screen_inspector.TERMINAL_PROCESSES:
+        if info.terminal_info and win.process.lower() in screen_inspector.TERMINAL_PROCESSES and (
+            info.active_window is None or not _is_protected(info.active_window)
+        ):
             return str(info.terminal_info[1] or "").strip()[:1200]
     except Exception:
         pass
@@ -365,6 +386,7 @@ def window_manage(app: str, action: str, side: str = "") -> dict:
         stem = win.process.lower().removesuffix(".exe")
         if win.pid == os.getpid() or stem in ui_policy.BLOCKED_PROCESSES:
             raise AgentError("blocked", "I don't touch that window.")
+    _refuse_protected(target, win)
 
     actions = {
         "focus": lambda: window_controller.focus_target(target),
@@ -399,13 +421,31 @@ def _pyautogui() -> Any:
     return system_control.pyautogui
 
 
+def _protected_in_view(win: Any, rect: Any) -> bool:
+    if win is not None and _is_protected(win):
+        return True
+    try:
+        others = _list_non_minimized_windows(strict=True)
+    except Exception:
+        return True
+    for other in others:
+        if win is not None and other.hwnd == win.hwnd:
+            continue
+        if not _is_protected(other) or win32_windows._cloaked(other.hwnd):
+            continue
+        area = win32_windows.visible_rect(other.hwnd)
+        if not rect or not area or (area[0] < rect[2] and area[2] > rect[0] and area[1] < rect[3] and area[3] > rect[1]):
+            return True
+    return False
+
+
 def _capture_screenshot_jpeg(win: Any = None) -> bytes:
     from nikki.perception import proactive_vision
 
     if win is not None:
         try:
             rect = win32_windows.visible_rect(win.hwnd)
-            if rect and rect[2] > rect[0] and rect[3] > rect[1]:
+            if rect and rect[2] > rect[0] and rect[3] > rect[1] and not _protected_in_view(win, rect):
                 from PIL import Image, ImageGrab
 
                 try:
@@ -423,7 +463,7 @@ def _capture_screenshot_jpeg(win: Any = None) -> bytes:
     if win is not None:
         return b""
     try:
-        return proactive_vision.capture_screen_jpeg()
+        return b"" if _protected_in_view(None, None) else proactive_vision.capture_screen_jpeg()
     except Exception:
         return b""
 
@@ -440,11 +480,17 @@ def _foreground_window_info() -> tuple[int | None, str]:
         return None, ""
 
 
-def _list_non_minimized_windows() -> list[Any]:
-    try:
-        wins = win32_windows.list_windows(include_minimized=False)
-    except TypeError:
-        wins = win32_windows.list_windows()
+def _list_non_minimized_windows(*, strict: bool = False) -> list[Any]:
+    if strict:
+        try:
+            wins = win32_windows.list_windows(include_minimized=False, strict=True)
+        except TypeError:
+            wins = win32_windows.list_windows(include_minimized=False)
+    else:
+        try:
+            wins = win32_windows.list_windows(include_minimized=False)
+        except TypeError:
+            wins = win32_windows.list_windows()
     return [w for w in wins if not getattr(w, "minimized", False)]
 
 
@@ -548,21 +594,36 @@ def _check_point_target(nx: int, ny: int, target_win: Any = None) -> tuple[int, 
     if _is_own_hwnd(pt_hwnd):
         raise AgentError("blocked", "I don't touch that window.")
     pt_win = win32_windows.window_info(pt_hwnd)
-    if pt_win is not None:
-        stem = pt_win.process.lower().removesuffix(".exe")
-        if (
-            pt_win.pid == os.getpid()
-            or stem in ui_policy.BLOCKED_PROCESSES
-            or pt_win.class_name in _PROTECTED_SHELL_CLASSES
-        ):
-            raise AgentError("blocked", "I don't touch that window.")
-        with ui_policy.agent_policy_scope():
-            refusal = ui_policy.check(pt_win, read_only=False)
-        if refusal is not None:
-            raise AgentError(refusal[0], refusal[1])
-    elif _is_protected_title(pt_title):
+    if pt_win is None:
+        raise AgentError("blocked", "I couldn't verify the window at that point.")
+    stem = pt_win.process.lower().removesuffix(".exe")
+    if (
+        pt_win.pid == os.getpid()
+        or stem in ui_policy.BLOCKED_PROCESSES
+        or pt_win.class_name in _PROTECTED_SHELL_CLASSES
+        or _is_protected_title(pt_title)
+    ):
         raise AgentError("blocked", "I don't touch that window.")
+    with ui_policy.agent_policy_scope():
+        refusal = ui_policy.check(pt_win, read_only=False)
+    if refusal is not None:
+        raise AgentError(refusal[0], refusal[1])
     return pt_hwnd, pt_title
+
+
+def windows_under(args: dict) -> list[Any]:
+    found = []
+    checked_any = False
+    for across, down in (("x", "y"), ("x1", "y1"), ("x2", "y2")):
+        try:
+            _, _, nx, ny = _validate_and_map_point(args.get(across), args.get(down), _pyautogui())
+        except AgentError:
+            continue
+        checked_any = True
+        found += [window_guard.window_by_handle(hwnd) for hwnd in win32_windows.window_and_owner_at(nx, ny)]
+    if not checked_any:
+        return [window_guard._unreadable_window()]
+    return found
 
 
 def _prepare_mouse_points(
@@ -600,7 +661,14 @@ def click_target(window: str, x: Any, y: Any) -> dict:
     requested = _find_window(window) if window else win
     if not win or not requested or win.hwnd != requested.hwnd:
         raise AgentError("stale_target", "The requested window isn't under that point.")
-    return {**inspect_point(win, nx, ny), "title": win.title, "process": win.process, "point": (nx, ny)}
+    return {
+        **inspect_point(win, nx, ny),
+        "title": win.title,
+        "process": win.process,
+        "class_name": getattr(win, "class_name", ""),
+        "pid": getattr(win, "pid", None),
+        "point": (nx, ny),
+    }
 
 
 def check_observed_point(point: dict, elements: tuple) -> None:
@@ -1243,28 +1311,124 @@ def inspect_target(window: str) -> Optional[dict]:
     win = _find_window(target)
     if win is None:
         return None
+    if win.pid == os.getpid() or _is_protected(win):
+        return {
+            "hwnd": win.hwnd,
+            "title": "",
+            "process": "",
+            "class_name": getattr(win, "class_name", ""),
+        }
     return {"hwnd": win.hwnd, "title": win.title, "process": win.process}
 
 
+def _clipboard_sequence_number() -> int | None:
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+
+        return int(ctypes.windll.user32.GetClipboardSequenceNumber())
+    except Exception:
+        return None
+
+
+def _clipboard_owner_window() -> Any:
+    """Return WindowInfo for the root window owning the clipboard.
+    On Windows, returns an unreadable WindowInfo when unowned or lookup fails."""
+    from nikki.agent import window_guard
+
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        import win32gui
+
+        owner = int(ctypes.windll.user32.GetClipboardOwner() or 0)
+        if not owner:
+            return window_guard._unreadable_window()
+        root = int(win32gui.GetAncestor(owner, 2) or 0) or owner
+        return win32_windows.window_info(root) or window_guard._unreadable_window(root)
+    except Exception:
+        return window_guard._unreadable_window()
+
+
 def clipboard_read() -> dict:
+    from nikki.agent import window_guard
+
+    status = window_guard.inspect_foreground(block_private=True)
+    if status.blocked:
+        raise AgentError("blocked_window", status.reason or "Clipboard read blocked on protected window.")
+    seq_before = _clipboard_sequence_number()
+    if os.name == "nt" and seq_before is None:
+        raise AgentError("blocked_window", "Clipboard sequence could not be verified.")
+    owner_before = _clipboard_owner_window()
+    if os.name == "nt" and (
+        owner_before is None or window_guard.classify_window(owner_before, block_private=True).blocked
+    ):
+        raise AgentError("blocked_window", "Clipboard owner could not be verified or is a protected window.")
     import pyperclip
 
     try:
         text = str(pyperclip.paste() or "")
     except Exception as exc:
         raise AgentError("clipboard_failed", f"Couldn't read the clipboard ({type(exc).__name__}).") from exc
+    if window_guard.inspect_foreground(block_private=True).blocked:
+        raise AgentError("blocked_window", "Foreground window changed to a protected window during clipboard read.")
+    seq_after = _clipboard_sequence_number()
+    if os.name == "nt" and (seq_after is None or seq_after != seq_before):
+        raise AgentError("blocked_window", "Clipboard changed during read; refusing to return unverified content.")
+    owner_after = _clipboard_owner_window()
+    if os.name == "nt" and (
+        owner_after is None or window_guard.classify_window(owner_after, block_private=True).blocked
+    ):
+        raise AgentError("blocked_window", "Clipboard owner changed to a protected window during read.")
     return {"text": text, "length": len(text), "verified": True}
 
 
 def clipboard_write(text: str) -> dict:
+    from nikki.agent import window_guard
+
+    status = window_guard.inspect_foreground(block_private=True)
+    if status.blocked:
+        raise AgentError("blocked_window", status.reason or "Clipboard write blocked on protected window.")
     import pyperclip
 
     body = str(text or "")
     if not body:
         raise AgentError("no_text", "What should I copy to the clipboard?")
+    own_pid = os.getpid()
     try:
+        seq_before = _clipboard_sequence_number()
         pyperclip.copy(body)
+        seq_after = _clipboard_sequence_number()
+        if os.name == "nt" and (seq_before is None or seq_after is None or seq_after == seq_before):
+            return {"length": len(body), "verified": False}
+        if window_guard.inspect_foreground(block_private=True).blocked:
+            return {"length": len(body), "verified": False}
+        owner = _clipboard_owner_window()
+        if os.name == "nt" and (
+            owner is None
+            or not getattr(owner, "hwnd", 0)
+            or window_guard.classify_window(owner, block_private=True).blocked
+            or getattr(owner, "pid", 0) != own_pid
+        ):
+            return {"length": len(body), "verified": False}
+        seq_pre_read = _clipboard_sequence_number()
+        if os.name == "nt" and (seq_pre_read is None or seq_pre_read != seq_after):
+            return {"length": len(body), "verified": False}
         back = str(pyperclip.paste() or "")
+        seq_post_read = _clipboard_sequence_number()
+        owner_after = _clipboard_owner_window()
+        if os.name == "nt" and (
+            seq_post_read is None
+            or seq_post_read != seq_after
+            or owner_after is None
+            or not getattr(owner_after, "hwnd", 0)
+            or window_guard.classify_window(owner_after, block_private=True).blocked
+            or getattr(owner_after, "pid", 0) != own_pid
+            or owner_after.hwnd != owner.hwnd
+        ):
+            return {"length": len(body), "verified": False}
     except Exception as exc:
         raise AgentError("clipboard_failed", f"Couldn't copy to the clipboard ({type(exc).__name__}).") from exc
     return {"length": len(body), "verified": back == body}

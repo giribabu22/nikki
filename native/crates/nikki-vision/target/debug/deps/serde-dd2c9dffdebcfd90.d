@@ -1,0 +1,14 @@
+C:\Users\durga\Desktop\my-world\nikki\native\crates\nikki-vision\target\debug\deps\serde-dd2c9dffdebcfd90.d: C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.230\src\lib.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.230\src\integer128.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.230\src\private\mod.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.230\src\private\de.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.230\src\private\ser.rs C:\Users\durga\Desktop\my-world\nikki\native\crates\nikki-vision\target\debug\build\serde-7950d7c9e665d386\out/private.rs
+
+C:\Users\durga\Desktop\my-world\nikki\native\crates\nikki-vision\target\debug\deps\libserde-dd2c9dffdebcfd90.rlib: C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.230\src\lib.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.230\src\integer128.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.230\src\private\mod.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.230\src\private\de.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.230\src\private\ser.rs C:\Users\durga\Desktop\my-world\nikki\native\crates\nikki-vision\target\debug\build\serde-7950d7c9e665d386\out/private.rs
+
+C:\Users\durga\Desktop\my-world\nikki\native\crates\nikki-vision\target\debug\deps\libserde-dd2c9dffdebcfd90.rmeta: C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.230\src\lib.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.230\src\integer128.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.230\src\private\mod.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.230\src\private\de.rs C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.230\src\private\ser.rs C:\Users\durga\Desktop\my-world\nikki\native\crates\nikki-vision\target\debug\build\serde-7950d7c9e665d386\out/private.rs
+
+C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.230\src\lib.rs:
+C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.230\src\integer128.rs:
+C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.230\src\private\mod.rs:
+C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.230\src\private\de.rs:
+C:\Users\durga\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.230\src\private\ser.rs:
+C:\Users\durga\Desktop\my-world\nikki\native\crates\nikki-vision\target\debug\build\serde-7950d7c9e665d386\out/private.rs:
+
+# env-dep:OUT_DIR=C:\\Users\\durga\\Desktop\\my-world\\nikki\\native\\crates\\nikki-vision\\target\\debug\\build\\serde-7950d7c9e665d386\\out

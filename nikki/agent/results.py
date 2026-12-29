@@ -38,13 +38,38 @@ _ERRORS = {
     "timed_out": "timeout",
     "window_timeout": "timeout",
     "wait_timeout": "timeout",
+    "sidecar_timeout": "timeout",
     "cancel": "cancelled",
     "cancelled": "cancelled",
     "ui_cancelled": "cancelled",
     "duplicate": "duplicate",
     "stale_target": "stale_target",
     "ambiguous": "ambiguous",
+    "ambiguous_control": "ambiguous",
     "not_found": "not_found",
+    "target_not_found": "target_not_found",
+    "window_not_found": "window_not_found",
+    "control_not_found": "control_not_found",
+    "tab_not_found": "tab_not_found",
+    "blocked_window": "blocked_window",
+    "protected_field": "protected_field",
+    "target_not_cached": "target_not_cached",
+    "pattern_unavailable": "pattern_unavailable",
+    "value_exists": "value_exists",
+    "not_a_browser": "not_a_browser",
+    "not_supported": "not_supported",
+    "no_foreground_window": "no_foreground_window",
+    "cv_error": "cv_error",
+    "uia_error": "uia_error",
+    "capture_failed": "capture_failed",
+    "request_too_large": "request_too_large",
+    "response_too_large": "response_too_large",
+    "sidecar_missing": "sidecar_missing",
+    "sidecar_start_failed": "sidecar_start_failed",
+    "sidecar_crashed": "sidecar_crashed",
+    "sidecar_stopped": "sidecar_stopped",
+    "sidecar_protocol_error": "sidecar_protocol_error",
+    "sidecar_error": "sidecar_error",
     "unknown": "unknown_error",
     "element_unknown": "unknown_error",
 }
@@ -111,9 +136,32 @@ class Receipt:
                 "duplicate": "I stopped to avoid repeating an earlier action.",
                 "stale_target": "The target changed. I didn't click it.",
                 "ambiguous": "Several controls matched. I didn't choose between them.",
+                "blocked_window": "I refused to act on a protected or private window.",
+                "protected_field": "I refused to interact with a protected credential field.",
+                "target_not_cached": "The target isn't in the current snapshot cache. Observe the window first.",
+                "pattern_unavailable": "The target control doesn't support that native action.",
+                "value_exists": "The field already contains text. Pass replace=True to overwrite it.",
+                "window_not_found": "I couldn't find the requested window.",
+                "control_not_found": "I couldn't find the requested control.",
+                "tab_not_found": "I couldn't find the requested browser tab.",
+                "not_a_browser": "The target window isn't a supported browser.",
+                "not_supported": "That action isn't supported on the active backend.",
+                "sidecar_missing": "The native automation sidecar isn't available.",
+                "sidecar_start_failed": "I couldn't start the native automation sidecar.",
+                "sidecar_crashed": "The native automation sidecar stopped unexpectedly.",
+                "sidecar_stopped": "The native automation sidecar was stopped.",
+                "sidecar_protocol_error": "The native automation sidecar returned an invalid response.",
+                "cv_error": "Visual transition detection failed.",
+                "uia_error": "UI Automation failed on the target window.",
+                "capture_failed": "Screen capture failed for the target window.",
             }.get(code, "The action failed. I couldn't confirm completion.")
             if self.name == "browser_search" and error in _SEARCH_ERRORS and outcome.for_model:
                 self.summary = redact_text(outcome.for_model)[:300]
+            elif error == "wrong_tool" and "use app_open" in str(outcome.for_model or "").lower():
+                self.summary = (
+                    "That target is an application, not a file. "
+                    "To start an app, use app_open with its display name (no '.exe')."
+                )
         elif check.verdict == Verdict.VERIFIED and self.evidence.strip():
             self.status = Status.SUCCEEDED
             self.summary = self.evidence

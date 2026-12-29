@@ -1,0 +1,24 @@
+[package]
+name = "nikki-desktop"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Clean-room Nikki-owned Windows desktop control, unified input tracker, direct Win32 clipboard, and restricted app catalog."
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+thiserror = "2.0"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }

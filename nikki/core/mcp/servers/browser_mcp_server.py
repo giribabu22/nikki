@@ -47,13 +47,14 @@ def get_open_browser_tabs() -> str:
     if not os_permissions.is_granted("browser_tabs"):
         return "Blocked: browser_tabs permission is disabled in Nikki permissions."
     try:
+        from nikki.agent.window_guard import classify_window
         from nikki.perception.screen_inspector import inspect_screen
 
         info = inspect_screen()
         tabs = list(dict.fromkeys([t.strip() for t in (info.browser_tabs or []) if t and t.strip()]))
         if not tabs and info.active_process in ("chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe"):
             tabs = list(dict.fromkeys([t.strip() for t in (info.active_tabs or []) if t and t.strip()]))
-            if not tabs and info.active_title:
+            if not tabs and info.active_title and not classify_window(info.active_window, block_private=True).blocked:
                 tabs = [info.active_title]
         if not tabs:
             return "No open browser tabs could be detected right now."

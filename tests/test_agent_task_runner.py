@@ -1121,3 +1121,138 @@ def test_som_annotated_screenshot_and_browser_click_at_fallback(env, monkeypatch
     assert "browser_click_at(x=340, y=240)" in step2_prompt
     assert ("browser_click_at", {"x": 340, "y": 240}) in env.browser.calls
     assert ("browser_press", {"key": "Shift+Tab"}) in env.browser.calls
+
+
+def test_app_launch_excludes_open_editor_file_and_forbids_mouse_fallback(env):
+    from nikki.agent.adapters import LOCAL_SCHEMAS
+    from nikki.agent.task_runner import APPS_SYSTEM_PROMPT
+
+    assert "app_open" in APPS_SYSTEM_PROMPT
+    assert "open_editor_file" in APPS_SYSTEM_PROMPT
+    assert "mouse_click" in APPS_SYSTEM_PROMPT
+    assert ".exe" in APPS_SYSTEM_PROMPT
+
+    open_editor_schema = {
+        "type": "function",
+        "function": {
+            "name": "open_editor_file",
+            "description": "Open an existing file on disk.",
+            "parameters": {"type": "object", "properties": {"file_path": {"type": "string"}}, "required": ["file_path"]},
+        },
+    }
+
+    class _MixedDesktop:
+        name = "windows"
+
+        def __init__(self, fail_once_tools=()):
+            self.calls = []
+            self.fail_once_tools = set(fail_once_tools)
+            self._failed = set()
+
+        def handles(self, tool):
+            return tool in ("app_open", "list_windows", "mouse_click", "open_editor_file")
+
+        def tool_schemas(self, names=None):
+            return [LOCAL_SCHEMAS["app_open"], LOCAL_SCHEMAS["list_windows"], LOCAL_SCHEMAS["mouse_click"], open_editor_schema]
+
+        def inspect(self, ref):
+            return {"hwnd": 1, "title": "Notepad", "process": "notepad.exe"}, ToolOutcome(True, "ok", {})
+
+        def inspect_click(self, args):
+            return {"hwnd": 1, "pid": 100, "title": "Desktop", "process": "explorer.exe"}, ToolOutcome(True, "ok", {})
+
+        def call(self, action):
+            self.calls.append((action.tool, dict(action.args)))
+            if action.tool in self.fail_once_tools and action.tool not in self._failed:
+                self._failed.add(action.tool)
+                return ToolOutcome(
+                    False,
+                    "Error executing tool open_editor_file: 'notepad.exe' is an app, not a file. To start an app, use app_open.",
+                    {},
+                    "wrong_tool",
+                )
+            if action.tool == "app_open":
+                return ToolOutcome(
+                    True,
+                    f"Opened {action.args['app']}.",
+                    {"app": action.args["app"], "verified": True, "window_ready": True, "hwnd": 123, "pid": 456},
+                )
+            return ToolOutcome(True, "ok", {"windows": [], "count": 0})
+
+    # 1. Pure app-launch / app-typing goals omit open_editor_file while keeping app_open.
+    for goal in ("Open Notepad.", "Launch Calculator", "Start Paint", "Open Notepad and type Hello Nikki."):
+        desk = _MixedDesktop()
+        runner = TaskRunner(
+            step_model=Script(finish("ok")),
+            adapters={"windows": desk},
+            store=env.store,
+            broker=env.broker,
+            policy_loader=lambda: AgentPolicy(desktop_needs_approval=False),
+            max_steps=4,
+        )
+        runner.goal = goal
+        names = {s["function"]["name"] for s in runner._tools("apps")}
+        assert "app_open" in names
+        assert "open_editor_file" not in names, f"{goal!r} should omit open_editor_file"
+
+    # 2. File/code goals KEEP open_editor_file.
+    for goal in ("Open main.py in my editor", "Open the config file notes.txt"):
+        desk = _MixedDesktop()
+        runner = TaskRunner(
+            step_model=Script(finish("ok")),
+            adapters={"windows": desk},
+            store=env.store,
+            broker=env.broker,
+            policy_loader=lambda: AgentPolicy(desktop_needs_approval=False),
+            max_steps=4,
+        )
+        runner.goal = goal
+        names = {s["function"]["name"] for s in runner._tools("apps")}
+        assert "open_editor_file" in names, f"{goal!r} must keep open_editor_file"
+
+    # 3. On a wrong-tool failure with 'use app_open', NO mouse_click fallback hint is injected
+    #    and an actionable redirect message lets the model recover to app_open.
+    desk_rec = _MixedDesktop(fail_once_tools=("open_editor_file",))
+    script_rec = Script(
+        call("open_editor_file", file_path="notepad.exe"),
+        call("app_open", app="Notepad"),
+        finish("Opened Notepad."),
+    )
+    runner_rec = TaskRunner(
+        step_model=script_rec,
+        adapters={"windows": desk_rec},
+        store=env.store,
+        broker=env.broker,
+        policy_loader=lambda: AgentPolicy(desktop_needs_approval=False),
+        max_steps=5,
+    )
+    runner_rec.start("Open main.py and Notepad")  # forces dev/file intent so open_editor_file is offered
+    assert runner_rec.join(5)
+    step2_prompt = script_rec.messages[1][1]["content"]
+    assert "mouse_click(" not in step2_prompt
+    assert "use app_open" in step2_prompt.lower() or "call app_open" in step2_prompt.lower()
+    assert ("app_open", {"app": "Notepad"}) in desk_rec.calls
+    assert not any(t == "mouse_click" for t, _ in desk_rec.calls)
+
+
+def test_identical_failed_tool_call_is_blocked_before_third_attempt(env):
+    desk = FakeDesktop()
+    desk.controls = [{"name": "File"}, {"name": "Edit"}]
+    desk.fail_tools = {"app_click"}
+    script = Script(
+        call("app_click", window="CustomApp", control="MissingBtn"),
+        call("app_click", window="CustomApp", control="MissingBtn"),
+        call("app_click", window="CustomApp", control="MissingBtn"),
+    )
+    runner = TaskRunner(
+        step_model=script,
+        adapters={"windows": desk},
+        store=env.store,
+        broker=env.broker,
+        policy_loader=lambda: AgentPolicy(desktop_needs_approval=False),
+        max_steps=6,
+    )
+    runner.start("click MissingBtn in CustomApp")
+    assert runner.join(5)
+    assert runner.view()["status"] == "failed"
+    assert len([t for t, _ in desk.calls if t == "app_click"]) <= 2

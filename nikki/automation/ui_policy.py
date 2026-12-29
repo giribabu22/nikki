@@ -4,8 +4,10 @@ docs/NIKKI_UI_AUTOMATION_PLAN.md).
 ui_automation enforces check() on every call, whoever the caller is, so an
 intent, the planner, or a future caller can't skip it. The rules:
   - only apps on the NIKKI_UI_APPS allowlist (process names without .exe);
-  - never Nikki's own window, UAC, sign-in, credential or lock screens --
-    not even if someone adds them to the allowlist;
+  - never Nikki's own window, UAC, sign-in, credential or lock screens,
+    password managers, admin tools or private browser windows (whatever
+    agent/window_guard.py blocks) -- not even if someone adds them to the
+    allowlist;
   - browsers are handed off: web pages go through Nikki's own Playwright
     browser, never by clicking around inside the user's;
   - destructive-sounding controls ("Delete", "Don't save", ...) are only
@@ -171,6 +173,11 @@ def check(
     stem = _stem(win.process)
     if win.pid == os.getpid() or stem in BLOCKED_PROCESSES:
         return "blocked", "I don't touch that window."
+    from nikki.agent import window_guard
+
+    status = window_guard.inspect_target_window(win, block_private=True)
+    if status.blocked:
+        return "sensitive_window", status.reason
     if not read_only:
         if stem in BROWSERS:
             return ("browser", "That's a web browser. I don't click around inside browsers, "

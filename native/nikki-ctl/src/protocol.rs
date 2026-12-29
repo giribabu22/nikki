@@ -23,8 +23,9 @@
 //! No arbitrary shell commands, no batch `run_steps`, no URL shell launch fallback,
 //! no raw OS input injection, and no raw UI field values are emitted on stdout.
 
-use buadive_cursor::CvTransitionReport;
-use buadive_uia::{BrowserTab, Rect, TargetVerification, UiNode, UiSnapshot, WindowInfo};
+use nikki_browser::BrowserTab;
+use nikki_uia::{Rect, TargetVerification, UiNode, UiSnapshot, WindowInfo};
+use nikki_vision::CvTransitionReport;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -56,7 +57,7 @@ pub const MAX_CV_TIMEOUT_MS: u64 = 5_000;
 pub const DEFAULT_CV_SETTLE_MS: u64 = 200;
 pub const MIN_CV_SETTLE_MS: u64 = 50;
 pub const MAX_CV_SETTLE_MS: u64 = 1_000;
-const MAX_TITLE_CHARS: usize = 120;
+pub const MAX_TITLE_CHARS: usize = 120;
 const MAX_PROCESS_NAME_CHARS: usize = 64;
 const MAX_NODE_NAME_CHARS: usize = 80;
 const MAX_AUTOMATION_ID_CHARS: usize = 64;
@@ -120,6 +121,8 @@ const PASSWORD_MANAGER_STEMS: &[&str] = &[
     "keypass",
 ];
 
+const PRIVATE_PROCESS_STEMS: &[&str] = &["tor"];
+
 const SECRET_NAME_KEYWORDS: &[&str] = &[
     "password",
     "passwd",
@@ -150,6 +153,11 @@ const PRIVATE_WINDOW_TITLES: &[&str] = &[
     "incognito",
     "private browsing",
     "private window",
+    "tor browser",
+    "password manager",
+    "proton pass",
+    "keeper vault",
+    "keeper security",
 ];
 
 const PRIVATE_BROWSER_MARKERS: &[&str] = &[
@@ -241,6 +249,7 @@ pub enum Operation {
         timeout_ms: u64,
         settle_ms: u64,
     },
+    NativeAction(crate::native_actions::NativeRequest),
     StopReleaseInputs,
     Shutdown,
 }
@@ -399,15 +408,50 @@ pub fn process_stem(process_name: &str) -> String {
     lower.strip_suffix(".exe").unwrap_or(&lower).trim().to_string()
 }
 
+const BROWSER_PROCESS_STEMS: &[&str] = &[
+    "chrome",
+    "msedge",
+    "firefox",
+    "brave",
+    "opera",
+    "vivaldi",
+    "chromium",
+    "arc",
+    "waterfox",
+    "librewolf",
+    "zen",
+    "dia",
+    "helium",
+];
+
+pub fn is_browser_process_exact(process_name: &str) -> bool {
+    let stem = process_stem(process_name);
+    BROWSER_PROCESS_STEMS.contains(&stem.as_str())
+}
+
+pub fn is_sensitive_tab_title(title: &str) -> bool {
+    let title_low = title.trim().to_ascii_lowercase();
+    if title_low.is_empty() {
+        return false;
+    }
+    PRIVATE_WINDOW_TITLES.iter().any(|t| title_low.contains(t))
+        || PRIVATE_BROWSER_MARKERS.iter().any(|m| title_low.contains(m))
+        || PASSWORD_MANAGER_STEMS.iter().any(|p| title_low.contains(p))
+}
+
 pub fn is_private_window(info: &WindowInfo) -> bool {
+    let stem = process_stem(&info.process_name);
+    if PRIVATE_PROCESS_STEMS.contains(&stem.as_str()) {
+        return true;
+    }
     let title_low = info.title.trim().to_ascii_lowercase();
     if PRIVATE_WINDOW_TITLES.iter().any(|t| title_low.contains(t)) {
         return true;
     }
-    if buadive_uia::is_browser_process(&info.process_name) {
-        if PRIVATE_BROWSER_MARKERS.iter().any(|m| title_low.contains(m)) {
-            return true;
-        }
+    if is_browser_process_exact(&info.process_name)
+        && PRIVATE_BROWSER_MARKERS.iter().any(|m| title_low.contains(m))
+    {
+        return true;
     }
     false
 }
@@ -417,6 +461,8 @@ pub fn is_blocked_window(info: &WindowInfo, pid: Option<u32>, exclude_pids: &Has
         if exclude_pids.contains(&p) || p == std::process::id() {
             return Some("excluded_self_pid");
         }
+    } else if cfg!(windows) {
+        return Some("unverified_window");
     }
     let stem = process_stem(&info.process_name);
     if BLOCKED_PROCESS_STEMS.contains(&stem.as_str()) {
@@ -441,10 +487,13 @@ pub fn is_blocked_window(info: &WindowInfo, pid: Option<u32>, exclude_pids: &Has
     if is_private_window(info) {
         return Some("blocked_private_window");
     }
+    if stem.is_empty() {
+        return Some("unverified_window");
+    }
     None
 }
 
-fn is_secret_token(text: &str) -> bool {
+pub(crate) fn is_secret_token(text: &str) -> bool {
     let low = text.trim().to_ascii_lowercase();
     if low.is_empty() {
         return false;
@@ -474,8 +523,8 @@ pub fn sanitize_window(info: &WindowInfo, pid: Option<u32>) -> SafeWindow {
 pub fn sanitize_browser_tab(tab: &BrowserTab) -> SafeBrowserTab {
     SafeBrowserTab {
         title: truncate_chars(&tab.title, MAX_TITLE_CHARS),
-        is_selected: tab.is_selected,
-        hwnd: tab.hwnd,
+        is_selected: tab.is_active,
+        hwnd: tab.window_hwnd,
         process_name: truncate_chars(&tab.process_name, MAX_PROCESS_NAME_CHARS),
     }
 }
@@ -486,7 +535,7 @@ pub fn sanitize_node(node: &UiNode) -> SafeNode {
         || is_secret_token(&node.automation_id);
     // Never emit raw control values (aligns with Nikki ui_policy.for_model).
     let has_value = node.value.as_ref().is_some_and(|v| !v.is_empty());
-    let name = if node.is_protected {
+    let name = if is_protected {
         "[protected]".to_string()
     } else {
         truncate_chars(&node.name, MAX_NODE_NAME_CHARS)
@@ -495,7 +544,7 @@ pub fn sanitize_node(node: &UiNode) -> SafeNode {
         id: truncate_chars(&node.id, MAX_ELEMENT_ID_LEN),
         role: truncate_chars(&node.role, MAX_EXPECTED_ROLE_LEN),
         name,
-        automation_id: if node.is_protected {
+        automation_id: if is_protected {
             String::new()
         } else {
             truncate_chars(&node.automation_id, MAX_AUTOMATION_ID_CHARS)
@@ -1311,6 +1360,12 @@ pub fn parse_request_line(line: &str) -> Result<ValidRequest, ProtocolError> {
                 settle_ms,
             }
         }
+        "native_action" => {
+            let request: crate::native_actions::NativeRequest = serde_json::from_value(Value::Object(args.clone()))
+                .map_err(|_| ProtocolError { id: Some(id.clone()), code: "invalid_args", message: "Invalid native action schema.".into() })?;
+            request.validate().map_err(|e| ProtocolError { id: Some(id.clone()), code: "invalid_args", message: e.to_string() })?;
+            Operation::NativeAction(request)
+        }
         other => {
             return Err(ProtocolError {
                 id: Some(id),
@@ -1331,7 +1386,7 @@ pub fn parse_request_line(line: &str) -> Result<ValidRequest, ProtocolError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use buadive_uia::UiAction;
+    use nikki_uia::UiAction;
 
     #[test]
     fn parses_valid_requests_and_defaults() {
@@ -1938,10 +1993,34 @@ mod tests {
             id: "e3".into(),
             role: "edit".into(),
             name: "Enter OTP code".into(),
+            automation_id: "card_cvv_input".into(),
+            value: Some("123456".into()),
             is_enabled: true,
+            is_protected: false,
             ..Default::default()
         };
-        assert!(sanitize_node(&otp).is_protected);
+        let safe_otp = sanitize_node(&otp);
+        let otp_json = serde_json::to_string(&safe_otp).unwrap();
+        assert!(safe_otp.is_protected);
+        assert_eq!(safe_otp.name, "[protected]");
+        assert_eq!(safe_otp.automation_id, "");
+        assert!(!otp_json.contains("Enter OTP"));
+        assert!(!otp_json.contains("card_cvv_input"));
+        assert!(!otp_json.contains("123456"));
+
+        let cvv_only = UiNode {
+            id: "e3b".into(),
+            role: "edit".into(),
+            name: "Security field".into(),
+            automation_id: "card_cvv_input".into(),
+            is_enabled: true,
+            is_protected: false,
+            ..Default::default()
+        };
+        let safe_cvv = sanitize_node(&cvv_only);
+        assert!(safe_cvv.is_protected);
+        assert_eq!(safe_cvv.name, "[protected]");
+        assert_eq!(safe_cvv.automation_id, "");
 
         let spin = UiNode {
             id: "e4".into(),
@@ -1954,9 +2033,10 @@ mod tests {
 
         let tab = BrowserTab {
             title: format!("{}extra", "T".repeat(130)),
-            is_selected: true,
-            hwnd: 55,
+            is_active: true,
+            window_hwnd: 55,
             process_name: "chrome.exe".into(),
+            ..Default::default()
         };
         let safe_tab = sanitize_browser_tab(&tab);
         assert_eq!(safe_tab.title.chars().count(), MAX_TITLE_CHARS);
@@ -1966,9 +2046,10 @@ mod tests {
 
         let tab_ctrl = BrowserTab {
             title: "Hello\nWorld\tTab".into(),
-            is_selected: false,
-            hwnd: 56,
+            is_active: false,
+            window_hwnd: 56,
             process_name: "msedge.exe".into(),
+            ..Default::default()
         };
         assert_eq!(sanitize_browser_tab(&tab_ctrl).title, "Hello World Tab");
 
@@ -2092,6 +2173,32 @@ mod tests {
             ),
             None
         );
+        // "tor" exact stem / title check must not falsely block "Editor"/"Calculator"/"History"
+        assert_eq!(
+            is_blocked_window(&make("code.exe", "Editor - History", "Chrome_WidgetWin_1"), Some(99), &excluded),
+            None
+        );
+        assert_eq!(
+            is_blocked_window(&make("tor.exe", "Start", "MozillaWindowClass"), Some(99), &excluded),
+            Some("blocked_private_window")
+        );
+        assert_eq!(
+            is_blocked_window(&make("firefox.exe", "Tor Browser", "MozillaWindowClass"), Some(99), &excluded),
+            Some("blocked_private_window")
+        );
+        // Missing process identity must fail closed
+        assert_eq!(
+            is_blocked_window(&make("", "Ordinary Window", "SomeClass"), Some(99), &excluded),
+            Some("unverified_window")
+        );
+        assert_eq!(
+            is_blocked_window(
+                &make("chromium.exe", "Docs - Private", "Chrome_WidgetWin_1"),
+                Some(99),
+                &excluded
+            ),
+            Some("blocked_private_window")
+        );
     }
 
     #[test]
@@ -2110,5 +2217,24 @@ mod tests {
         assert_eq!(err_val["ok"], false);
         assert_eq!(err_val["error"]["code"], "timeout");
         assert!(err_val.get("result").is_none());
+    }
+
+    #[test]
+    fn exact_browser_allowlist_and_sensitive_tab_filter() {
+        assert!(is_browser_process_exact("chrome.exe"));
+        assert!(is_browser_process_exact("Dia.exe"));
+        assert!(is_browser_process_exact("chromium.exe"));
+        assert!(is_browser_process_exact("msedge.exe"));
+        assert!(!is_browser_process_exact("obsidian.exe"));
+        assert!(!is_browser_process_exact("msedgewebview2.exe"));
+        assert!(!is_browser_process_exact("notepad.exe"));
+
+        assert!(is_sensitive_tab_title("New Tab - InPrivate"));
+        assert!(is_sensitive_tab_title("Search (Incognito)"));
+        assert!(is_sensitive_tab_title("1Password Vault"));
+        assert!(is_sensitive_tab_title("Bitwarden Web Vault"));
+        assert!(is_sensitive_tab_title("Docs - Private"));
+        assert!(!is_sensitive_tab_title("GitHub - nikki"));
+        assert!(!is_sensitive_tab_title("Rust Documentation"));
     }
 }

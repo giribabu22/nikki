@@ -396,6 +396,21 @@ def browse_scroll(browser: Browser | None, direction: str, amount: int = 500) ->
         except Exception:
             pass
     try:
+        from nikki.agent import drivers
+
+        drv = drivers.get_driver()
+        if getattr(drv, "name", "") == "rust":
+            from nikki.agent import window_guard
+
+            fg = window_guard.foreground_window()
+            if fg is None or window_guard.classify_window(fg, block_private=True).blocked:
+                return False
+            key_map = {"top": "home", "bottom": "end", "up": "pageup", "down": "pagedown"}
+            drv.hotkey(str(fg.hwnd), key_map.get(d, "pagedown"))
+            return True
+    except Exception:
+        return False
+    try:
         import pyautogui
         clicks = 5 if d in ("up", "top") else -5
         pyautogui.scroll(clicks)

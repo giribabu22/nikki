@@ -102,7 +102,7 @@ def _goal_domain(goal: str) -> str:
 
 
 def _check_permission(goal: str, kind: Optional[str] = None) -> tuple[bool, str, str]:
-    domain = "apps" if kind == "nuace" else "web" if kind == "research" else _goal_domain(goal)
+    domain = "apps" if kind in ("nuace", "desktop") else "web" if kind == "research" else _goal_domain(goal)
     if domain == "files":
         return (True, "", "") if _perm_granted(FILES_PERMISSION) else (False, FILES_PERMISSION, FILES_REFUSAL)
     if domain == "apps":
@@ -122,6 +122,8 @@ def _check_permission(goal: str, kind: Optional[str] = None) -> tuple[bool, str,
 
 def task_kind(goal: str) -> str:
     text = goal or ""
+    if _goal_domain(text) in ("apps", "files"):
+        return "interactive"
     if _RESEARCH_WORDS.search(text) and not _ACTION_WORDS.search(text):
         return "research"
     return "interactive"
@@ -344,9 +346,9 @@ def sync_user_browser(runner: Any) -> None:
     adapters = getattr(runner, "adapters", None)
     if adapters is None:
         return
-    if user_browser.enabled() and "user_browser" not in adapters:
+    if user_browser.any_enabled() and "user_browser" not in adapters:
         adapters["user_browser"] = user_browser.UserBrowserAdapter()
-    elif not user_browser.enabled() and "user_browser" in adapters:
+    elif not user_browser.any_enabled() and "user_browser" in adapters:
         old = adapters.pop("user_browser")
         try:
             old.close()
@@ -402,7 +404,9 @@ def start(state: Any, goal: str, kind: Optional[str] = None, urls: Optional[list
     runner = _runner()
     if runner.active:
         return False, f"I'm already working on '{runner.goal}'. Say 'stop the task' first if you want me to switch."
-    domain = "apps" if kind == "nuace" else _goal_domain(goal)
+    domain = "apps" if kind in ("nuace", "desktop") else _goal_domain(goal)
+    if kind == "desktop":
+        kind = "interactive"
     if kind in ("research", "interactive", "nuace"):
         pass
     elif domain in ("files", "apps"):

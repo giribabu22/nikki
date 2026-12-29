@@ -204,6 +204,9 @@ def test_windows_adapter_snapshot_screenshot_and_send_keys(monkeypatch):
         or {"window": window, "length": len(text), "press_enter": press_enter, "verified": True, "evidence": "UI changed"},
     )
 
+    from nikki.agent import drivers
+    monkeypatch.setenv(drivers.BACKEND_ENV, "python")
+    drivers.set_driver(None)
     adapter = WindowsAdapter()
     snap = adapter.snapshot("Notepad")
     assert snap.ok is True
@@ -252,6 +255,9 @@ def test_windows_adapter_mouse_dispatch(monkeypatch):
         or {"x": x, "y": y, "native_x": 500, "native_y": 600, "delta": delta, "window": window, "verified": True},
     )
 
+    from nikki.agent import drivers
+    monkeypatch.setenv(drivers.BACKEND_ENV, "python")
+    drivers.set_driver(None)
     adapter = WindowsAdapter()
     out_click = adapter.call(AgentAction("windows", "mouse_click", {"x": 100, "y": 200, "button": "right", "window": "Notepad"}))
     assert out_click.ok and "999" not in out_click.for_model and "123" not in out_click.for_model

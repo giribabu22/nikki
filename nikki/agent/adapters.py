@@ -5,8 +5,11 @@ and reports where it is."""
 from __future__ import annotations
 
 import inspect
-from typing import Any, Iterable, Optional, Protocol
+import math
+import time
+from typing import Any, Iterable, Mapping, Optional, Protocol
 
+from nikki.agent.browser_session import AgentError
 from nikki.agent.overlay_tools import OVERLAY_SCHEMAS, OverlayAdapter
 from nikki.agent.schemas import AgentAction, ToolOutcome
 
@@ -132,7 +135,12 @@ LOCAL_SCHEMAS: dict[str, dict] = {
         {"path": {"type": "string"}},
         ["path"],
     ),
-    "app_open": _fn("app_open", "Open an application by name.", {"app": {"type": "string"}}, ["app"]),
+    "app_open": _fn(
+        "app_open",
+        "Launch an installed Windows application (Win32 or UWP/Store) by display name (e.g., 'Notepad', 'Calculator', 'Paint' — no '.exe' suffix or file path). Always use app_open to start apps; never use open_editor_file.",
+        {"app": {"type": "string", "description": "Application display name, e.g., 'Notepad', 'Calculator', 'Paint'"}},
+        ["app"],
+    ),
     "app_focus": _fn("app_focus", "Bring an open application window to the front.", {"app": {"type": "string"}}, ["app"]),
     "app_close": _fn("app_close", "Close an application window (asks first).", {"app": {"type": "string"}}, ["app"]),
     "app_controls": _fn("app_controls", "List controls in an application window.", {"window": {"type": "string"}}, ["window"]),
@@ -449,6 +457,9 @@ class WindowsAdapter:
         self.tools = tuple(tools)
         self.local = tuple(n for n in local if n in LOCAL_SCHEMAS)
         self._observed_hwnd = None
+        self._observed_pid: Optional[int] = None
+        self._observed_title = ""
+        self._observed_process = ""
         self._observed_elements = ()
         self._observed_restart_epoch: Optional[int] = None
 
@@ -458,7 +469,62 @@ class WindowsAdapter:
 
     def _clear_observed_cache(self) -> None:
         self._observed_hwnd = None
+        self._observed_pid = None
+        self._observed_title = ""
+        self._observed_process = ""
         self._observed_elements = ()
+
+    def _record_observed(self, data: Any) -> None:
+        raw = data if isinstance(data, dict) else {}
+        win = raw.get("window") if isinstance(raw.get("window"), dict) else {}
+        hwnd = raw.get("hwnd") if raw.get("hwnd") is not None else win.get("hwnd")
+        pid = raw.get("pid") if raw.get("pid") is not None else win.get("pid")
+        self._observed_hwnd = hwnd
+        self._observed_pid = pid if (type(pid) is int and pid > 0) else None
+        self._observed_title = str(win.get("title") or (raw.get("window") if isinstance(raw.get("window"), str) else "") or "").strip()
+        self._observed_process = str(win.get("process") or win.get("process_name") or raw.get("process") or "").strip()
+        self._observed_elements = tuple(raw.get("elements") or ())
+
+    @staticmethod
+    def _parse_point(raw_x: Any, raw_y: Any) -> Optional[tuple[float, float]]:
+        if isinstance(raw_x, bool) or isinstance(raw_y, bool):
+            return None
+        try:
+            x = float(raw_x)
+            y = float(raw_y)
+        except (TypeError, ValueError):
+            return None
+        if not (math.isfinite(x) and math.isfinite(y)):
+            return None
+        return (x, y)
+
+    @staticmethod
+    def _point_in_rect(x: float, y: float, rect: Any) -> bool:
+        if not isinstance(rect, (list, tuple)) or len(rect) != 4:
+            return False
+        if any(isinstance(v, bool) for v in rect):
+            return False
+        try:
+            left, top, right, bottom = (float(v) for v in rect)
+        except (TypeError, ValueError):
+            return False
+        if not all(math.isfinite(v) for v in (left, top, right, bottom)):
+            return False
+        if right <= left or bottom <= top:
+            return False
+        return left <= x < right and top <= y < bottom
+
+    def _rust_windows_at_point(self, driver: Any, x: float, y: float) -> list[dict[str, Any]]:
+        listed = driver.list_windows()
+        hits: list[dict[str, Any]] = []
+        for w in (listed or {}).get("windows") or ():
+            if not isinstance(w, dict):
+                continue
+            if w.get("is_minimized") or w.get("minimized"):
+                continue
+            if self._point_in_rect(x, y, w.get("rect")):
+                hits.append(dict(w))
+        return hits
 
     def _sync_driver_epoch(self, driver: Any) -> None:
         if not self._is_rust_driver(driver):
@@ -470,12 +536,48 @@ class WindowsAdapter:
         if epoch is not None:
             self._observed_restart_epoch = epoch
 
+    def _window_matches_observed(self, window: str) -> bool:
+        win_raw = str(window or "").strip()
+        if not win_raw:
+            return True
+        if self._observed_hwnd is None:
+            return False
+        if win_raw.isdigit():
+            return int(win_raw) == int(self._observed_hwnd)
+        needle = win_raw.lower()
+        title = self._observed_title.lower()
+        proc = self._observed_process.lower()
+        stem = proc.removesuffix(".exe")
+        return bool(
+            (title and needle in title)
+            or (proc and needle in proc)
+            or (stem and needle == stem)
+        )
+
+    def _known_rust_target(self, action: AgentAction, window: str = "") -> dict[str, int]:
+        for target in (action.control_target, action.point_target):
+            if isinstance(target, dict):
+                hwnd = target.get("hwnd")
+                pid = target.get("pid")
+                if type(hwnd) is int and hwnd > 0 and type(pid) is int and pid > 0:
+                    return {"expected_hwnd": hwnd, "expected_pid": pid}
+        win_raw = str(window or "").strip()
+        if (
+            win_raw
+            and type(self._observed_hwnd) is int
+            and self._observed_hwnd > 0
+            and type(self._observed_pid) is int
+            and self._observed_pid > 0
+            and self._window_matches_observed(win_raw)
+        ):
+            return {"expected_hwnd": self._observed_hwnd, "expected_pid": self._observed_pid}
+        return {}
+
     def _find_observed_node(self, window: str, control: str) -> Optional[dict[str, Any]]:
         ctrl = str(control or "").strip()
         if not ctrl or not self._observed_elements:
             return None
-        win_raw = str(window or "").strip()
-        if win_raw.isdigit() and self._observed_hwnd is not None and int(win_raw) != int(self._observed_hwnd):
+        if not self._window_matches_observed(window):
             return None
         for node in self._observed_elements:
             if not isinstance(node, dict):
@@ -513,7 +615,9 @@ class WindowsAdapter:
 
         args = action.args or {}
         node: Optional[dict[str, Any]] = None
+        needs_cached_node = False
         if isinstance(element, dict) and (element.get("element_id") or element.get("id")):
+            needs_cached_node = True
             eid = str(element.get("element_id") or element.get("id") or "").strip()
             node = {
                 "id": eid,
@@ -523,10 +627,11 @@ class WindowsAdapter:
                 "is_protected": bool(element.get("is_protected")),
             }
         elif action.tool == "app_click" and "desired_state" not in args:
+            needs_cached_node = True
             node = self._find_observed_node(str(args.get("window") or ""), str(args.get("control") or ""))
 
         if node is None or not str(node.get("id") or "").strip():
-            return {"status": "matched"}
+            return {"status": "not_cached"} if needs_cached_node else {"status": "matched"}
 
         try:
             res = driver.verify_target(**self._element_verify_kwargs(node))
@@ -583,7 +688,16 @@ class WindowsAdapter:
     def inspect_state(self, args) -> tuple[Optional[dict], ToolOutcome]:
         from nikki.agent import apps
         from nikki.agent.browser_session import AgentError
+        from nikki.agent.drivers import get_driver
 
+        driver = get_driver()
+        if self._is_rust_driver(driver):
+            return None, ToolOutcome(
+                False,
+                "Control state inspection isn't supported on the native backend.",
+                {},
+                "not_supported",
+            )
         try:
             target = apps.app_control_state(str(args.get("window") or ""), str(args.get("control") or ""),
                                             str(args["desired_state"]), inspect_only=True)
@@ -591,10 +705,121 @@ class WindowsAdapter:
             return None, ToolOutcome(False, exc.message, {}, exc.code)
         return target, ToolOutcome(True, "Located control.")
 
+    @staticmethod
+    def _approved_rust_target(action: AgentAction) -> tuple[Optional[tuple[int, int]], Optional[ToolOutcome]]:
+        target = action.point_target
+        if not isinstance(target, dict):
+            return None, ToolOutcome(
+                False,
+                "Approved target window identity is missing.",
+                {},
+                "stale_target",
+            )
+        expected_hwnd = target.get("hwnd")
+        expected_pid = target.get("pid")
+        if (
+            type(expected_hwnd) is not int
+            or expected_hwnd <= 0
+            or type(expected_pid) is not int
+            or expected_pid <= 0
+        ):
+            return None, ToolOutcome(
+                False,
+                "Approved target window identity is missing.",
+                {},
+                "stale_target",
+            )
+        return (expected_hwnd, expected_pid), None
+
     def inspect_click(self, args) -> tuple[Optional[dict], ToolOutcome]:
         from nikki.agent import apps
         from nikki.agent.browser_session import AgentError
+        from nikki.agent.drivers import get_driver
 
+        driver = get_driver()
+        if self._is_rust_driver(driver):
+            self._sync_driver_epoch(driver)
+            points: list[tuple[float, float]] = []
+            for across, down in (("x", "y"), ("x1", "y1"), ("x2", "y2")):
+                has_pair = (across in args and args.get(across) is not None) or (
+                    down in args and args.get(down) is not None
+                )
+                if not has_pair:
+                    continue
+                coords = self._parse_point(args.get(across), args.get(down))
+                if coords is None:
+                    return None, ToolOutcome(
+                        False,
+                        "Click coordinates are invalid.",
+                        {},
+                        "stale_target",
+                    )
+                points.append(coords)
+            if not points:
+                return None, ToolOutcome(
+                    False,
+                    "Click coordinates are invalid.",
+                    {},
+                    "stale_target",
+                )
+            target = str(args.get("window") or "").strip()
+            if target:
+                fp, out = self.inspect(target)
+                if fp is None:
+                    return None, out
+                for px, py in points:
+                    if not self._point_in_rect(px, py, fp.get("rect")):
+                        return None, ToolOutcome(
+                            False,
+                            "Click point is outside the target window.",
+                            {},
+                            "stale_target",
+                        )
+            else:
+                matched_wins: list[dict[str, Any]] = []
+                for px, py in points:
+                    try:
+                        hits = self._rust_windows_at_point(driver, px, py)
+                    except AgentError as exc:
+                        if exc.code == "sidecar_crashed":
+                            self._clear_observed_cache()
+                        return None, ToolOutcome(False, exc.message, {}, exc.code)
+                    if not hits:
+                        return None, ToolOutcome(
+                            False,
+                            "I couldn't verify which window is under that click point.",
+                            {},
+                            "stale_target",
+                        )
+                    matched_wins.append(hits[0])
+                hwnds = {w.get("hwnd") for w in matched_wins}
+                if len(hwnds) != 1:
+                    return None, ToolOutcome(
+                        False,
+                        "Pointer endpoints span different windows.",
+                        {},
+                        "stale_target",
+                    )
+                win = matched_wins[0]
+                proc = str(win.get("process") or win.get("process_name") or "")
+                title = str(win.get("title") or "")
+                hwnd = win.get("hwnd")
+                if not hwnd or not win.get("pid") or not proc:
+                    return None, ToolOutcome(
+                        False,
+                        "I couldn't verify the target window identity.",
+                        {},
+                        "stale_target",
+                    )
+                fp = {
+                    **win,
+                    "process": proc,
+                    "tag": "window",
+                    "type": proc,
+                    "role": "window",
+                    "name": f"{title}#{hwnd}",
+                }
+            return fp, ToolOutcome(True, "Located target window.")
         try:
             point = apps.click_target(str(args.get("window") or ""), args.get("x"), args.get("y"))
             if self._observed_hwnd == point["hwnd"]:
@@ -612,30 +837,38 @@ class WindowsAdapter:
         target = str(window or "").strip()
         if not target:
             return None, ToolOutcome(False, "Which window should I target?", {}, "no_window")
-        fn = getattr(apps, "inspect_target", None)
-        info = fn(target) if fn is not None else None
-        if info is None:
-            driver = get_driver()
-            if self._is_rust_driver(driver):
-                self._sync_driver_epoch(driver)
-                try:
-                    listed = driver.list_windows()
-                except AgentError as exc:
-                    if exc.code == "sidecar_crashed":
-                        self._clear_observed_cache()
-                    return None, ToolOutcome(False, exc.message, {}, exc.code)
-                needle = target.lower()
-                for w in listed.get("windows") or ():
-                    if target.isdigit() and str(w.get("hwnd")) == target:
-                        info = dict(w)
-                        break
-                    if (
-                        needle in str(w.get("title") or "").lower()
-                        or needle in str(w.get("process") or "").lower()
-                        or needle in str(w.get("process_name") or "").lower()
-                    ):
-                        info = dict(w)
-                        break
+        driver = get_driver()
+        info = None
+        if self._is_rust_driver(driver):
+            self._sync_driver_epoch(driver)
+            try:
+                listed = driver.list_windows()
+            except AgentError as exc:
+                if exc.code == "sidecar_crashed":
+                    self._clear_observed_cache()
+                return None, ToolOutcome(False, exc.message, {}, exc.code)
+            needle = target.lower()
+            for w in listed.get("windows") or ():
+                if target.isdigit() and str(w.get("hwnd")) == target:
+                    info = dict(w)
+                    break
+                if (
+                    needle in str(w.get("title") or "").lower()
+                    or needle in str(w.get("process") or "").lower()
+                    or needle in str(w.get("process_name") or "").lower()
+                ):
+                    info = dict(w)
+                    break
+        else:
+            fn = getattr(apps, "inspect_target", None)
+            info = fn(target) if fn is not None else None
+            if info is not None and not info.get("title") and not info.get("process") and not info.get("process_name"):
+                return None, ToolOutcome(
+                    False,
+                    "Refused access to protected window.",
+                    {},
+                    "sensitive_window",
+                )
         if info is None:
             return None, ToolOutcome(False, f"I couldn't find an open window for '{target}'.", {}, "window_not_found")
         proc = str(info.get("process") or info.get("process_name") or "")
@@ -650,6 +883,58 @@ class WindowsAdapter:
             "name": f"{title}#{hwnd}",
         }
         return fp, ToolOutcome(True, f"{title or target} ({proc})", fp)
+
+    def windows_in_reach(self, action: AgentAction) -> list[Any]:
+        from nikki.agent import apps, window_guard
+        from nikki.agent.drivers import get_driver
+
+        args = action.args or {}
+        name = str(args.get("window") or args.get("app") or "").strip()
+        driver = get_driver()
+        if self._is_rust_driver(driver):
+            self._sync_driver_epoch(driver)
+            if not name:
+                if action.tool.startswith("mouse_"):
+                    found: list[Any] = []
+                    checked_any = False
+                    for across, down in (("x", "y"), ("x1", "y1"), ("x2", "y2")):
+                        has_pair = (across in args and args.get(across) is not None) or (
+                            down in args and args.get(down) is not None
+                        )
+                        if not has_pair:
+                            continue
+                        checked_any = True
+                        coords = self._parse_point(args.get(across), args.get(down))
+                        if coords is None:
+                            found.append(window_guard._unreadable_window())
+                            continue
+                        hits = self._rust_windows_at_point(driver, coords[0], coords[1])
+                        if hits:
+                            found.append(hits[0])
+                        else:
+                            found.append(window_guard._unreadable_window())
+                    if not checked_any:
+                        return [window_guard._unreadable_window()]
+                    return found
+                try:
+                    snap = driver.observe("")
+                except AgentError as exc:
+                    if exc.code == "no_foreground_window" and action.tool in ("clipboard_read", "clipboard_write"):
+                        # Rust sidecar enforces G-03 unbound clipboard safety directly
+                        # (F-07 owner/blocklist checks for clipboard_read; no read-back for unbound write).
+                        return []
+                    return [window_guard._unreadable_window()]
+                win = dict((snap.raw or {}).get("window") or {})
+                return [win] if win else [window_guard._unreadable_window()]
+            windows = [self.inspect(name)[0]]
+            listed = driver.list_windows().get("windows") or ()
+            windows += [win for win in listed if window_guard.matches(win, name)][:1]
+            return windows
+        if not name:
+            if action.tool.startswith("mouse_"):
+                return apps.windows_under(args)
+            return [window_guard.foreground_window(), apps._active_window()]
+        return [self.inspect(name)[0]]
 
     def snapshot(self, window: str = "") -> ToolOutcome:
         args = {"window": window} if window else {}
@@ -727,21 +1012,51 @@ class WindowsAdapter:
                 self._sync_driver_epoch(driver)
 
                 if action.tool == "app_open":
-                    data = driver.open_app(str(args.get("app") or ""))
+                    app_name = str(args.get("app") or "")
+                    if self._is_rust_driver(driver):
+                        from nikki.agent import gateway, policy
+
+                        pre_windows = self._snapshot_windows_safe(driver)
+                        approved_dev_admin = (
+                            bool(gateway.active_approval_for(action))
+                            and policy._is_approval_gated_launch_app(app_name)
+                        )
+                        data = (
+                            driver.open_app(app_name, approved_dev_admin=True)
+                            if approved_dev_admin
+                            else driver.open_app(app_name)
+                        )
+                        data = self._verify_app_launch(driver, app_name, data, pre_windows)
+                    else:
+                        data = driver.open_app(app_name)
                     return ToolOutcome(True, data.get("evidence") or f"Opened {data['app']}.", data)
                 if action.tool == "app_focus":
-                    data = driver.focus(str(args.get("app") or ""))
+                    win = str(args.get("app") or "")
+                    pin = self._known_rust_target(action, win) if self._is_rust_driver(driver) else {}
+                    data = driver.focus(win, **pin)
                     return ToolOutcome(True, f"Focused {data['app']}.", data)
                 if action.tool == "app_close":
-                    data = driver.close_app(str(args.get("app") or ""))
+                    win = str(args.get("app") or "")
+                    pin = self._known_rust_target(action, win) if self._is_rust_driver(driver) else {}
+                    data = driver.close_app(win, **pin)
                     return ToolOutcome(True, f"Closed {data['app']}.", data)
                 if action.tool == "app_controls":
-                    data = apps.app_controls(str(args.get("window") or ""))
+                    win = str(args.get("window") or "")
+                    if self._is_rust_driver(driver):
+                        res = driver.query_controls(win)
+                        controls = res.get("controls") or res.get("elements") or []
+                        label = str((res.get("window") or {}).get("title") if isinstance(res.get("window"), dict) else (res.get("window") or win))
+                        data = {**res, "window": label, "count": len(controls), "controls": controls}
+                        msg = str(data.get("summary") or "").strip() or f"Found {data['count']} control(s) in {label}."
+                        return ToolOutcome(True, msg, data)
+                    data = apps.app_controls(win)
                     summary = str(data.get("summary") or "").strip()
                     msg = summary if summary else f"Found {data['count']} control(s) in {data['window']}."
                     return ToolOutcome(True, msg, data)
                 if action.tool == "app_click":
                     if "desired_state" in args:
+                        if self._is_rust_driver(driver):
+                            raise NotSupported(driver.platform, "app_click(desired_state)")
                         data = apps.app_control_state(str(args.get("window") or ""), str(args.get("control") or ""),
                                                       str(args["desired_state"]), expected_target=action.control_target)
                         return ToolOutcome(True, data["evidence"], data)
@@ -753,6 +1068,12 @@ class WindowsAdapter:
                             data = driver.invoke_control(**self._element_verify_kwargs(node))
                             msg = str(data.get("message") or "").strip() or f"Clicked {ctrl} in {win}."
                             return ToolOutcome(True, msg, data)
+                        return ToolOutcome(
+                            False,
+                            "Target control is not in the current snapshot cache; observe the window first.",
+                            {},
+                            "target_not_cached",
+                        )
                     data = driver.click_control(win, ctrl)
                     return ToolOutcome(True, f"Clicked {data['control']} in {data['window']}.", data)
                 if action.tool == "app_type":
@@ -762,28 +1083,34 @@ class WindowsAdapter:
                     replace = bool(args.get("replace", False))
                     if self._is_rust_driver(driver):
                         node = self._find_observed_node(win, ctrl)
-                        if node is not None and node.get("id"):
-                            if node.get("is_protected"):
-                                return ToolOutcome(False, "Protected credential field.", {}, "protected_field")
-                            if not replace and node.get("has_value"):
-                                return ToolOutcome(
-                                    False,
-                                    "Field already contains text; pass replace=True to overwrite.",
-                                    {},
-                                    "value_exists",
-                                )
-                            call_args = {**self._element_verify_kwargs(node), "value": txt}
-                            res = driver.client.call("set_value", call_args)
-                            data = {
-                                "window": win,
-                                "control": str(node.get("name") or node.get("id")),
-                                "element_id": str(node.get("id")),
-                                "used_pattern": bool(res.get("used_pattern")),
-                                "verified": bool(res.get("verified")),
-                                "message": str(res.get("message") or "Set value on element via UIA ValuePattern."),
-                                "center": res.get("center"),
-                            }
-                            return ToolOutcome(True, f"Typed into {data['control']} in {win}.", data)
+                        if node is None or not node.get("id"):
+                            return ToolOutcome(
+                                False,
+                                "Target control is not in the current snapshot cache; observe the window first.",
+                                {},
+                                "target_not_cached",
+                            )
+                        if node.get("is_protected"):
+                            return ToolOutcome(False, "Protected credential field.", {}, "protected_field")
+                        if not replace and node.get("has_value"):
+                            return ToolOutcome(
+                                False,
+                                "Field already contains text; pass replace=True to overwrite.",
+                                {},
+                                "value_exists",
+                            )
+                        call_args = {**self._element_verify_kwargs(node), "value": txt}
+                        res = driver.client.call("set_value", call_args)
+                        data = {
+                            "window": win,
+                            "control": str(node.get("name") or node.get("id")),
+                            "element_id": str(node.get("id")),
+                            "used_pattern": bool(res.get("used_pattern")),
+                            "verified": bool(res.get("verified")),
+                            "message": str(res.get("message") or "Set value on element via UIA ValuePattern."),
+                            "center": res.get("center"),
+                        }
+                        return ToolOutcome(True, f"Typed into {data['control']} in {win}.", data)
                     data = driver.type_into(win, ctrl, txt, replace=replace)
                     return ToolOutcome(True, f"Typed into {data['control']} in {data['window']}.", data)
                 if action.tool == "list_windows":
@@ -795,41 +1122,55 @@ class WindowsAdapter:
                         summary = f"Open windows ({len(wins)}): {summary}"
                     return ToolOutcome(True, summary, data)
                 if action.tool == "app_inspect":
-                    data = apps.app_inspect(str(args.get("window") or ""), include_ocr=bool(args.get("include_ocr", True)))
+                    win = str(args.get("window") or "")
+                    if self._is_rust_driver(driver):
+                        data = driver.observe(win).raw
+                        self._record_observed(data)
+                        self._sync_driver_epoch(driver)
+                        return ToolOutcome(True, _snapshot_for_model(data, win), data)
+                    data = apps.app_inspect(win, include_ocr=bool(args.get("include_ocr", True)))
                     summary = str(data.get("summary") or data.get("text") or "").strip()
                     msg = summary or f"Inspected {data.get('window', args.get('window'))}."
                     return ToolOutcome(True, msg, data)
                 if action.tool == "window_manage":
+                    win = str(args.get("app") or "")
+                    pin = self._known_rust_target(action, win) if self._is_rust_driver(driver) else {}
                     data = driver.manage_window(
-                        str(args.get("app") or ""), str(args.get("action") or ""), str(args.get("side") or "")
+                        win, str(args.get("action") or ""), str(args.get("side") or ""), **pin
                     )
                     summary = str(data.get("summary") or "").strip()
                     msg = summary or f"{data.get('action', args.get('action'))} on {data.get('app', args.get('app'))}."
                     return ToolOutcome(True, msg, data)
                 if action.tool == "app_hotkey":
+                    win = str(args.get("window") or "")
                     raw_keys = args.get("keys")
                     keys = raw_keys if isinstance(raw_keys, list) else str(raw_keys or "")
-                    data = driver.hotkey(str(args.get("window") or ""), keys)
+                    pin = self._known_rust_target(action, win) if self._is_rust_driver(driver) else {}
+                    data = driver.hotkey(win, keys, **pin)
                     summary = str(data.get("summary") or "").strip()
                     msg = summary or str(data.get("evidence") or "").strip() or f"Pressed hotkey in {data.get('window', args.get('window'))}."
                     return ToolOutcome(True, msg, data)
                 if action.tool == "app_send_keys":
                     win = str(args.get("window") or "")
                     txt = str(args.get("text") or "")
-                    data = driver.send_keys(win, txt, press_enter=bool(args.get("press_enter", False)))
+                    pin = self._known_rust_target(action, win) if self._is_rust_driver(driver) else {}
+                    data = driver.send_keys(win, txt, press_enter=bool(args.get("press_enter", False)), **pin)
                     summary = str(data.get("summary") or "").strip()
                     msg = summary or str(data.get("evidence") or "").strip() or f"Sent keys to {data.get('window', win)}."
                     return ToolOutcome(True, msg, data)
                 if action.tool == "app_snapshot":
                     win = str(args.get("window") or "")
                     data = driver.observe(win).raw
-                    self._observed_hwnd = data.get("hwnd")
-                    self._observed_elements = tuple(data.get("elements") or ())
+                    self._record_observed(data)
                     self._sync_driver_epoch(driver)
                     return ToolOutcome(True, _snapshot_for_model(data, win), data)
                 if action.tool == "app_screenshot":
                     win = str(args.get("window") or "")
-                    data = apps.app_screenshot(win)
+                    if self._is_rust_driver(driver):
+                        pin = self._known_rust_target(action, win)
+                        data = driver.screenshot(win, **pin)
+                    else:
+                        data = apps.app_screenshot(win)
                     b64 = str(data.get("screenshot_b64") or data.get("image_b64") or "")
                     label = str(
                         data.get("window_title")
@@ -852,6 +1193,21 @@ class WindowsAdapter:
                 if action.tool in self.point_tools and action.point_target is not None:
                     button = "right" if action.tool == "mouse_right_click" else str(args.get("button") or "left")
                     clicks = {"mouse_double_click": 2, "mouse_triple_click": 3}.get(action.tool, args.get("clicks", 1))
+                    if self._is_rust_driver(driver):
+                        ids, err = self._approved_rust_target(action)
+                        if err is not None or ids is None:
+                            return err
+                        expected_hwnd, expected_pid = ids
+                        data = driver.click_point(
+                            args.get("x"),
+                            args.get("y"),
+                            button=button,
+                            clicks=clicks,
+                            window=str(args.get("window") or ""),
+                            expected_hwnd=expected_hwnd,
+                            expected_pid=expected_pid,
+                        )
+                        return ToolOutcome(True, data.get("evidence") or f"Clicked at ({args.get('x')}, {args.get('y')}).", data)
                     data = apps.mouse_click(args.get("x"), args.get("y"), button=button, clicks=clicks,
                                             window=str(args.get("window") or ""), expected_target=action.point_target)
                     return ToolOutcome(True, data["evidence"], data)
@@ -889,7 +1245,56 @@ class WindowsAdapter:
                             return ToolOutcome(ok, summary, data, None if ok else "window_timeout")
                         data = driver.wait(window, timeout_s=args.get("timeout_s", 10))
                     elif action.tool == "app_scroll":
-                        data = apps.app_scroll(window, args.get("delta"))
+                        if self._is_rust_driver(driver):
+                            ids, err = self._approved_rust_target(action)
+                            if err is not None or ids is None:
+                                return err
+                            expected_hwnd, expected_pid = ids
+                            data = driver.scroll(
+                                args.get("x") or 0,
+                                args.get("y") or 0,
+                                args.get("delta"),
+                                window=window,
+                                expected_hwnd=expected_hwnd,
+                                expected_pid=expected_pid,
+                            )
+                        else:
+                            data = apps.app_scroll(window, args.get("delta"))
+                    elif self._is_rust_driver(driver):
+                        ids, err = self._approved_rust_target(action)
+                        if err is not None or ids is None:
+                            return err
+                        expected_hwnd, expected_pid = ids
+                        if action.tool == "mouse_move":
+                            data = driver.move(
+                                args.get("x"),
+                                args.get("y"),
+                                window=window,
+                                expected_hwnd=expected_hwnd,
+                                expected_pid=expected_pid,
+                            )
+                        elif action.tool == "mouse_right_click":
+                            data = driver.click_point(
+                                args.get("x"),
+                                args.get("y"),
+                                button="right",
+                                clicks=1,
+                                window=window,
+                                expected_hwnd=expected_hwnd,
+                                expected_pid=expected_pid,
+                            )
+                        elif action.tool == "mouse_triple_click":
+                            data = driver.click_point(
+                                args.get("x"),
+                                args.get("y"),
+                                button="left",
+                                clicks=3,
+                                window=window,
+                                expected_hwnd=expected_hwnd,
+                                expected_pid=expected_pid,
+                            )
+                        else:
+                            raise NotSupported(driver.platform, action.tool)
                     else:
                         data = getattr(apps, action.tool)(args.get("x"), args.get("y"), window=window)
                     ok = data.get("ready") is not False
@@ -901,7 +1306,22 @@ class WindowsAdapter:
                     btn = "left" if args.get("button") is None else str(args.get("button"))
                     clicks = 1 if args.get("clicks") is None else args.get("clicks")
                     win = str(args.get("window") or "")
-                    data = driver.click_point(args.get("x"), args.get("y"), button=btn, clicks=clicks, window=win)
+                    if self._is_rust_driver(driver):
+                        ids, err = self._approved_rust_target(action)
+                        if err is not None or ids is None:
+                            return err
+                        expected_hwnd, expected_pid = ids
+                        data = driver.click_point(
+                            args.get("x"),
+                            args.get("y"),
+                            button=btn,
+                            clicks=clicks,
+                            window=win,
+                            expected_hwnd=expected_hwnd,
+                            expected_pid=expected_pid,
+                        )
+                    else:
+                        data = driver.click_point(args.get("x"), args.get("y"), button=btn, clicks=clicks, window=win)
                     where = f" in {data['window']}" if data.get("window") else ""
                     return ToolOutcome(
                         True,
@@ -910,7 +1330,22 @@ class WindowsAdapter:
                     )
                 if action.tool == "mouse_double_click":
                     win = str(args.get("window") or "")
-                    data = driver.click_point(args.get("x"), args.get("y"), button="left", clicks=2, window=win)
+                    if self._is_rust_driver(driver):
+                        ids, err = self._approved_rust_target(action)
+                        if err is not None or ids is None:
+                            return err
+                        expected_hwnd, expected_pid = ids
+                        data = driver.click_point(
+                            args.get("x"),
+                            args.get("y"),
+                            button="left",
+                            clicks=2,
+                            window=win,
+                            expected_hwnd=expected_hwnd,
+                            expected_pid=expected_pid,
+                        )
+                    else:
+                        data = driver.click_point(args.get("x"), args.get("y"), button="left", clicks=2, window=win)
                     where = f" in {data['window']}" if data.get("window") else ""
                     return ToolOutcome(
                         True,
@@ -919,7 +1354,22 @@ class WindowsAdapter:
                     )
                 if action.tool == "mouse_drag":
                     win = str(args.get("window") or "")
-                    data = driver.drag(args.get("x1"), args.get("y1"), args.get("x2"), args.get("y2"), window=win)
+                    if self._is_rust_driver(driver):
+                        ids, err = self._approved_rust_target(action)
+                        if err is not None or ids is None:
+                            return err
+                        expected_hwnd, expected_pid = ids
+                        data = driver.drag(
+                            args.get("x1"),
+                            args.get("y1"),
+                            args.get("x2"),
+                            args.get("y2"),
+                            window=win,
+                            expected_hwnd=expected_hwnd,
+                            expected_pid=expected_pid,
+                        )
+                    else:
+                        data = driver.drag(args.get("x1"), args.get("y1"), args.get("x2"), args.get("y2"), window=win)
                     where = f" in {data['window']}" if data.get("window") else ""
                     return ToolOutcome(
                         True,
@@ -928,7 +1378,21 @@ class WindowsAdapter:
                     )
                 if action.tool == "mouse_scroll":
                     win = str(args.get("window") or "")
-                    data = driver.scroll(args.get("x"), args.get("y"), args.get("delta"), window=win)
+                    if self._is_rust_driver(driver):
+                        ids, err = self._approved_rust_target(action)
+                        if err is not None or ids is None:
+                            return err
+                        expected_hwnd, expected_pid = ids
+                        data = driver.scroll(
+                            args.get("x"),
+                            args.get("y"),
+                            args.get("delta"),
+                            window=win,
+                            expected_hwnd=expected_hwnd,
+                            expected_pid=expected_pid,
+                        )
+                    else:
+                        data = driver.scroll(args.get("x"), args.get("y"), args.get("delta"), window=win)
                     where = f" in {data['window']}" if data.get("window") else ""
                     return ToolOutcome(
                         True,
@@ -952,15 +1416,21 @@ class WindowsAdapter:
                     )
                 return ToolOutcome(ok, _shell_for_model(data), data, err)
             if action.tool == "clipboard_read":
-                from nikki.agent.drivers import get_driver
+                from nikki.agent.drivers import NotSupported, get_driver
 
-                data = get_driver().clipboard_read()
+                driver = get_driver()
+                if not driver.available:
+                    raise NotSupported(driver.platform, action.tool)
+                data = driver.clipboard_read()
                 preview = data["text"][:160] if data["text"] else "(empty)"
                 return ToolOutcome(True, f"Clipboard: {preview}", data)
             if action.tool == "clipboard_write":
-                from nikki.agent.drivers import get_driver
+                from nikki.agent.drivers import NotSupported, get_driver
 
-                data = get_driver().clipboard_write(str(args.get("text") or ""))
+                driver = get_driver()
+                if not driver.available:
+                    raise NotSupported(driver.platform, action.tool)
+                data = driver.clipboard_write(str(args.get("text") or ""))
                 return ToolOutcome(True, f"Copied {data['length']} character(s) to the clipboard.", data)
             if action.tool == "package_install":
                 from nikki.agent import apps
@@ -1020,8 +1490,114 @@ class WindowsAdapter:
         except Exception as exc:
             return ToolOutcome(False, f"{action.tool} failed ({type(exc).__name__}).", {}, "failed")
         text = str(text)
-        ok = text.lstrip().startswith("<tool_output")
-        return ToolOutcome(ok, text, {}, None if ok else "failed")
+        stripped = text.lstrip()
+        lowered = stripped.lower()
+        is_wrong_tool = "is an app, not a file." in lowered
+        is_mcp_error = (
+            not stripped.startswith("<tool_output")
+            or "unexpectedtoolerror" in lowered
+            or "error executing tool " in lowered
+            or is_wrong_tool
+            or 'is_error="true"' in lowered
+        )
+        ok = not is_mcp_error
+        err_code = "wrong_tool" if is_wrong_tool else (None if ok else "failed")
+        return ToolOutcome(ok, text, {}, err_code)
+
+    @staticmethod
+    def _snapshot_windows_safe(driver: Any) -> dict[int, dict[str, Any]]:
+        try:
+            res = driver.list_windows(limit=100)
+            wins = res.get("windows") if isinstance(res, dict) else ()
+            out: dict[int, dict[str, Any]] = {}
+            for w in wins or ():
+                if isinstance(w, Mapping) and int(w.get("hwnd") or 0) > 0:
+                    out[int(w["hwnd"])] = dict(w)
+            return out
+        except Exception:
+            return {}
+
+    @staticmethod
+    def _window_matches_app(win: Mapping[str, Any], app_name: str) -> bool:
+        target = str(app_name or "").strip().lower()
+        if not target:
+            return False
+        if target.endswith(".exe"):
+            target = target[:-4].strip()
+        title = str(win.get("title") or "").strip().lower()
+        proc = str(win.get("process") or "").strip().lower()
+        proc_name = str(win.get("process_name") or "").strip().lower()
+        if proc_name.endswith(".exe"):
+            proc_name = proc_name[:-4]
+        tokens = [t for t in target.split() if len(t) >= 2]
+        if target in title or target == proc or target == proc_name:
+            return True
+        if proc and proc in target and len(proc) >= 3:
+            return True
+        if tokens and all(tok in title for tok in tokens):
+            return True
+        return False
+
+    @classmethod
+    def _verify_app_launch(
+        cls,
+        driver: Any,
+        app_name: str,
+        data: Mapping[str, Any],
+        pre_windows: Mapping[int, Mapping[str, Any]],
+        *,
+        timeout_s: float = 6.0,
+        poll_s: float = 0.25,
+    ) -> dict[str, Any]:
+        out = dict(data)
+        if out.get("verified") is True or out.get("sent") is False:
+            return out
+        if not callable(getattr(driver, "list_windows", None)):
+            return out
+        deadline = time.monotonic() + timeout_s
+        matched: Optional[dict[str, Any]] = None
+        while True:
+            cur_windows = cls._snapshot_windows_safe(driver)
+            # 1) Prefer a newly created window matching app_name (Win32 or UWP).
+            for hwnd, win in cur_windows.items():
+                if hwnd not in pre_windows and cls._window_matches_app(win, app_name):
+                    matched = win
+                    break
+            # 2) Single-instance app brought to foreground (was not foreground pre-launch).
+            if matched is None:
+                for hwnd, win in cur_windows.items():
+                    prev = pre_windows.get(hwnd)
+                    if (
+                        prev is not None
+                        and cls._window_matches_app(win, app_name)
+                        and bool(win.get("is_foreground"))
+                        and not bool(prev.get("is_foreground"))
+                    ):
+                        matched = win
+                        break
+            if matched is not None or time.monotonic() >= deadline:
+                break
+            time.sleep(min(poll_s, max(0.0, deadline - time.monotonic())))
+        if matched is not None:
+            title = str(matched.get("title") or app_name)
+            hwnd = int(matched.get("hwnd") or 0)
+            pid = int(matched.get("pid") or 0)
+            out.update({
+                "verified": True,
+                "window_ready": True,
+                "hwnd": hwnd,
+                "pid": pid,
+                "window": title,
+                "app": str(out.get("app") or app_name),
+                "evidence": f"Launched '{app_name}' and observed window '{title}' (hwnd={hwnd}, pid={pid}).",
+            })
+            return out
+        out.update({
+            "verified": False,
+            "window_ready": False,
+            "evidence": f"Launch sent for '{app_name}', but no matching window appeared within {timeout_s:.1f}s.",
+        })
+        return out
 
     def context(self) -> dict:
         return {}

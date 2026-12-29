@@ -1,0 +1,10 @@
+[package]
+name = "nikki-vision"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Pure-Rust 96x54 luma/edge CV frame diff, dirty-region tracking, and transition state machine for Nikki"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+thiserror = "2.0"

@@ -19,10 +19,10 @@ log = logging.getLogger(__name__)
 DOWNLOAD_MODES = ("approval", "auto")
 DEFAULT_ALLOWED_FOLDERS = ("Downloads", "Documents", "Desktop")
 DEFAULT_LAUNCH_APPS = (
-    "Notepad", "Calculator", "Paint", "File Explorer", "VS Code", "Windows Terminal", "Settings",
+    "Notepad", "Calculator", "Paint", "File Explorer", "VS Code", "Settings",
     "Snipping Tool", "Word", "Excel", "PowerPoint", "Outlook", "Teams", "Spotify",
     "Chrome", "Edge", "Firefox", "Discord", "Slack", "Zoom", "VLC", "OBS Studio",
-    "Figma", "GIMP", "Notion", "Obsidian", "Task Manager", "Git Bash",
+    "Figma", "GIMP", "Notion", "Obsidian",
 )
 _MAX_APPS = 50
 _MAX_DOMAINS = 500

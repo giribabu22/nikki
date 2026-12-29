@@ -16,10 +16,14 @@ Operations implemented on `nikki-ctl` (protocol version 1):
   - `invoke_control` (modal-safe UIA invoke, verifying target first when expected_* given)
   - `set_value` / `toggle` / `select` / `expand` / `focus` / `scroll` (verified UIA pattern actions; fail closed with `pattern_unavailable` when pattern unavailable)
   - `cv_wait_transition` (cancellable visual transition wait on non-blocked foreground window)
+  - `native_action` (guarded Win32 focus/click/move/scroll/drag/type/hotkey/manage/clipboard/screenshot/screen_info/launch)
   - `stop_release_inputs` (cancel active ops & emergency-release held inputs)
   - `ping` / `shutdown` (sidecar lifecycle)
 
-All other `ComputerDriver` mutating action methods explicitly raise `NotSupported`.
+`RustControlDriver` implements all `ComputerDriver` operations (`DRIVER_OPERATIONS`);
+unsupported option combinations (e.g. invalid `manage_window(..., side=...)` pairs)
+explicitly raise `NotSupported`, and unsupported options (e.g. `"middle"` button) raise
+`AgentError("invalid_args", ...)`.
 All callers must still pass through Nikki's TaskRunner, Execution Gateway, policy
 classification, permission enforcement, ApprovalBroker, window guard, and verifier.
 """
@@ -44,6 +48,7 @@ from typing import Any, Mapping, Optional
 from nikki.agent.browser_session import AgentError
 from nikki.agent.drivers.base import DRIVER_OPERATIONS, ComputerDriver, NotSupported, Observation
 from nikki.core.child_env import child_env
+from nikki.core.redact import redact_text
 
 log = logging.getLogger(__name__)
 
@@ -76,6 +81,7 @@ _I32_MAX = 2_147_483_647
 SHUTDOWN_WAIT_S = 1.0
 
 _ALLOWED_OPS = frozenset({
+    "native_action",
     "ping",
     "observe",
     "list_windows",
@@ -121,10 +127,10 @@ def default_sidecar_path() -> Path:
         if bundled.is_file():
             return bundled
     root = _repo_root()
-    release = root / "native" / "nikki-ctl" / "target" / "release" / "nikki-ctl.exe"
+    release = root / "native" / "target" / "release" / "nikki-ctl.exe"
     if release.is_file():
         return release
-    debug = root / "native" / "nikki-ctl" / "target" / "debug" / "nikki-ctl.exe"
+    debug = root / "native" / "target" / "debug" / "nikki-ctl.exe"
     if debug.is_file():
         return debug
     return release
@@ -143,6 +149,7 @@ class _KillOnCloseJob:
             k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
             handle = k32.CreateJobObjectW(None, None)
             if not handle:
+                log.warning("CreateJobObjectW failed; nikki-ctl will run without kill-on-close protection.")
                 return
 
             class _BasicLimit(ctypes.Structure):
@@ -187,11 +194,12 @@ class _KillOnCloseJob:
                 ctypes.sizeof(info),
             )
             if not ok:
+                log.warning("SetInformationJobObject failed; nikki-ctl will run without kill-on-close protection.")
                 k32.CloseHandle(ctypes.c_void_p(handle))
                 return
             self._handle = int(handle)
         except Exception as exc:
-            log.debug("Failed to initialize Win32 Job Object: %s", exc)
+            log.warning("Failed to initialize Win32 Job Object (%s); nikki-ctl will run without kill-on-close protection.", exc)
             self._handle = 0
 
     def assign(self, proc: subprocess.Popen[Any]) -> bool:
@@ -199,15 +207,18 @@ class _KillOnCloseJob:
             return False
         raw_handle = getattr(proc, "_handle", None)
         if raw_handle is None:
+            log.warning("Sidecar process has no Win32 handle; cannot attach kill-on-close Job Object.")
             return False
         try:
             ok = ctypes.windll.kernel32.AssignProcessToJobObject(
                 ctypes.c_void_p(self._handle),
                 ctypes.c_void_p(int(raw_handle)),
             )
+            if not ok:
+                log.warning("AssignProcessToJobObject failed; nikki-ctl may survive parent exit.")
             return bool(ok)
         except Exception as exc:
-            log.debug("AssignProcessToJobObject failed: %s", exc)
+            log.warning("AssignProcessToJobObject raised %s; nikki-ctl may survive parent exit.", exc)
             return False
 
     def close(self) -> None:
@@ -306,12 +317,74 @@ def _validate_target_args(op: str, clean: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+_TARGET_OPTIONAL_NATIVE_KINDS = frozenset({
+    "launch", "screen_info", "clipboard_read", "clipboard_write",
+})
+
+
 def _validate_args(op: str, args: Mapping[str, Any]) -> dict[str, Any]:
     if op not in _ALLOWED_OPS:
         raise AgentError("invalid_request", f"Unsupported sidecar operation: {op!r}.")
     if not isinstance(args, Mapping):
         raise AgentError("invalid_args", "Sidecar arguments must be a mapping.")
     clean = dict(args)
+
+    if op == "native_action":
+        if set(clean) != {"hwnd", "pid", "action"}:
+            raise AgentError("invalid_args", "Native actions require hwnd, pid and action.")
+        action = clean["action"]
+        if not isinstance(action, dict):
+            raise AgentError("invalid_args", "Native action must be an object.")
+        schemas = {
+            "focus": set(), "click": {"x", "y", "button", "clicks"},
+            "move": {"x", "y"}, "scroll": {"x", "y", "delta"},
+            "drag": {"x1", "y1", "x2", "y2"}, "type": {"text", "press_enter"},
+            "hotkey": {"keys"}, "manage": {"action"},
+            "clipboard_read": set(), "clipboard_write": {"text"},
+            "screenshot": set(), "screen_info": set(), "launch": {"app"},
+        }
+        kind = action.get("kind")
+        if not isinstance(kind, str) or kind not in schemas:
+            raise AgentError("invalid_args", "Invalid native action fields.")
+        target_optional = kind in _TARGET_OPTIONAL_NATIVE_KINDS
+        hwnd_val, pid_val = clean["hwnd"], clean["pid"]
+        for name, value, upper in (("hwnd", hwnd_val, 2**63 - 1), ("pid", pid_val, 2**32 - 1)):
+            lower = 0 if target_optional else 1
+            if type(value) is not int or not lower <= value <= upper:
+                raise AgentError("invalid_args", f"Invalid native {name}.")
+        if target_optional and (hwnd_val == 0) != (pid_val == 0):
+            raise AgentError(
+                "invalid_args",
+                "Target window handle and process identity must both be provided or both be zero.",
+            )
+        extra_keys = set(action) - (schemas[kind] | {"kind"})
+        if kind == "launch" and extra_keys == {"approved_dev_admin"}:
+            if type(action.get("approved_dev_admin")) is not bool:
+                raise AgentError("invalid_args", "approved_dev_admin must be a boolean.")
+        elif set(action) != schemas[kind] | {"kind"}:
+            raise AgentError("invalid_args", "Invalid native action fields.")
+        for name in ("x", "y", "x1", "y1", "x2", "y2"):
+            if name in action and (type(action[name]) is not int or not _I32_MIN <= action[name] <= _I32_MAX):
+                raise AgentError("invalid_args", "Coordinates must be signed 32-bit integers.")
+        if kind == "click" and (action["button"] not in ("left", "right") or type(action["clicks"]) is not int or action["clicks"] not in (1, 2, 3)):
+            raise AgentError("invalid_args", "Expected left/right button and one to three clicks.")
+        if kind == "scroll" and (type(action["delta"]) is not int or not 1 <= abs(action["delta"]) <= 100):
+            raise AgentError("invalid_args", "Scroll delta must be nonzero and bounded to 100 ticks.")
+        if kind == "type" and (not isinstance(action["text"], str) or len(action["text"]) > MAX_VALUE_LEN or "\0" in action["text"] or type(action["press_enter"]) is not bool):
+            raise AgentError("invalid_args", "Invalid text or press_enter flag.")
+        if kind == "hotkey":
+            keys = action["keys"]
+            if not isinstance(keys, str) or not 1 <= len(keys) <= 120 or not all(c.isascii() and (c.isalnum() or c in "+_- ") for c in keys):
+                raise AgentError("invalid_args", "Invalid shortcut.")
+        if kind == "manage" and action["action"] not in ("minimize", "maximize", "restore", "close", "snap_left", "snap_right"):
+            raise AgentError("invalid_args", "Unsupported window action.")
+        if kind == "clipboard_write" and (not isinstance(action["text"], str) or len(action["text"]) > MAX_VALUE_LEN or "\0" in action["text"]):
+            raise AgentError("invalid_args", "Invalid clipboard text.")
+        if kind == "launch":
+            app = action["app"]
+            if not isinstance(app, str) or not 1 <= len(app.encode("utf-8")) <= 100 or not all(c.isalnum() or c in " -_." for c in app):
+                raise AgentError("invalid_args", "Expected an installed application name without arguments or paths.")
+        return {**clean, "action": dict(action)}
 
     if op in ("ping", "query_focused", "stop_release_inputs", "shutdown"):
         if clean:
@@ -368,8 +441,8 @@ def _validate_args(op: str, args: Mapping[str, Any]) -> dict[str, Any]:
             if not isinstance(hint, str):
                 raise AgentError("invalid_args", "'name_hint' must be a string.")
             hint = hint.strip()
-            if len(hint) > MAX_NAME_HINT_LEN:
-                raise AgentError("invalid_args", f"'name_hint' exceeds {MAX_NAME_HINT_LEN} characters.")
+            if len(hint.encode("utf-8")) > MAX_NAME_HINT_LEN:
+                raise AgentError("invalid_args", f"'name_hint' exceeds {MAX_NAME_HINT_LEN} UTF-8 bytes.")
             if hint:
                 out["name_hint"] = hint
         return out
@@ -626,7 +699,7 @@ class RustControlClient:
             for line in stream:
                 text = line.rstrip()
                 if text:
-                    self._stderr_tail.append(text[:400])
+                    self._stderr_tail.append(redact_text(text)[:400])
         except Exception:
             pass
 
@@ -635,8 +708,59 @@ class RustControlClient:
         if stream is None:
             self._fail_all_pending(AgentError("sidecar_crashed", "nikki-ctl stdout closed."))
             return
+        raw_buf = getattr(stream, "buffer", None)
         try:
-            for raw_line in stream:
+            while True:
+                if raw_buf is not None:
+                    raw_bytes = raw_buf.readline(MAX_LINE_BYTES + 1)
+                    if not raw_bytes:
+                        break
+                    if len(raw_bytes) > MAX_LINE_BYTES:
+                        self.protocol_error_count += 1
+                        self._fail_all_pending(
+                            AgentError("sidecar_protocol_error", "Sidecar response exceeds the frame limit.")
+                        )
+                        self.terminate_force()
+                        return
+                    try:
+                        raw_line = raw_bytes.decode("utf-8")
+                    except UnicodeDecodeError:
+                        self.protocol_error_count += 1
+                        self._fail_all_pending(
+                            AgentError("sidecar_protocol_error", "nikki-ctl emitted invalid UTF-8.")
+                        )
+                        self.terminate_force()
+                        return
+                else:
+                    raw_chunk = stream.readline(MAX_LINE_BYTES + 1)
+                    if not raw_chunk:
+                        break
+                    if isinstance(raw_chunk, bytes):
+                        if len(raw_chunk) > MAX_LINE_BYTES:
+                            self.protocol_error_count += 1
+                            self._fail_all_pending(
+                                AgentError("sidecar_protocol_error", "Sidecar response exceeds the frame limit.")
+                            )
+                            self.terminate_force()
+                            return
+                        try:
+                            raw_line = raw_chunk.decode("utf-8")
+                        except UnicodeDecodeError:
+                            self.protocol_error_count += 1
+                            self._fail_all_pending(
+                                AgentError("sidecar_protocol_error", "nikki-ctl emitted invalid UTF-8.")
+                            )
+                            self.terminate_force()
+                            return
+                    else:
+                        if len(raw_chunk.encode("utf-8")) > MAX_LINE_BYTES:
+                            self.protocol_error_count += 1
+                            self._fail_all_pending(
+                                AgentError("sidecar_protocol_error", "Sidecar response exceeds the frame limit.")
+                            )
+                            self.terminate_force()
+                            return
+                        raw_line = raw_chunk
                 line = raw_line.strip()
                 if not line:
                     continue
@@ -673,7 +797,7 @@ class RustControlClient:
             self._fail_all_pending(AgentError("sidecar_crashed", f"nikki-ctl reader error: {exc}"))
             return
 
-        if not self._closed:
+        if not self._closed and self._proc is proc:
             rc = proc.poll()
             self._fail_all_pending(
                 AgentError("sidecar_crashed", f"nikki-ctl exited unexpectedly (code={rc}).")
@@ -733,6 +857,13 @@ class RustControlClient:
         if not entry.event.wait(effective_timeout):
             with self._pending_lock:
                 self._pending.pop(req_id, None)
+            # Never retry an operation with uncertain delivery. Cancel the entire
+            # sidecar generation before a caller can submit replacement work.
+            if op not in ("stop_release_inputs", "shutdown"):
+                try:
+                    self.call("stop_release_inputs", {}, timeout_s=0.5, auto_start=False)
+                except AgentError:
+                    self.terminate_force()
             raise AgentError(
                 "sidecar_timeout",
                 f"nikki-ctl operation '{op}' timed out after {effective_timeout:.2f}s.",
@@ -750,7 +881,16 @@ class RustControlClient:
         timeout_s: Optional[float] = None,
     ) -> dict[str, Any]:
         """Run a sidecar call off the asyncio event loop."""
-        return await asyncio.to_thread(self.call, op, args, timeout_s=timeout_s)
+        try:
+            return await asyncio.to_thread(self.call, op, args, timeout_s=timeout_s)
+        except asyncio.CancelledError:
+            try:
+                await asyncio.shield(asyncio.to_thread(
+                    self.call, "stop_release_inputs", {}, timeout_s=0.5, auto_start=False,
+                ))
+            except AgentError:
+                self.terminate_force()
+            raise
 
     def terminate_force(self) -> None:
         """Force-stop the child process and fail any pending requests."""
@@ -783,10 +923,17 @@ class RustControlClient:
         """Gracefully shut down `nikki-ctl` (best-effort `shutdown` then wait/kill)."""
         with self._lifecycle_lock:
             proc = self._proc
+            registered = self._atexit_registered
+            self._atexit_registered = False
             if proc is None:
                 self._closed = True
+                if registered:
+                    atexit.unregister(self.close)
                 return
             self._closed = True
+
+        if registered:
+            atexit.unregister(self.close)
 
         if proc.poll() is None:
             try:
@@ -876,15 +1023,19 @@ class RustControlDriver(ComputerDriver):
         raise AgentError("window_not_found", f"I couldn't find an open window for '{raw}'.")
 
     def observe(self, window: str = "", screenshot: bool = False) -> Observation:
-        if screenshot:
-            raise _not_supported("observe(screenshot=True)")
         hwnd = self._resolve_hwnd(window)
         snap = self._client.call("observe", {"hwnd": hwnd, "max_nodes": 60})
         win = snap.get("window") or {}
+        image_data = {}
+        if screenshot:
+            image_data = self._client.call("native_action", _validate_args("native_action", {
+                "hwnd": win.get("hwnd"), "pid": win.get("pid"), "action": {"kind": "screenshot"},
+            }))
         elements = tuple(snap.get("nodes") or ())
         summary = _format_snapshot_summary(snap)
         raw = {
             **snap,
+            **image_data,
             "window_title": str(win.get("title") or window),
             "hwnd": win.get("hwnd"),
             "summary": summary,
@@ -895,7 +1046,7 @@ class RustControlDriver(ComputerDriver):
             hwnd=win.get("hwnd"),
             summary=summary,
             elements=elements,
-            screenshot_b64="",
+            screenshot_b64=str(image_data.get("screenshot_b64") or ""),
             taken_at=time.time(),
             raw=raw,
         )
@@ -1129,51 +1280,326 @@ class RustControlDriver(ComputerDriver):
     def close(self) -> None:
         self._client.close()
 
-    # Unimplemented mutating/action ComputerDriver operations explicitly raise NotSupported.
-    def focus(self, app: str) -> dict:
-        raise _not_supported("focus")
+    def _native(
+        self,
+        window: str,
+        kind: str,
+        *,
+        expected_hwnd: Optional[int] = None,
+        expected_pid: Optional[int] = None,
+        **fields: Any,
+    ) -> dict:
+        action = {"kind": kind, **fields}
+        # Reject malformed input before observing or starting the sidecar.
+        _validate_args("native_action", {"hwnd": 1, "pid": 1, "action": action})
+        if expected_hwnd is not None or expected_pid is not None:
+            if (
+                type(expected_hwnd) is not int
+                or expected_hwnd <= 0
+                or type(expected_pid) is not int
+                or expected_pid <= 0
+            ):
+                raise AgentError("stale_target", "Approved target requires valid hwnd and pid.")
+            args = _validate_args("native_action", {
+                "hwnd": expected_hwnd, "pid": expected_pid, "action": action,
+            })
+            result = self._client.call("native_action", args)
+            label = str(window or expected_hwnd)
+            public_fields = {key: value for key, value in fields.items() if key not in ("text", "keys")}
+            return {**public_fields, **result, "app": fields.get("app", label), "window": label, "evidence": result.get("message", "Native action sent.")}
+        if expected_hwnd is None and expected_pid is None and kind in _TARGET_OPTIONAL_NATIVE_KINDS:
+            args = _validate_args("native_action", {
+                "hwnd": 0, "pid": 0, "action": action,
+            })
+            result = self._client.call("native_action", args)
+            label = str(fields.get("app") or window or "")
+            public_fields = {key: value for key, value in fields.items() if key not in ("text", "keys")}
+            return {**public_fields, **result, "app": fields.get("app", label), "window": label, "evidence": result.get("message", "Native action sent.")}
+        hwnd = self._resolve_hwnd(window)
+        snap = self._client.call("observe", {"hwnd": hwnd, "max_nodes": 1})
+        target = snap.get("window") or {}
+        args = _validate_args("native_action", {
+            "hwnd": target.get("hwnd"), "pid": target.get("pid"), "action": action,
+        })
+        result = self._client.call("native_action", args)
+        label = str(target.get("title") or window)
+        public_fields = {key: value for key, value in fields.items() if key not in ("text", "keys")}
+        return {**public_fields, **result, "app": fields.get("app", label), "window": label, "evidence": result.get("message", "Native action sent.")}
+
+    def focus(
+        self,
+        app: str,
+        *,
+        expected_hwnd: Optional[int] = None,
+        expected_pid: Optional[int] = None,
+    ) -> dict:
+        return self._native(app, "focus", expected_hwnd=expected_hwnd, expected_pid=expected_pid)
 
     def click_control(self, window: str, control: str) -> dict:
-        raise _not_supported("click_control")
+        obs = self.observe(window)
+        node = self._find_node_in_elements(control, obs.elements)
+        if node.get("is_protected"):
+            raise AgentError("protected_field", "Protected control.")
+        result = self.invoke_control(str(node["id"]), str(node.get("role") or ""), str(node.get("name") or ""), node.get("rect"))
+        return {**result, "window": obs.window, "control": str(node.get("name") or control)}
 
-    def click_point(self, x: Any, y: Any, *, button: str = "left", clicks: int = 1, window: str = "") -> dict:
-        raise _not_supported("click_point")
+    def click_point(
+        self,
+        x: Any,
+        y: Any,
+        *,
+        button: str = "left",
+        clicks: int = 1,
+        window: str = "",
+        expected_hwnd: Optional[int] = None,
+        expected_pid: Optional[int] = None,
+    ) -> dict:
+        return self._native(
+            window,
+            "click",
+            expected_hwnd=expected_hwnd,
+            expected_pid=expected_pid,
+            x=x,
+            y=y,
+            button=button,
+            clicks=clicks,
+        )
 
-    def send_keys(self, window: str, text: str, press_enter: bool = False) -> dict:
-        raise _not_supported("send_keys")
+    def send_keys(
+        self,
+        window: str,
+        text: str,
+        press_enter: bool = False,
+        *,
+        expected_hwnd: Optional[int] = None,
+        expected_pid: Optional[int] = None,
+    ) -> dict:
+        return self._native(
+            window,
+            "type",
+            expected_hwnd=expected_hwnd,
+            expected_pid=expected_pid,
+            text=text,
+            press_enter=press_enter,
+        )
 
-    def hotkey(self, window: str, keys: Any) -> dict:
-        raise _not_supported("hotkey")
+    def hotkey(
+        self,
+        window: str,
+        keys: Any,
+        *,
+        expected_hwnd: Optional[int] = None,
+        expected_pid: Optional[int] = None,
+    ) -> dict:
+        if isinstance(keys, (list, tuple)) and all(isinstance(k, str) for k in keys):
+            keys = "+".join(keys)
+        return self._native(
+            window,
+            "hotkey",
+            expected_hwnd=expected_hwnd,
+            expected_pid=expected_pid,
+            keys=keys,
+        )
 
-    def scroll(self, x: Any, y: Any, delta: Any, window: str = "") -> dict:
-        raise _not_supported("scroll")
+    def scroll(
+        self,
+        x: Any,
+        y: Any,
+        delta: Any,
+        window: str = "",
+        *,
+        expected_hwnd: Optional[int] = None,
+        expected_pid: Optional[int] = None,
+    ) -> dict:
+        return self._native(
+            window,
+            "scroll",
+            expected_hwnd=expected_hwnd,
+            expected_pid=expected_pid,
+            x=x,
+            y=y,
+            delta=delta,
+        )
 
-    def drag(self, x1: Any, y1: Any, x2: Any, y2: Any, window: str = "") -> dict:
-        raise _not_supported("drag")
+    def drag(
+        self,
+        x1: Any,
+        y1: Any,
+        x2: Any,
+        y2: Any,
+        window: str = "",
+        *,
+        expected_hwnd: Optional[int] = None,
+        expected_pid: Optional[int] = None,
+    ) -> dict:
+        return self._native(
+            window,
+            "drag",
+            expected_hwnd=expected_hwnd,
+            expected_pid=expected_pid,
+            x1=x1,
+            y1=y1,
+            x2=x2,
+            y2=y2,
+        )
 
-    def move(self, x: Any, y: Any, window: str = "") -> dict:
-        raise _not_supported("move")
+    def move(
+        self,
+        x: Any,
+        y: Any,
+        window: str = "",
+        *,
+        expected_hwnd: Optional[int] = None,
+        expected_pid: Optional[int] = None,
+    ) -> dict:
+        return self._native(
+            window,
+            "move",
+            expected_hwnd=expected_hwnd,
+            expected_pid=expected_pid,
+            x=x,
+            y=y,
+        )
 
     def wait(self, window: str, timeout_s: float = 10.0) -> dict:
-        raise _not_supported("wait")
+        if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or not 0 < timeout_s <= 10:
+            raise AgentError("invalid_args", "Wait timeout must be in (0, 10] seconds.")
+        deadline = time.monotonic() + timeout_s
+        epoch = self._client.restart_epoch
+        while True:
+            try:
+                hwnd = self._resolve_hwnd(window)
+                snap = self._client.call("observe", {"hwnd": hwnd, "max_nodes": 1}, timeout_s=max(0.1, deadline - time.monotonic()))
+                return {"ready": True, "window": snap.get("window", {}), "verified": True}
+            except AgentError as exc:
+                if exc.code not in ("window_not_found", "target_not_found", "no_foreground_window"):
+                    raise
+            if time.monotonic() >= deadline:
+                return {"ready": False, "window": window, "verified": False}
+            if self._client.restart_epoch != epoch:
+                raise AgentError("sidecar_stopped", "Sidecar changed while waiting; observe again.")
+            time.sleep(min(0.1, max(0, deadline - time.monotonic())))
 
-    def open_app(self, app: str) -> dict:
-        raise _not_supported("open_app")
+    def open_app(self, app: str, *, approved_dev_admin: bool = False) -> dict:
+        if approved_dev_admin:
+            return self._native("", "launch", app=app, approved_dev_admin=True)
+        return self._native("", "launch", app=app)
 
-    def close_app(self, app: str) -> dict:
-        raise _not_supported("close_app")
+    def close_app(
+        self,
+        app: str,
+        *,
+        expected_hwnd: Optional[int] = None,
+        expected_pid: Optional[int] = None,
+    ) -> dict:
+        return self._native(
+            app,
+            "manage",
+            expected_hwnd=expected_hwnd,
+            expected_pid=expected_pid,
+            action="close",
+        )
 
-    def manage_window(self, app: str, action: str, side: str = "") -> dict:
-        raise _not_supported("manage_window")
+    def manage_window(
+        self,
+        app: str,
+        action: str,
+        side: str = "",
+        *,
+        expected_hwnd: Optional[int] = None,
+        expected_pid: Optional[int] = None,
+    ) -> dict:
+        act = str(action or "").strip().lower()
+        sd = str(side or "").strip().lower()
+        if sd:
+            if act == "snap" and sd in ("left", "right"):
+                act = f"snap_{sd}"
+            else:
+                raise _not_supported(f"manage_window({act}, {sd})")
+        return self._native(
+            app,
+            "manage",
+            expected_hwnd=expected_hwnd,
+            expected_pid=expected_pid,
+            action=act,
+        )
 
     def screen_info(self) -> dict:
-        raise _not_supported("screen_info")
+        return self._native("", "screen_info")
+
+    def wait_for_control(
+        self,
+        window: str,
+        control: str,
+        *,
+        timeout_s: float = 10.0,
+        roles: Optional[list[str]] = None,
+    ) -> dict[str, Any]:
+        """Poll `query_controls` until a matching control appears or timeout expires."""
+        if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or not 0 < timeout_s <= 10:
+            raise AgentError("invalid_args", "Wait timeout must be in (0, 10] seconds.")
+        needle = str(control or "").strip().lower()
+        if not needle:
+            raise AgentError("invalid_args", "Control name must not be empty.")
+        deadline = time.monotonic() + timeout_s
+        epoch = self._client.restart_epoch
+        while True:
+            try:
+                res = self.query_controls(window, roles=roles, name_hint=control[:MAX_NAME_HINT_LEN])
+                for item in res.get("controls") or res.get("elements") or ():
+                    name = str(item.get("name") or "").lower()
+                    eid = str(item.get("id") or "").lower()
+                    if needle in name or needle == eid:
+                        return {"ready": True, "control": item, "verified": True}
+            except AgentError as exc:
+                if exc.code not in ("window_not_found", "target_not_found", "no_foreground_window"):
+                    raise
+            if time.monotonic() >= deadline:
+                return {"ready": False, "window": window, "control": control, "verified": False}
+            if self._client.restart_epoch != epoch:
+                raise AgentError("sidecar_stopped", "Sidecar changed while waiting; observe again.")
+            time.sleep(min(0.1, max(0, deadline - time.monotonic())))
+
+    @staticmethod
+    def diff_observations(before: Observation, after: Observation) -> dict[str, Any]:
+        """Compare two observations to detect real UI changes after an action."""
+        before_sig = {
+            (str(e.get("id") or ""), str(e.get("role") or ""), str(e.get("name") or ""), tuple(e.get("rect") or ()))
+            for e in (before.elements or ())
+        }
+        after_sig = {
+            (str(e.get("id") or ""), str(e.get("role") or ""), str(e.get("name") or ""), tuple(e.get("rect") or ()))
+            for e in (after.elements or ())
+        }
+        window_changed = (before.hwnd != after.hwnd) or (before.window != after.window)
+        added = len(after_sig - before_sig)
+        removed = len(before_sig - after_sig)
+        return {
+            "changed": bool(window_changed or added or removed),
+            "window_changed": window_changed,
+            "elements_added": added,
+            "elements_removed": removed,
+        }
 
     def clipboard_read(self) -> dict:
-        raise _not_supported("clipboard_read")
+        return self._native("", "clipboard_read")
 
     def clipboard_write(self, text: str) -> dict:
-        raise _not_supported("clipboard_write")
+        return self._native("", "clipboard_write", text=text)
+
+    def screenshot(
+        self,
+        window: str = "",
+        *,
+        expected_hwnd: Optional[int] = None,
+        expected_pid: Optional[int] = None,
+    ) -> dict:
+        return self._native(
+            window,
+            "screenshot",
+            expected_hwnd=expected_hwnd,
+            expected_pid=expected_pid,
+        )
 
 
 # Ensure the class implements all ComputerDriver operations explicitly.

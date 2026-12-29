@@ -591,7 +591,15 @@ def create_app(
             raise HTTPException(status_code=400, detail="goal is required")
         runner = _ensure_runner_listener()
         if runner is not None and getattr(runner, "active", False):
-            raise HTTPException(status_code=409, detail="A task is already running")
+            active_id = str(getattr(runner, "task_id", "") or "")
+            active_status = str(getattr(runner, "status", "") or "active")
+            detail = (
+                f"A task is already running (id={active_id}, status={active_status}). "
+                f"Cancel it via POST /v1/tasks/{active_id}/cancel or wait for it to finish."
+                if active_id
+                else "A task is already running"
+            )
+            raise HTTPException(status_code=409, detail=detail)
         if hasattr(control, "start_for_api"):
             ok, msg, task_id = control.start_for_api(goal, body.kind)
             _ensure_listeners()

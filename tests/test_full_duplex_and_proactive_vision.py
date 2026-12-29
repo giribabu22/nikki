@@ -66,9 +66,13 @@ def test_no_key_no_picture_sent(monkeypatch):
 
 
 def _windows(monkeypatch, rects):
-    infos = [SimpleNamespace(hwnd=i) for i in range(len(rects))]
-    monkeypatch.setattr(win32_windows, "list_windows", lambda include_minimized=True: infos)
+    infos = [
+        win32_windows.WindowInfo(i, f"Work {i}", "code.exe", 9999, "Chrome_WidgetWin_1", False)
+        for i in range(len(rects))
+    ]
+    monkeypatch.setattr(win32_windows, "list_windows", lambda include_minimized=True, **kw: infos)
     monkeypatch.setattr(win32_windows, "visible_rect", lambda hwnd: rects[hwnd])
+    monkeypatch.setattr(win32_windows, "_cloaked", lambda hwnd: False)
 
 
 def test_only_the_window_you_are_working_in_is_captured(monkeypatch):
@@ -86,11 +90,14 @@ def test_only_the_window_you_are_working_in_is_captured(monkeypatch):
 
 
 def test_without_a_window_it_falls_back_to_the_screen(monkeypatch):
+    from nikki.agent import window_guard
+
     _windows(monkeypatch, [])
+    monkeypatch.setattr(window_guard, "inspect_foreground", lambda block_private=True: window_guard.SensitiveStatus(sensitive=False, blocked=False))
     grabbed = []
     monkeypatch.setattr(pv.ImageGrab, "grab", lambda bbox=None, all_screens=False: grabbed.append(bbox) or Image.new("RGB", (10, 10)))
-    assert pv.capture_screen_jpeg()
-    assert grabbed == [None]
+    assert pv.capture_screen_jpeg() == b""
+    assert grabbed == []
 
 
 def test_a_failed_capture_is_empty_not_an_error(monkeypatch):

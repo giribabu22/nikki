@@ -42,6 +42,87 @@ _CAPTCHA = re.compile(
 )
 
 
+_APPROVAL_GATED_LAUNCH_APPS = frozenset({
+    "taskmgr",
+    "task manager",
+    "cmd",
+    "command prompt",
+    "windows terminal",
+    "wt",
+    "windowsterminal",
+    "git bash",
+    "git-bash",
+    "bash",
+})
+
+
+_SENSITIVE_LAUNCH_APPS = frozenset({
+    "regedit",
+    "registry editor",
+    "powershell",
+    "pwsh",
+    "windows powershell",
+    "terminal",
+    "sh",
+    "wsl",
+    "wslg",
+    "mmc",
+    "secpol",
+    "gpedit",
+    "compmgmt",
+    "services",
+    "eventvwr",
+    "consent",
+    "logonui",
+    "credentialuibroker",
+    "lockapp",
+    "cmdkey",
+    "runas",
+    "keepass",
+    "keepassxc",
+    "keypass",
+    "bitwarden",
+    "1password",
+    "lastpass",
+    "dashlane",
+    "enpass",
+    "nordpass",
+    "roboform",
+    "protonpass",
+    "keeper",
+    "tor",
+    "tor browser",
+})
+
+
+def _launch_app_candidates(app_name: str) -> set[str]:
+    raw = str(app_name or "").strip().lower()
+    if not raw:
+        return set()
+    base = raw.replace("\\", "/").rsplit("/", 1)[-1]
+    candidates = {raw, raw.removesuffix(".exe"), base, base.removesuffix(".exe")}
+    try:
+        from nikki.automation.app_launcher import canonical_name
+
+        canon = str(canonical_name(raw) or "").strip().lower()
+        if canon:
+            candidates.add(canon)
+            candidates.add(canon.removesuffix(".exe"))
+    except Exception:
+        pass
+    return {c for c in candidates if c}
+
+
+def _is_approval_gated_launch_app(app_name: str) -> bool:
+    candidates = _launch_app_candidates(app_name)
+    return any(c in _APPROVAL_GATED_LAUNCH_APPS for c in candidates)
+
+
+def _is_sensitive_launch_app(app_name: str) -> bool:
+    candidates = _launch_app_candidates(app_name)
+    return any(c in _SENSITIVE_LAUNCH_APPS for c in candidates)
+
+
 @dataclass(frozen=True)
 class PolicyContext:
     page_url: str = ""
@@ -625,6 +706,9 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
         act = str(args.get("action") or "").lower()
         if act not in ("focus", "minimize", "maximize", "restore", "snap"):
             return _never(f"'{act}' isn't a window action I know.", "unknown_tool")
+        strict = policy.desktop_needs_approval if policy is not None else True
+        if strict:
+            return _ask(ActionClass.NAVIGATE, f"Manage {app} ({act})?", "window_manage_strict")
         return _allow(ActionClass.NAVIGATE, f"Managing {app} ({act}).", "window_manage")
     if action.tool == "app_hotkey":
         args = action.args or {}
@@ -646,6 +730,20 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
         args = action.args or {}
         strict = policy.desktop_needs_approval if policy is not None else True
         app = str(args.get("app") or args.get("window") or "that app")
+        if action.tool == "app_open" and _is_sensitive_launch_app(app):
+            return _never(
+                f"{app} is a protected system, shell, or credential tool, so I won't open it.",
+                "app_not_allowed",
+            )
+        if action.tool == "app_open" and _is_approval_gated_launch_app(app):
+            return PolicyDecision(
+                ActionClass.CONSEQUENTIAL,
+                True,
+                True,
+                f"Open {app} (dev/admin tool)?",
+                "app_open_dev_admin",
+                "high",
+            )
         if action.tool == "app_open" and policy is not None and not policy.may_launch(app):
             return _never(
                 f"{app} isn't on the list of apps I may open. You can add it in Hub, Tasks, Safety.",
@@ -692,8 +790,15 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
             return _ask(ActionClass.INPUT, f"Type into '{ctrl}'?", "app_type")
         return _allow(ActionClass.INPUT, f"Typing into '{ctrl}'.", "app_type")
     if action.tool in ("clipboard_read", "clipboard_write"):
+        strict = policy.desktop_needs_approval if policy is not None else True
         if action.tool == "clipboard_read":
+            if strict:
+                return _ask(ActionClass.READ, "Read the clipboard?", "clipboard_read_strict")
             return _allow(ActionClass.READ, "Reading the clipboard.", "clipboard_read")
+        if strict:
+            args = action.args or {}
+            text = mask_value(args.get("text"), "clipboard")
+            return _ask(ActionClass.INPUT, f"Copy '{text}' to the clipboard?", "clipboard_write_strict")
         return _allow(ActionClass.INPUT, "Copying text to the clipboard.", "clipboard_write")
     if action.tool.startswith("overlay_"):
         return _overlay(action)

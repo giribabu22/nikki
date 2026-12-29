@@ -3824,3 +3824,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         return False
 
     REGISTRY.register(Intent(name="QUIT", description="Shut down Nikki desktop app", risk=Risk.LOW, priority=90, category="General", matcher=_match_quit, handler=_handle_quit))
+
+    from nikki.automation import native_dispatch
+
+    native_dispatch.register(REGISTRY)

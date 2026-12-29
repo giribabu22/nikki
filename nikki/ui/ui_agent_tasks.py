@@ -140,72 +140,48 @@ LIMIT_KEYS = (
 
 TASK_CATEGORIES: dict[str, tuple[str, tuple[str, ...]]] = {
     "Website automation": (
-        "Nikki can search, open pages, compare sources, and prepare reports. She asks before submitting forms or applications.",
+        "Uses browser tools. Requires browser permission and a tool-capable AI brain. Sensitive actions ask for approval.",
         (
-            "Search for the top 10 AI tools and compare their features.",
-            "Open Google and find the latest NestJS documentation.",
-            "Find Full Stack Developer jobs in India with salaries above ₹12 LPA.",
-            "Compare two laptops and recommend the best one.",
-            "Open LinkedIn and find recent job postings.",
-            "Research Google Antigravity and prepare a technical report.",
+            "Web task: Open https://example.com and read the page title.",
+            "Web research: Compare Python and Rust using official documentation.",
         ),
     ),
     "Desktop applications": (
-        "Nikki can open allowed apps, switch windows, inspect controls, click, type ordinary text, scroll, and take screenshots.",
+        "Uses the selected desktop backend. Native mode needs nikki-ctl, a tool-capable AI brain and allowed apps. Tasks shows verification.",
         (
-            "Open Visual Studio Code.",
-            "Open my AccessHub project.",
-            "Open the terminal and check my Docker containers.",
-            "Start my backend application.",
-            "Open Chrome and navigate to localhost:3000.",
-            "Open Notepad and write today's development notes.",
-            "Take a screenshot of my desktop.",
+            "Open Calculator",
+            "Snap Calculator to the left",
+            "Agent task: List open windows.",
         ),
     ),
     "Files and folders": (
-        "Nikki works only in allowed folders and project roots. Destructive file actions require approval and supported changes can be undone.",
+        "Uses file tools in allowed folders. These examples only find files. Changes require the applicable permissions and approvals.",
         (
-            "Find all PDF files in my Downloads folder.",
-            "Organize my desktop files into folders.",
-            "Find duplicate files in my Downloads folder.",
-            "Create a project folder called Nikki.",
-            "Read this PDF and summarize the important points.",
-            "Find my latest project documentation.",
-            "Create a README file for my project.",
+            "Agent task: Find PDF files in my Downloads folder.",
+            "Agent task: Find PNG files in my Pictures folder.",
         ),
     ),
     "Developer assistance": (
-        "Nikki can inspect configured projects, run safe project commands, read logs, test code, and propose or apply approved fixes.",
+        "Uses developer tools and configured project roots. Configure a project first. Commands and tests follow their own approval rules.",
         (
-            "Open my ALMS project and check the backend structure.",
-            "Check whether my PostgreSQL container is running.",
-            "Find errors in my NestJS backend.",
-            "Check the Docker logs and identify the problem.",
-            "Start the frontend and backend.",
-            "Find unused dependencies in my project.",
-            "Review my code and suggest improvements.",
+            "Git status",
+            "Agent task: Run git diff in my configured project root.",
+            "Run tests",
         ),
     ),
     "Voice commands": (
-        "Speak naturally; you do not need special command words. Voice and typed requests follow the same safety rules.",
+        "Say these or submit them here: both use the command dispatcher. Voice keeps confirmation for sensitive actions.",
         (
-            "Open Chrome.",
-            "Search for React tutorials.",
-            "What is currently running on my computer?",
-            "Explain what is displayed on my screen.",
-            "Open my project and check for errors.",
-            "Stop the current task.",
+            "Open Calculator",
+            "List browser tabs",
+            "Stop everything",
         ),
     ),
     "Multi-step automation": (
-        "Nikki plans several steps across websites, apps, files, and developer tools while keeping you informed and asking at sensitive steps.",
+        "Uses the task runner with observation, per-step approvals and verification. Requires a tool-capable AI brain and tool permissions.",
         (
-            "Find suitable jobs, review them, and prepare applications for my approval.",
-            "Research a company and prepare a sourced report.",
-            "Inspect my Docker containers and logs, diagnose the issue, and suggest or execute an approved fix.",
-            "Prepare for my meeting by researching the topic and creating organized notes.",
-            "Compare products across several websites and create a recommendation.",
-            "Audit my project, identify gaps, and prepare implementation steps.",
+            "Agent task: Open Notepad, then snap Notepad to the right.",
+            "Web task: Open https://example.com, then read the page title.",
         ),
     ),
 }
@@ -287,6 +263,7 @@ class AgentTasksPage(QWidget):
         docker: Any = None,
         spawn: Optional[Callable[[Callable[[], None]], None]] = None,
         state_getter: Optional[Callable[[], Any]] = None,
+        command_submit: Optional[Callable[[str], None]] = None,
         bus: Any = None,
         parent=None,
     ) -> None:
@@ -305,6 +282,7 @@ class AgentTasksPage(QWidget):
         self._spawn = spawn or _spawn
         self._docker_busy = False
         self._state_getter = state_getter or (lambda: None)
+        self._command_submit = command_submit
         self._explicit_bus = bus
         self._listening_bus: Any = None
         self._bus_callbacks: list[tuple[str, Any]] = []
@@ -827,6 +805,11 @@ class AgentTasksPage(QWidget):
             self.action_label.setText("Type what you'd like me to do first.")
             return
         kind = self.kind_combo.currentData() or None
+        if self._command_submit is not None and kind is None:
+            self._command_submit(goal)
+            self.action_label.setText("Request sent. Follow the reply and any approval in Chat.")
+            self.task_edit.clear()
+            return
         if self._do(lambda: self._control.start(self._state(), goal, kind)):
             self.task_edit.clear()
 

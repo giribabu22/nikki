@@ -362,10 +362,24 @@ def _reset_driver():
     drivers.set_driver(None)
 
 
-def test_backend_selection_is_explicit(monkeypatch):
+def test_backend_selection_is_explicit(monkeypatch, tmp_path: Path):
+    from nikki.agent.drivers import rust_ctl
+
     monkeypatch.delenv(BACKEND_ENV, raising=False)
     assert drivers.selected_backend() == "python"
     assert drivers.make_driver("win32").name == "windows"
+
+    # Even when a sidecar binary exists (including debug builds), default stays python.
+    fake_exe = tmp_path / "nikki-ctl.exe"
+    fake_exe.write_bytes(b"")
+    monkeypatch.setenv(rust_ctl.PATH_ENV, str(fake_exe))
+    assert drivers.selected_backend() == "python"
+    assert drivers.make_driver("win32").name == "windows"
+
+    monkeypatch.setenv(rust_ctl.PATH_ENV, str(tmp_path / "absent.exe"))
+    assert drivers.selected_backend() == "python"
+    assert drivers.make_driver("win32").name == "windows"
+    monkeypatch.delenv(rust_ctl.PATH_ENV, raising=False)
 
     monkeypatch.setenv(BACKEND_ENV, "python")
     assert drivers.make_driver("win32").name == "windows"
@@ -878,32 +892,10 @@ def test_p3r1_pattern_ops_valid_validation_and_honest_errors(mock_script: Path):
             d.shutdown()
 
 
-def test_unimplemented_phase1_ops_refuse_explicitly(mock_script: Path):
+def test_driver_implements_all_computer_driver_operations(mock_script: Path):
     drv = RustControlDriver(client=_ScriptedClient(mock_script))
     assert isinstance(drv, ComputerDriver)
     assert set(DRIVER_OPERATIONS) <= set(dir(drv))
-    for op, args in (
-        ("focus", ("Notepad",)),
-        ("click_control", ("w", "c")),
-        ("click_point", (1, 2)),
-        ("send_keys", ("w", "hi")),
-        ("hotkey", ("w", ["ctrl", "s"])),
-        ("scroll", (1, 2, 3)),
-        ("drag", (1, 2, 3, 4)),
-        ("move", (1, 2)),
-        ("wait", ("w",)),
-        ("open_app", ("Notepad",)),
-        ("close_app", ("Notepad",)),
-        ("manage_window", ("Notepad", "minimize")),
-        ("screen_info", ()),
-        ("clipboard_read", ()),
-        ("clipboard_write", ("x",)),
-    ):
-        with pytest.raises(NotSupported) as exc:
-            getattr(drv, op)(*args)
-        assert exc.value.code == "not_supported"
-    with pytest.raises(NotSupported):
-        drv.observe("", screenshot=True)
 
 
 def test_gateway_still_blocks_rust_driver_without_permission(monkeypatch, mock_script: Path):
@@ -966,8 +958,9 @@ def test_live_nikki_ctl_read_only_smoke():
         assert all(w.get("pid") != os.getpid() for w in wins["windows"])
 
         # Phase 2/3 target verification, invoke, and pattern ops against an uncached ID must fail closed.
-        vt = drv.verify_target("e1")
-        assert vt == {"status": "not_cached"}
+        with pytest.raises(AgentError) as exc:
+            drv.verify_target("e1")
+        assert exc.value.code == "target_not_cached"
         with pytest.raises(AgentError) as exc:
             drv.invoke_control("e1")
         assert exc.value.code == "target_not_cached"

@@ -3,10 +3,7 @@ name = "nikki-ctl"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Minimal supervised Rust UIA/native control sidecar for Nikki (Phase 1 POC)"
-
-[workspace]
-members = ["."]
+description = "Minimal supervised Rust UIA/native control sidecar for Nikki"
 
 [[bin]]
 name = "nikki-ctl"
@@ -14,9 +11,12 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1.0"
-buadive-core = { path = "../../external/BUADive/crates/buadive-core" }
-buadive-cursor = { path = "../../external/BUADive/crates/buadive-cursor" }
-buadive-uia = { path = "../../external/BUADive/crates/buadive-uia" }
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+nikki-uia = { path = "../crates/nikki-uia" }
+nikki-desktop = { path = "../crates/nikki-desktop" }
+nikki-browser = { path = "../crates/nikki-browser" }
+nikki-vision = { path = "../crates/nikki-vision" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1.43", features = ["rt-multi-thread", "sync", "time", "macros"] }
@@ -24,15 +24,13 @@ tokio = { version = "1.43", features = ["rt-multi-thread", "sync", "time", "macr
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_Xps",
     "Win32_System_Com",
+    "Win32_System_DataExchange",
     "Win32_System_Variant",
     "Win32_UI_Accessibility",
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
 windows-core = "0.58"
-
-[profile.release]
-opt-level = 3
-lto = "thin"
-codegen-units = 1
-strip = "symbols"

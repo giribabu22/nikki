@@ -107,6 +107,32 @@ class AgentMCPSettings(QGroupBox):
         self.sandbox_combo.setAccessibleName("Where agent commands run")
         agent_form.addRow("Run commands", self.sandbox_combo)
 
+        self.desktop_backend_combo = QComboBox()
+        self.desktop_backend_combo.addItem("Python (default)", "python")
+        self.desktop_backend_combo.addItem("Native Rust (nikki-ctl)", "native")
+        backend_value = (settings.get_str("NIKKI_COMPUTER_BACKEND") or "python").strip().lower()
+        self.desktop_backend_combo.setCurrentIndex(max(0, self.desktop_backend_combo.findData(backend_value)))
+        self.desktop_backend_combo.setAccessibleName("Windows desktop control engine")
+        agent_form.addRow("Desktop engine", self.desktop_backend_combo)
+
+        self.user_browser_combo = QComboBox()
+        self.user_browser_combo.addItem("Off", "off")
+        self.user_browser_combo.addItem("Native Rust UIA tabs (nikki-ctl)", "uia")
+        self.user_browser_combo.addItem("Playwright extension", "extension")
+        user_browser_value = (settings.get_str("NIKKI_USER_BROWSER") or "off").strip().lower()
+        self.user_browser_combo.setCurrentIndex(max(0, self.user_browser_combo.findData(user_browser_value)))
+        self.user_browser_combo.setAccessibleName("How Nikki reads your browser tabs")
+        agent_form.addRow("User browser tabs", self.user_browser_combo)
+
+        engine_row = QHBoxLayout()
+        self.ctl_check_btn = QPushButton("Check Rust engine")
+        self.ctl_check_btn.clicked.connect(self.check_rust_engine)
+        self.ctl_status_label = QLabel("")
+        self.ctl_status_label.setWordWrap(True)
+        engine_row.addWidget(self.ctl_check_btn)
+        engine_row.addWidget(self.ctl_status_label, 1)
+        agent_form.addRow("", engine_row)
+
         self.max_tabs_spin = QSpinBox()
         self.max_tabs_spin.setRange(1, 20)
         self.max_tabs_spin.setValue(settings.get_int("NIKKI_AGENT_MAX_TABS"))
@@ -209,10 +235,32 @@ class AgentMCPSettings(QGroupBox):
         self.refresh_servers()
         self._transport_changed()
 
+    def check_rust_engine(self) -> None:
+        """Probe the compiled nikki-ctl sidecar via ping/shutdown without touching desktop UI."""
+        try:
+            from nikki.agent.drivers.rust_ctl import RustControlDriver, default_sidecar_path
+
+            exe = default_sidecar_path()
+            if not exe.is_file():
+                self.ctl_status_label.setText(f"Missing: {exe.name} not found.")
+                return
+            drv = RustControlDriver()
+            try:
+                pong = drv.ping(timeout_s=2.0)
+                ver = pong.get("version", "?")
+                proto = pong.get("protocol_version", "?")
+                self.ctl_status_label.setText(f"Ready: v{ver} (protocol {proto})")
+            finally:
+                drv.shutdown()
+        except Exception as exc:
+            self.ctl_status_label.setText(f"Unavailable: {exc}")
+
     def _save_runtime(self) -> None:
         values = {
             "NIKKI_AGENT_BROWSER_CHANNEL": self.browser_combo.currentData() or "default",
             "NIKKI_AGENT_SANDBOX": self.sandbox_combo.currentData() or "local",
+            "NIKKI_COMPUTER_BACKEND": self.desktop_backend_combo.currentData() or "python",
+            "NIKKI_USER_BROWSER": self.user_browser_combo.currentData() or "off",
             "NIKKI_AGENT_MAX_TABS": self.max_tabs_spin.value(),
             "NIKKI_AGENT_IDLE_CLOSE_MIN": self.browser_idle_spin.value(),
             "NIKKI_DEV_TOOLS": self.dev_tools.isChecked(),

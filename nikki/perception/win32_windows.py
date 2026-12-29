@@ -47,14 +47,17 @@ class WindowInfo:
     minimized: bool
 
 
-def _top_level(include_minimized: bool) -> list[tuple[int, str, int, str, bool]]:
+def _top_level(include_minimized: bool, *, strict: bool = False) -> list[tuple[int, str, int, str, bool]]:
     """(hwnd, title, pid, class, minimized) for every visible, titled
     top-level window, excluding our own process and the desktop/taskbar
-    shell. Empty (never raises) without win32gui or if the walk fails."""
+    shell. Empty (never raises) without win32gui or if the walk fails unless
+    strict=True."""
     try:
         import win32gui
         import win32process
     except ImportError:
+        if strict:
+            raise
         return []
     import ctypes
 
@@ -79,11 +82,14 @@ def _top_level(include_minimized: bool) -> list[tuple[int, str, int, str, bool]]
                 return
             out.append((hwnd, title, pid, cls, minimized))
         except Exception:
-            pass
+            if strict:
+                raise
 
     try:
         win32gui.EnumWindows(_cb, None)
     except Exception:
+        if strict:
+            raise
         return []
     return out
 
@@ -167,13 +173,14 @@ def _info(hwnd: int, title: str, pid: int, cls: str, minimized: bool, cache: dic
     return WindowInfo(hwnd, title, process, app_pid, cls, minimized)
 
 
-def list_windows(include_minimized: bool = True) -> list[WindowInfo]:
+def list_windows(include_minimized: bool = True, *, strict: bool = False) -> list[WindowInfo]:
     """Every window enumerate_windows would see (plus minimized ones by
     default), with handle and owning process, in z-order: topmost first."""
     cache: dict[int, str] = {}
+    rows = _top_level(include_minimized, strict=True) if strict else _top_level(include_minimized)
     return [
         _info(hwnd, title, pid, cls, minimized, cache)
-        for hwnd, title, pid, cls, minimized in _top_level(include_minimized)
+        for hwnd, title, pid, cls, minimized in rows
     ]
 
 
@@ -243,6 +250,17 @@ def root_window_at(x: int, y: int) -> int | None:
         return win32gui.GetAncestor(child, 2) if child else None
     except Exception:
         return None
+
+
+def window_and_owner_at(x: int, y: int) -> list[int]:
+    try:
+        import win32gui
+    except ImportError:
+        return []
+    child = win32gui.WindowFromPoint((int(x), int(y)))
+    if not child:
+        return []
+    return list(dict.fromkeys(h for h in (win32gui.GetAncestor(child, 2), win32gui.GetAncestor(child, 3)) if h))
 
 
 def window_info(hwnd: int) -> WindowInfo | None:

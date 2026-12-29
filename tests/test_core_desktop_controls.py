@@ -211,7 +211,9 @@ def test_core_desktop_tools_dispatch_and_verify(monkeypatch):
 def test_default_launch_apps_include_follow_on_catalog():
     expected = {
         "Chrome", "Edge", "Firefox", "Discord", "Slack", "Zoom", "VLC", "OBS Studio",
-        "Figma", "GIMP", "Notion", "Obsidian", "Task Manager", "Git Bash",
+        "Figma", "GIMP", "Notion", "Obsidian",
     }
     assert expected <= set(policy_file.DEFAULT_LAUNCH_APPS)
+    for sensitive in ("Task Manager", "Windows Terminal", "Git Bash"):
+        assert sensitive not in policy_file.DEFAULT_LAUNCH_APPS
 

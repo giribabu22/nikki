@@ -1,10 +1,7 @@
 //! Bounded, cycle-safe, deduplicating browser-tab discovery and activation for `nikki-ctl`.
 //!
-//! Replaces `buadive-uia`'s hardcoded `depth > 6 || visited > 96` limit (which missed live
-//! Chrome depth 7, Edge depth 7, and Opera depth 14 `TabItem` controls) WITHOUT modifying
-//! `external/BUADive`.
-//!
-//! Safety invariants:
+//! Uses clean-room `nikki-browser` types, scoring, and Chromium accessibility wake,
+//! paired with a bounded chrome-tree walker:
 //!   - Strict bounds: `MAX_TAB_DEPTH = 18`, `MAX_TAB_VISITED = 320`, `MAX_TABS = 48`,
 //!     `MAX_CHILDREN_PER_NODE = 96`.
 //!   - Cycle protection via `RuntimeId` set (`visited_ids`).
@@ -15,9 +12,10 @@
 //!   - No URL shell-launch fallback; returns `None` when no tab matches.
 
 use anyhow::{anyhow, Result};
-use buadive_uia::{score_browser_tab_match, BrowserTab};
+use nikki_browser::{score_browser_tab_match, BrowserTab};
 use std::collections::HashSet;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
 use tokio::sync::oneshot;
 
@@ -87,6 +85,7 @@ pub fn walk_tab_tree<S: TabTreeSource>(
     let mut seen_tabs: HashSet<(String, bool, bool)> = HashSet::new();
     let mut stats = WalkStats::default();
 
+    #[allow(clippy::too_many_arguments)]
     fn push_tab<H>(
         title: &str,
         is_selected: bool,
@@ -108,16 +107,23 @@ pub fn walk_tab_tree<S: TabTreeSource>(
         }
         out.push(FoundTab {
             tab: BrowserTab {
+                index: out.len(),
                 title: title.trim().to_string(),
-                is_selected,
-                hwnd,
+                url: None,
+                is_active: is_selected,
+                is_pinned: false,
+                is_audible: false,
+                window_hwnd: hwnd,
                 process_name: process_name.to_string(),
+                pid: None,
+                rect: None,
             },
             has_finite_rect,
             handle,
         });
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn walk<S: TabTreeSource>(
         src: &S,
         node: &S::Handle,
@@ -255,12 +261,16 @@ pub fn walk_tab_tree<S: TabTreeSource>(
     (out, stats)
 }
 
-/// Selects the best matching tab using `buadive_uia::score_browser_tab_match`.
+/// Selects the best matching tab using `nikki_browser::score_browser_tab_match`.
 pub fn pick_best_tab<H>(tabs: &[FoundTab<H>], queries: &[String]) -> Option<usize> {
-    let mut best: Option<(usize, bool, usize)> = None;
+    let mut best: Option<(i32, bool, usize)> = None;
     for (idx, item) in tabs.iter().enumerate() {
-        let score = score_browser_tab_match(&item.tab.title, queries);
-        if score == 0 {
+        let score = queries
+            .iter()
+            .filter_map(|q| score_browser_tab_match(&item.tab, q))
+            .max()
+            .unwrap_or(0);
+        if score <= 0 {
             continue;
         }
         let better = match best {
@@ -276,6 +286,43 @@ pub fn pick_best_tab<H>(tabs: &[FoundTab<H>], queries: &[String]) -> Option<usiz
     best.map(|(_, _, idx)| idx)
 }
 
+pub fn validate_tab_activation_guard(
+    cancelled: bool,
+    is_valid: bool,
+    live_pid: Option<u32>,
+    expected_pid: u32,
+    blocked_reason: Option<&'static str>,
+) -> Result<()> {
+    if cancelled {
+        return Err(anyhow!("cancelled:Operation cancelled."));
+    }
+    if !is_valid {
+        return Err(anyhow!("stale_target:Window handle is no longer valid."));
+    }
+    if expected_pid == 0 || live_pid != Some(expected_pid) {
+        return Err(anyhow!("stale_target:Window PID changed."));
+    }
+    if let Some(reason) = blocked_reason {
+        return Err(anyhow!("blocked_window:{reason}"));
+    }
+    Ok(())
+}
+
+pub fn filter_sensitive_tabs(tabs: Vec<BrowserTab>) -> Vec<BrowserTab> {
+    tabs.into_iter()
+        .filter(|t| !crate::protocol::is_sensitive_tab_title(&t.title))
+        .collect()
+}
+
+pub fn check_tab_activation_allowed(title: &str) -> Result<()> {
+    if crate::protocol::is_sensitive_tab_title(title) {
+        return Err(anyhow!(
+            "blocked_window:Refused to activate private or password-manager tab."
+        ));
+    }
+    Ok(())
+}
+
 enum TabCmd {
     List {
         hwnd: isize,
@@ -285,9 +332,12 @@ enum TabCmd {
     },
     Activate {
         hwnd: isize,
+        expected_pid: u32,
         process_name: String,
         class_name: String,
         queries: Vec<String>,
+        cancel_flag: Arc<AtomicBool>,
+        exclude_pids: HashSet<u32>,
         reply: oneshot::Sender<Result<Option<BrowserTab>>>,
     },
 }
@@ -329,16 +379,22 @@ impl TabDiscoveryEngine {
                             }
                             TabCmd::Activate {
                                 hwnd,
+                                expected_pid,
                                 process_name,
                                 class_name,
                                 queries,
+                                cancel_flag,
+                                exclude_pids,
                                 reply,
                             } => {
                                 let _ = reply.send(backend.activate(
                                     hwnd,
+                                    expected_pid,
                                     &process_name,
                                     &class_name,
                                     &queries,
+                                    &cancel_flag,
+                                    &exclude_pids,
                                 ));
                             }
                         }
@@ -388,20 +444,27 @@ impl TabDiscoveryEngine {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn activate_browser_tab(
         &self,
         hwnd: isize,
+        expected_pid: u32,
         process_name: String,
         class_name: String,
         queries: Vec<String>,
+        cancel_flag: Arc<AtomicBool>,
+        exclude_pids: HashSet<u32>,
     ) -> Result<Option<BrowserTab>> {
         let (reply, rx) = oneshot::channel();
         self.tx
             .send(TabCmd::Activate {
                 hwnd,
+                expected_pid,
                 process_name,
                 class_name,
                 queries,
+                cancel_flag,
+                exclude_pids,
                 reply,
             })
             .map_err(|_| anyhow!("Tab discovery worker disconnected"))?;
@@ -417,7 +480,7 @@ impl TabDiscoveryEngine {
 mod win {
     use super::*;
     use anyhow::Context;
-    use buadive_uia::chromium::wake_chromium_accessibility;
+    use nikki_browser::wake_chromium_accessibility;
     use windows::core::Interface;
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Com::{
@@ -605,14 +668,14 @@ mod win {
             &mut self,
             hwnd: isize,
             process_name: &str,
-            class_name: &str,
+            _class_name: &str,
         ) -> Result<Vec<FoundTab<IUIAutomationElement>>> {
             let h = HWND(hwnd as *mut core::ffi::c_void);
             if h.0.is_null() || !unsafe { IsWindow(h) }.as_bool() {
                 return Err(anyhow!("target_not_found:window hwnd {hwnd} is invalid"));
             }
             if self.woken_hwnds.insert(hwnd) {
-                wake_chromium_accessibility(h, class_name, process_name);
+                let _ = wake_chromium_accessibility(hwnd);
                 if self.woken_hwnds.len() > 64 {
                     self.woken_hwnds.clear();
                     self.woken_hwnds.insert(hwnd);
@@ -646,49 +709,85 @@ mod win {
             process_name: &str,
             class_name: &str,
         ) -> Result<Vec<BrowserTab>> {
-            Ok(self
+            let tabs = self
                 .scan(hwnd, process_name, class_name)?
                 .into_iter()
                 .map(|t| t.tab)
-                .collect())
+                .collect();
+            Ok(filter_sensitive_tabs(tabs))
         }
 
+        fn verify_live_window(
+            hwnd: isize,
+            expected_pid: u32,
+            cancel_flag: &AtomicBool,
+            exclude_pids: &HashSet<u32>,
+        ) -> Result<()> {
+            let cancelled = cancel_flag.load(Ordering::Acquire);
+            if cancelled {
+                return validate_tab_activation_guard(true, true, Some(expected_pid), expected_pid, None);
+            }
+            let valid = crate::is_valid_window(hwnd);
+            let live_pid = crate::hwnd_pid(hwnd);
+            let blocked_reason = if valid && live_pid == Some(expected_pid) {
+                let info = nikki_uia::window_info_from_hwnd(hwnd, crate::foreground_hwnd() == hwnd);
+                if info.hwnd == 0 {
+                    Some("unverified_window")
+                } else {
+                    crate::protocol::is_blocked_window(&info, live_pid, exclude_pids)
+                }
+            } else {
+                None
+            };
+            validate_tab_activation_guard(cancelled, valid, live_pid, expected_pid, blocked_reason)
+        }
+
+        #[allow(clippy::too_many_arguments)]
         pub fn activate(
             &mut self,
             hwnd: isize,
+            expected_pid: u32,
             process_name: &str,
             class_name: &str,
             queries: &[String],
+            cancel_flag: &AtomicBool,
+            exclude_pids: &HashSet<u32>,
         ) -> Result<Option<BrowserTab>> {
+            Self::verify_live_window(hwnd, expected_pid, cancel_flag, exclude_pids)?;
             let tabs = self.scan(hwnd, process_name, class_name)?;
             let Some(idx) = pick_best_tab(&tabs, queries) else {
                 return Ok(None);
             };
             let target = &tabs[idx];
-            if target.tab.is_selected {
+            check_tab_activation_allowed(&target.tab.title)?;
+            Self::verify_live_window(hwnd, expected_pid, cancel_flag, exclude_pids)?;
+            if target.tab.is_active {
                 return Ok(Some(target.tab.clone()));
             }
             let elem = &target.handle;
             unsafe {
-                if let Ok(unk) = elem.GetCurrentPattern(UIA_SelectionItemPatternId) {
-                    if let Ok(pat) = unk.cast::<IUIAutomationSelectionItemPattern>() {
-                        if pat.Select().is_ok() {
-                            return Ok(Some(target.tab.clone()));
-                        }
+                if let Ok(unk) = elem.GetCurrentPattern(UIA_SelectionItemPatternId)
+                    && let Ok(pat) = unk.cast::<IUIAutomationSelectionItemPattern>()
+                {
+                    Self::verify_live_window(hwnd, expected_pid, cancel_flag, exclude_pids)?;
+                    if pat.Select().is_ok() {
+                        return Ok(Some(target.tab.clone()));
                     }
                 }
-                if let Ok(unk) = elem.GetCurrentPattern(UIA_InvokePatternId) {
-                    if let Ok(pat) = unk.cast::<IUIAutomationInvokePattern>() {
-                        if pat.Invoke().is_ok() {
-                            return Ok(Some(target.tab.clone()));
-                        }
+                if let Ok(unk) = elem.GetCurrentPattern(UIA_InvokePatternId)
+                    && let Ok(pat) = unk.cast::<IUIAutomationInvokePattern>()
+                {
+                    Self::verify_live_window(hwnd, expected_pid, cancel_flag, exclude_pids)?;
+                    if pat.Invoke().is_ok() {
+                        return Ok(Some(target.tab.clone()));
                     }
                 }
-                if let Ok(unk) = elem.GetCurrentPattern(UIA_LegacyIAccessiblePatternId) {
-                    if let Ok(pat) = unk.cast::<IUIAutomationLegacyIAccessiblePattern>() {
-                        if pat.DoDefaultAction().is_ok() {
-                            return Ok(Some(target.tab.clone()));
-                        }
+                if let Ok(unk) = elem.GetCurrentPattern(UIA_LegacyIAccessiblePatternId)
+                    && let Ok(pat) = unk.cast::<IUIAutomationLegacyIAccessiblePattern>()
+                {
+                    Self::verify_live_window(hwnd, expected_pid, cancel_flag, exclude_pids)?;
+                    if pat.DoDefaultAction().is_ok() {
+                        return Ok(Some(target.tab.clone()));
                     }
                 }
             }
@@ -771,7 +870,7 @@ mod tests {
         let (tabs, stats) = walk_tab_tree(&chrome, &0, 100, "chrome.exe", MAX_TAB_DEPTH, MAX_TAB_VISITED, MAX_TABS);
         assert_eq!(tabs.len(), 2);
         assert_eq!(tabs[0].tab.title, "Docs");
-        assert!(tabs[0].tab.is_selected);
+        assert!(tabs[0].tab.is_active);
         assert_eq!(tabs[1].tab.title, "Search");
         assert!(stats.max_depth_seen <= 7);
 
@@ -849,17 +948,42 @@ mod tests {
     fn picks_best_tab_and_prefers_finite_rect() {
         let tabs = vec![
             FoundTab {
-                tab: BrowserTab { title: "Docs - Space 2".into(), is_selected: false, hwnd: 1, process_name: "chrome.exe".into() },
+                tab: BrowserTab { title: "Docs - Space 2".into(), is_active: false, window_hwnd: 1, process_name: "chrome.exe".into(), ..Default::default() },
                 has_finite_rect: false,
                 handle: 1,
             },
             FoundTab {
-                tab: BrowserTab { title: "Docs".into(), is_selected: false, hwnd: 1, process_name: "chrome.exe".into() },
+                tab: BrowserTab { title: "Docs".into(), is_active: false, window_hwnd: 1, process_name: "chrome.exe".into(), ..Default::default() },
                 has_finite_rect: true,
                 handle: 2,
             },
         ];
         assert_eq!(pick_best_tab(&tabs, &["docs".into()]), Some(1));
         assert_eq!(pick_best_tab(&tabs, &["nonexistent".into()]), None);
+    }
+
+    #[test]
+    fn filters_sensitive_tabs_and_refuses_activation_guards() {
+        let tabs = vec![
+            BrowserTab { title: "Docs".into(), is_active: true, window_hwnd: 1, process_name: "chrome.exe".into(), ..Default::default() },
+            BrowserTab { title: "New Tab - InPrivate".into(), is_active: false, window_hwnd: 1, process_name: "msedge.exe".into(), ..Default::default() },
+            BrowserTab { title: "Search (Incognito)".into(), is_active: false, window_hwnd: 1, process_name: "chrome.exe".into(), ..Default::default() },
+            BrowserTab { title: "1Password Vault".into(), is_active: false, window_hwnd: 1, process_name: "chrome.exe".into(), ..Default::default() },
+            BrowserTab { title: "Bitwarden".into(), is_active: false, window_hwnd: 1, process_name: "firefox.exe".into(), ..Default::default() },
+        ];
+        let filtered = filter_sensitive_tabs(tabs);
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].title, "Docs");
+
+        assert!(check_tab_activation_allowed("Docs").is_ok());
+        assert!(check_tab_activation_allowed("1Password Vault").unwrap_err().to_string().starts_with("blocked_window:"));
+        assert!(check_tab_activation_allowed("Search (Incognito)").unwrap_err().to_string().starts_with("blocked_window:"));
+
+        assert!(validate_tab_activation_guard(false, true, Some(42), 42, None).is_ok());
+        assert!(validate_tab_activation_guard(true, true, Some(42), 42, None).unwrap_err().to_string().starts_with("cancelled:"));
+        assert!(validate_tab_activation_guard(false, false, Some(42), 42, None).unwrap_err().to_string().starts_with("stale_target:"));
+        assert!(validate_tab_activation_guard(false, true, Some(99), 42, None).unwrap_err().to_string().starts_with("stale_target:"));
+        assert!(validate_tab_activation_guard(false, true, None, 42, None).unwrap_err().to_string().starts_with("stale_target:"));
+        assert!(validate_tab_activation_guard(false, true, Some(42), 42, Some("blocked_private_window")).unwrap_err().to_string().starts_with("blocked_window:"));
     }
 }

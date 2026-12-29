@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-from nikki.agent.browser_session import EXECUTABLE_EXTS, AgentError, downloads_dir, safe_filename, unique_path
+from nikki.agent.agent_common import EXECUTABLE_EXTS, AgentError, downloads_dir, safe_filename, unique_path
 
 MOVE_FOLDERS = ("Documents", "Desktop", "Pictures", "Music", "Videos", "Downloads")
 DEFAULT_ALLOWED_FOLDERS = ("Downloads", "Documents", "Desktop")

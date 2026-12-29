@@ -81,6 +81,11 @@ class TaskChip(QFrame):
         self._sensitive_info: dict[str, Any] | None = None
         self._mouse_override = False
         self._override_resume_s = 0.0
+        self._active_app = ""
+        self._dismissed = False
+        self._dismissed_task_id: Optional[str] = None
+        self._dismissed_feed = False
+        self._last_task_id: Optional[str] = None
 
         self.setObjectName("taskChip")
         self.setWindowFlags(Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus)
@@ -90,15 +95,36 @@ class TaskChip(QFrame):
             f"#taskChip {{ background: {m['high']}; border: 1px solid {m['ov']}; border-radius: 16px; }}"
             f"QLabel {{ color: {m['on']}; font-size: 12px; }}"
             f"#screenBadge {{ background: {m['highest']}; color: {m['onv']}; border: 1px solid {m['ov']}; border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 600; }}"
-            f"#overrideBadge {{ background: #451a03; color: #fcd34d; border: 1px solid #f59e0b; border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 600; }}"
+            f"#appBadge {{ background: {m['blue_c']}; color: {m['blue']}; border: 1px solid {m['blue']}; border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 600; }}"
+            f"#statusBadge {{ background: {m['highest']}; color: {m['onv']}; border: 1px solid {m['ov']}; border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 600; }}"
+            f"#approvalBadge {{ background: {m['amber_c']}; color: {m['amber']}; border: 1px solid {m['amber']}; border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 600; }}"
+            f"#overrideBadge {{ background: {m['amber_c']}; color: {m['amber']}; border: 1px solid {m['amber']}; border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 600; }}"
             f"QLineEdit {{ background: {m['highest']}; color: {m['on']}; border: 1px solid {m['ov']}; border-radius: 10px; padding: 3px 8px; font-size: 12px; }}"
-            f"QPushButton {{ background: {m['highest']}; color: {m['on']}; border: none; border-radius: 12px; padding: 4px 10px; font-size: 12px; }}"
-            f"QPushButton:checked {{ background: #4f46e5; color: #ffffff; font-weight: 600; }}"
-            f"QPushButton#muteBtn:checked {{ background: #7f1d1d; color: #fecaca; font-weight: 600; }}"
+            f"QPushButton {{ background: {m['highest']}; color: {m['on']}; border: 1px solid transparent; border-radius: 12px; padding: 4px 10px; font-size: 12px; }}"
+            f"QPushButton:checked {{ background: {m['primary']}; color: {m['on_primary']}; font-weight: 600; }}"
+            f"QPushButton#muteBtn:checked {{ background: {m['red_c']}; color: {m['red']}; border: 1px solid {m['red']}; font-weight: 600; }}"
+            f"QPushButton#stopBtn {{ background: {m['red_c']}; color: {m['red']}; border: 1px solid {m['red']}; font-weight: 600; }}"
+            f"QPushButton#closeBtn {{ background: transparent; color: {m['onv']}; border: 1px solid {m['ov']}; border-radius: 11px; padding: 2px 7px; font-size: 12px; font-weight: 700; }}"
+            f"QPushButton#closeBtn:hover {{ background: {m['highest']}; color: {m['on']}; }}"
         )
         row = QHBoxLayout(self)
         row.setContentsMargins(12, 6, 8, 6)
         row.setSpacing(6)
+
+        self.app_badge = QLabel("")
+        self.app_badge.setObjectName("appBadge")
+        self.app_badge.setVisible(False)
+        row.addWidget(self.app_badge)
+
+        self.status_badge = QLabel("Ready")
+        self.status_badge.setObjectName("statusBadge")
+        self.status_badge.setVisible(False)
+        row.addWidget(self.status_badge)
+
+        self.approval_badge = QLabel("Approval needed")
+        self.approval_badge.setObjectName("approvalBadge")
+        self.approval_badge.setVisible(False)
+        row.addWidget(self.approval_badge)
 
         self.screen_badge = QLabel("Screen Off")
         self.screen_badge.setObjectName("screenBadge")
@@ -127,6 +153,8 @@ class TaskChip(QFrame):
         self.pause_btn = QPushButton("Pause")
         self.pause_btn.clicked.connect(self._toggle_pause)
         self.stop_btn = QPushButton("Stop")
+        self.stop_btn.setObjectName("stopBtn")
+        self.stop_btn.setToolTip("Stop the currently running task")
         self.stop_btn.clicked.connect(self._stop_current)
         row.addWidget(self.pause_btn)
         row.addWidget(self.stop_btn)
@@ -147,6 +175,13 @@ class TaskChip(QFrame):
         self.pin_btn.setToolTip("Keep the Live Control HUD visible between tasks")
         self.pin_btn.toggled.connect(self._on_pin_toggled)
         row.addWidget(self.pin_btn)
+
+        self.close_btn = QPushButton("×")
+        self.close_btn.setObjectName("closeBtn")
+        self.close_btn.setAccessibleName("Close live bar")
+        self.close_btn.setToolTip("Close bar (does not stop Nikki or cancel running tasks)")
+        self.close_btn.clicked.connect(self.dismiss)
+        row.addWidget(self.close_btn)
 
         self._event.connect(self._on_event)
         self._bus_event.connect(self._on_bus_event)
@@ -228,6 +263,8 @@ class TaskChip(QFrame):
             "mouse_override",
             "kill_switch_triggered",
             "hud_pin_changed",
+            "hud_show_requested",
+            "session_context_changed",
         )
         for ev_name in events:
             def _cb(_n=ev_name, **payload) -> None:
@@ -241,8 +278,34 @@ class TaskChip(QFrame):
             bus.subscribe(ev_name, _cb)
         self._listening_bus = bus
 
+    def dismiss(self) -> None:
+        """Hide the live bar without terminating Nikki or cancelling tasks."""
+        view = self.runner.view() if self.runner is not None and getattr(self.runner, "task_id", None) else None
+        self._dismissed = True
+        self._dismissed_task_id = str((view or {}).get("task_id") or "") or None
+        self._dismissed_feed = self._feed_active
+        self._linger.stop()
+        self.hide()
+        bus = self._resolve_bus()
+        if bus is not None and hasattr(bus, "publish"):
+            try:
+                bus.publish("hud_dismissed", task_id=self._dismissed_task_id or "")
+            except Exception:
+                pass
+
+    def reopen(self) -> None:
+        """Explicitly show the live bar again after dismissal."""
+        self._dismissed = False
+        self._dismissed_task_id = None
+        self._dismissed_feed = False
+        self._linger.stop()
+        self.refresh()
+        self._place()
+        if not self.isVisible():
+            self.show()
+
     def _on_linger_timeout(self) -> None:
-        if not self._pinned:
+        if not self._pinned and not self._dismissed:
             self.hide()
 
     def _clear_mouse_override(self) -> None:
@@ -263,6 +326,8 @@ class TaskChip(QFrame):
         if persist:
             _save_setting("NIKKI_HUD_PINNED", pinned)
         if pinned:
+            self._dismissed = False
+            self._dismissed_task_id = None
             self._linger.stop()
         elif changed and not self._has_active_work():
             self._linger.stop()
@@ -303,6 +368,7 @@ class TaskChip(QFrame):
         self.mute_btn.blockSignals(False)
 
     def _sync_screen_badge(self) -> None:
+        m = mat.M
         info = self._sensitive_info
         if info and info.get("sensitive"):
             app = str(info.get("app") or "").strip()
@@ -310,10 +376,10 @@ class TaskChip(QFrame):
             reason = str(info.get("reason") or info.get("category") or "Sensitive window").strip()
             if blocked:
                 text = f"Blocked: {app}" if app else "Sensitive (Blocked)"
-                bg, fg, border = "#7f1d1d", "#fecaca", "#ef4444"
+                bg, fg, border = m["red_c"], m["red"], m["red"]
             else:
                 text = f"Sensitive: {app}" if app else "Sensitive Window"
-                bg, fg, border = "#451a03", "#fcd34d", "#f59e0b"
+                bg, fg, border = m["amber_c"], m["amber"], m["amber"]
             self.screen_badge.setText(text)
             self.screen_badge.setToolTip(reason)
             self.screen_badge.setStyleSheet(
@@ -327,12 +393,11 @@ class TaskChip(QFrame):
             self.screen_badge.setText(f"Screen Live{src}")
             self.screen_badge.setToolTip(self._screen_detail or "Nikki is currently viewing or driving the screen")
             self.screen_badge.setStyleSheet(
-                "#screenBadge { background: #064e3b; color: #6ee7b7; border: 1px solid #10b981; border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 600; }"
+                f"#screenBadge {{ background: {m['green_c']}; color: {m['green']}; border: 1px solid {m['green']}; border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 600; }}"
             )
             self.screen_badge.setVisible(True)
             return
 
-        m = mat.M
         self.screen_badge.setText("Screen Off")
         self.screen_badge.setToolTip("No active screen capture or browser observation")
         self.screen_badge.setStyleSheet(
@@ -453,6 +518,8 @@ class TaskChip(QFrame):
             self._screen_source = str(payload.get("source") or "").strip()
             self._screen_detail = str(payload.get("detail") or "").strip()
             self._sync_screen_badge()
+            if self._dismissed:
+                return
             if self._screen_live and not self.isVisible():
                 self._linger.stop()
                 self._place()
@@ -467,6 +534,8 @@ class TaskChip(QFrame):
             else:
                 self._sensitive_info = None
             self._sync_screen_badge()
+            if self._dismissed:
+                return
             if self._sensitive_info:
                 self._linger.stop()
                 if not self.isVisible():
@@ -498,7 +567,75 @@ class TaskChip(QFrame):
         elif name == "hud_pin_changed":
             self.set_pinned(bool(payload.get("pinned", False)), persist=False)
             return
+        elif name == "hud_show_requested":
+            self.reopen()
+            return
+        elif name == "session_context_changed":
+            self._active_app = str(payload.get("active_app") or "").strip()
+            self._sync_app_badge()
+            return
         self.refresh()
+
+    def _sync_app_badge(self) -> None:
+        if not self._active_app:
+            try:
+                from nikki.agent import session_tracker
+
+                s = session_tracker.shared().active()
+                if s is not None and s.status != "closed":
+                    self._active_app = s.display_name
+            except Exception:
+                pass
+        if self._active_app:
+            self.app_badge.setText(self._active_app)
+            self.app_badge.setToolTip(f"Active app session: {self._active_app}")
+            self.app_badge.setVisible(True)
+        else:
+            self.app_badge.setText("")
+            self.app_badge.setVisible(False)
+
+    def _sync_status_badges(self, status: Optional[str], view: Optional[dict]) -> None:
+        m = mat.M
+        labels = {
+            "created": ("Starting", m["highest"], m["on"], m["ov"]),
+            "planning": ("Planning", m["blue_c"], m["blue"], m["blue"]),
+            "running": ("Working", m["green_c"], m["green"], m["green"]),
+            "waiting_approval": ("Approval", m["amber_c"], m["amber"], m["amber"]),
+            "paused": ("Paused", m["pink_c"], m["pink"], m["pink"]),
+            "verifying": ("Checking", m["blue_c"], m["blue"], m["blue"]),
+            "completed": ("Done", m["green_c"], m["green"], m["green"]),
+            "failed": ("Failed", m["red_c"], m["red"], m["red"]),
+            "cancelled": ("Cancelled", m["highest"], m["onv"], m["ov"]),
+        }
+        if status and status in labels:
+            text, bg, fg, border = labels[status]
+            self.status_badge.setText(text)
+            self.status_badge.setStyleSheet(
+                f"#statusBadge {{ background: {bg}; color: {fg}; border: 1px solid {border}; border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 600; }}"
+            )
+            self.status_badge.setVisible(True)
+        elif self._feed_active:
+            self.status_badge.setText("Working")
+            self.status_badge.setStyleSheet(
+                f"#statusBadge {{ background: {m['green_c']}; color: {m['green']}; border: 1px solid {m['green']}; border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 600; }}"
+            )
+            self.status_badge.setVisible(True)
+        elif self._pinned:
+            self.status_badge.setText("Ready")
+            self.status_badge.setStyleSheet(
+                f"#statusBadge {{ background: {m['highest']}; color: {m['onv']}; border: 1px solid {m['ov']}; border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 600; }}"
+            )
+            self.status_badge.setVisible(True)
+        else:
+            self.status_badge.setVisible(False)
+
+        if status == "waiting_approval":
+            reason = str((view or {}).get("reason") or "Approve or decline in the dialog or by voice.")
+            self.approval_badge.setText("Approval needed")
+            self.approval_badge.setToolTip(reason)
+            self.approval_badge.setVisible(True)
+        else:
+            self.approval_badge.setVisible(False)
 
     def refresh(self) -> None:
         self._connect_bus()
@@ -509,9 +646,20 @@ class TaskChip(QFrame):
         self._sync_pin_button()
         self._sync_screen_badge()
         self._sync_override_badge()
+        self._sync_app_badge()
 
         view = self.runner.view() if self.runner is not None and getattr(self.runner, "task_id", None) else None
+        task_id = str((view or {}).get("task_id") or "") or None
         status = (view or {}).get("status")
+        # A brand-new task clears dismissal from a previous task.
+        if task_id and task_id != self._last_task_id:
+            if self._dismissed and self._dismissed_task_id != task_id:
+                self._dismissed = False
+                self._dismissed_task_id = None
+            self._last_task_id = task_id
+
+        self._sync_status_badges(status, view)
+
         if status in _ACTIVE:
             self.label.setText(chip_text(view, self._progress() if status == "running" else ""))
             self.pause_btn.setText("Resume" if status == "paused" else "Pause")
@@ -522,6 +670,8 @@ class TaskChip(QFrame):
             self.steer_btn.setEnabled(True)
             self.steer_edit.setVisible(True)
             self.steer_btn.setVisible(True)
+            if self._dismissed:
+                return
             self._place()
             if not self.isVisible():
                 self.show()
@@ -533,6 +683,10 @@ class TaskChip(QFrame):
             self.steer_edit.setVisible(False)
             self.steer_btn.setVisible(False)
             self.stop_btn.setVisible(True)
+            if self._dismissed and self._dismissed_feed:
+                return
+            self._dismissed = False
+            self._dismissed_feed = False
             self._place()
             if not self.isVisible():
                 self.show()
@@ -556,6 +710,9 @@ class TaskChip(QFrame):
         self.pause_btn.setVisible(False)
         self.stop_btn.setVisible(False)
 
+        if self._dismissed:
+            return
+
         if self._pinned or self._mouse_override:
             self._linger.stop()
             self._place()
@@ -565,6 +722,11 @@ class TaskChip(QFrame):
 
         if self.isVisible() and not self._linger.isActive():
             self._linger.start(4000)
+
+    def closeEvent(self, event) -> None:
+        self._linger.stop()
+        self._override_timer.stop()
+        super().closeEvent(event)
 
     def _place(self) -> None:
         anchor = self._anchor() if self._anchor else None
@@ -631,6 +793,7 @@ def install(runner: Any, progress: Optional[Callable[[], str]] = None) -> bool:
 
 def sync_pinned_hud(pinned: bool | None = None) -> bool:
     """Ensure the floating HUD chip exists and reflects NIKKI_HUD_PINNED."""
+    global _installer
     app = QApplication.instance()
     if app is None:
         return False
@@ -647,3 +810,43 @@ def sync_pinned_hud(pinned: bool | None = None) -> bool:
     if _installer.chip is not None:
         _installer.chip.set_pinned(bool(pinned), persist=False)
     return True
+
+
+def show_live_bar(runner: Any = None, progress: Optional[Callable[[], str]] = None) -> bool:
+    """Explicitly open or reopen the single floating Screen Live Bar."""
+    global _installer
+    app = QApplication.instance()
+    if app is None:
+        return False
+    with _lock:
+        if _installer is None:
+            _installer = _Installer()
+            _installer.moveToThread(app.thread())
+    if _installer.chip is None:
+        if runner is None:
+            try:
+                from nikki.agent import task_runner
+
+                runner = task_runner.peek()
+            except Exception:
+                runner = None
+        _installer.request.emit(runner, progress)
+        app.processEvents()
+    if _installer.chip is not None:
+        if runner is not None and _installer.chip.runner is not runner:
+            _installer.chip.set_runner(runner, progress)
+        _installer.chip.reopen()
+        return True
+    return False
+
+
+def hide_live_bar() -> bool:
+    """Dismiss the floating Screen Live Bar without stopping tasks or Nikki."""
+    if _installer is None or _installer.chip is None:
+        return False
+    _installer.chip.dismiss()
+    return True
+
+
+def is_live_bar_visible() -> bool:
+    return bool(_installer is not None and _installer.chip is not None and _installer.chip.isVisible())

@@ -1779,6 +1779,10 @@ class AIPlanner:
         active = store.active()
         if active is None or active.kind != target_kind:
             return
+        if active.context.get("approval_id"):
+            if remaining:
+                self._say("After you answer, ask me again for the rest.")
+            return
         existing = list(active.context.get("remaining_steps") or active.context.get("plan_steps") or [])
         serialized = existing + [s.to_dict() for s in remaining]
         updates: dict[str, Any] = {}

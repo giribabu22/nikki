@@ -104,7 +104,7 @@ PERMISSION_METADATA: dict[str, dict[str, str]] = {
     },
     "browser_agent": {
         "title": "Do web tasks for me",
-        "description": "Let Nikki research, compare and fill in forms in her own browser window. Anything that submits, buys, sends, uploads or deletes still asks you first.",
+        "description": "Let Nikki research, compare and fill in forms in a new tab of the browser you have open, where you may be signed in. Anything that submits, buys, sends, uploads or deletes still asks you first.",
         "icon": "🧭",
         "category": "Web & Browser",
     },

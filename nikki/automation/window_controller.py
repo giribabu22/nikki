@@ -21,11 +21,10 @@ Provides reliable, end-to-end window manipulation and browser control:
 from __future__ import annotations
 
 import os
-import subprocess
 import time
 from typing import List, Optional, Tuple
 
-from nikki.automation import ui_automation, ui_policy
+from nikki.automation import ui_policy
 from nikki.core import debug_log
 from nikki.interaction import system_control
 from nikki.perception import win32_windows
@@ -33,13 +32,10 @@ from nikki.perception.win32_windows import WindowInfo
 
 
 def _rust_driver():
-    """Return the active RustControlDriver when NIKKI_COMPUTER_BACKEND=native, else None."""
+    """The Rust desktop engine. Off Windows it is a stand-in that refuses every action."""
     from nikki.agent import drivers
 
-    drv = drivers.get_driver()
-    if getattr(drv, "name", "") == "rust":
-        return drv
-    return None
+    return drivers.get_driver()
 
 
 def _check_window_allowed(win: WindowInfo) -> Optional[str]:
@@ -55,18 +51,46 @@ def _check_window_allowed(win: WindowInfo) -> Optional[str]:
     return None
 
 
-def _rust_hotkey(drv, win: WindowInfo, keys: str, ok_msg: str, fail_msg: str) -> Tuple[bool, str]:
+def _rust_browser(drv, win: WindowInfo, command: str, ok_msg: str, fail_msg: str, text: str = "",
+                  sent_msg: str = "I sent that to your browser, but I can't confirm the result.") -> Tuple[bool, str]:
     blocked = _check_window_allowed(win)
     if blocked:
         return False, blocked
     try:
-        drv.focus(str(win.hwnd))
-        time.sleep(0.08)
-        drv.hotkey(str(win.hwnd), keys)
-        return True, ok_msg
+        done = drv.browser_command(str(win.hwnd), command, text)
     except Exception as exc:
-        debug_log.log("browser_ctrl", action="rust_hotkey_failed", error=type(exc).__name__)
+        debug_log.log("browser_ctrl", action="rust_browser_failed", command=command, error=type(exc).__name__)
         return False, f"{fail_msg} ({exc})"
+    return True, ok_msg if done.get("verified") is True else sent_msg
+
+
+def focus_handle(hwnd: int) -> bool:
+    drv = _rust_driver()
+    win = win32_windows.window_info(hwnd)
+    if win is None or _check_window_allowed(win):
+        return False
+    try:
+        return drv.focus(str(hwnd)).get("verified") is not False
+    except Exception as exc:
+        debug_log.log("window_ctrl", action="rust_focus_failed", error=type(exc).__name__)
+        return False
+
+
+def find_in_window(hwnd: int, query: str) -> Tuple[bool, str]:
+    drv = _rust_driver()
+    win = win32_windows.window_info(hwnd) if hwnd else None
+    if win is None:
+        return False, "I couldn't tell which window to search in."
+    blocked = _check_window_allowed(win)
+    if blocked:
+        return False, blocked
+    try:
+        drv.find_text(str(hwnd), query)
+        return True, f"I typed {query} into the search box there."
+    except Exception as exc:
+        debug_log.log("window_ctrl", action="rust_find_failed", error=type(exc).__name__)
+        return False, f"I couldn't search in this window ({exc})."
+
 
 BROWSER_ALIASES = ("chrome", "google chrome", "msedge", "edge", "brave", "firefox", "browser")
 TERMINAL_ALIASES = ("terminal", "windows terminal", "powershell", "cmd", "command prompt", "pwsh")
@@ -84,20 +108,14 @@ def focus_target(target: str) -> Tuple[bool, str]:
 
     win = wins[0]
     drv = _rust_driver()
-    if drv is not None:
-        blocked = _check_window_allowed(win)
-        if blocked:
-            return False, blocked
-        try:
-            drv.focus(str(win.hwnd))
-            return True, f"Switched to {ui_policy.app_label(win)}."
-        except Exception as exc:
-            return False, f"I couldn't bring {target} to the front ({exc})."
-    ok = win32_windows.focus_window(win.hwnd)
-    if ok:
-        app_name = ui_policy.app_label(win)
-        return True, f"Switched to {app_name}."
-    return False, f"I couldn't bring {target} to the front."
+    blocked = _check_window_allowed(win)
+    if blocked:
+        return False, blocked
+    try:
+        drv.focus(str(win.hwnd))
+        return True, f"Switched to {ui_policy.app_label(win)}."
+    except Exception as exc:
+        return False, f"I couldn't bring {target} to the front ({exc})."
 
 
 def maximize_target(target: str = "") -> Tuple[bool, str]:
@@ -114,21 +132,17 @@ def maximize_target(target: str = "") -> Tuple[bool, str]:
         return False, "I couldn't maximize the current window."
 
     drv = _rust_driver()
-    if drv is not None:
-        wins = win32_windows.find_windows(target_clean)
-        if not wins:
-            return False, f"I couldn't find an open window for {target} to maximize."
-        blocked = _check_window_allowed(wins[0])
-        if blocked:
-            return False, blocked
-        try:
-            drv.manage_window(str(wins[0].hwnd), "maximize")
-            return True, f"Maximized {target}."
-        except Exception as exc:
-            return False, f"I couldn't maximize {target} ({exc})."
-    if win32_windows.maximize_app(target_clean):
+    wins = win32_windows.find_windows(target_clean)
+    if not wins:
+        return False, f"I couldn't find an open window for {target} to maximize."
+    blocked = _check_window_allowed(wins[0])
+    if blocked:
+        return False, blocked
+    try:
+        drv.manage_window(str(wins[0].hwnd), "maximize")
         return True, f"Maximized {target}."
-    return False, f"I couldn't find an open window for {target} to maximize."
+    except Exception as exc:
+        return False, f"I couldn't maximize {target} ({exc})."
 
 
 def minimize_target(target: str = "") -> Tuple[bool, str]:
@@ -145,21 +159,17 @@ def minimize_target(target: str = "") -> Tuple[bool, str]:
         return False, "I couldn't minimize the current window."
 
     drv = _rust_driver()
-    if drv is not None:
-        wins = win32_windows.find_windows(target_clean)
-        if not wins:
-            return False, f"I couldn't find an open window for {target} to minimize."
-        blocked = _check_window_allowed(wins[0])
-        if blocked:
-            return False, blocked
-        try:
-            drv.manage_window(str(wins[0].hwnd), "minimize")
-            return True, f"Minimized {target}."
-        except Exception as exc:
-            return False, f"I couldn't minimize {target} ({exc})."
-    if win32_windows.minimize_app(target_clean):
+    wins = win32_windows.find_windows(target_clean)
+    if not wins:
+        return False, f"I couldn't find an open window for {target} to minimize."
+    blocked = _check_window_allowed(wins[0])
+    if blocked:
+        return False, blocked
+    try:
+        drv.manage_window(str(wins[0].hwnd), "minimize")
         return True, f"Minimized {target}."
-    return False, f"I couldn't find an open window for {target} to minimize."
+    except Exception as exc:
+        return False, f"I couldn't minimize {target} ({exc})."
 
 
 def restore_target(target: str = "") -> Tuple[bool, str]:
@@ -169,21 +179,17 @@ def restore_target(target: str = "") -> Tuple[bool, str]:
         target_clean = "window"
 
     drv = _rust_driver()
-    if drv is not None:
-        wins = win32_windows.find_windows(target_clean)
-        if not wins:
-            return False, f"I couldn't find an open window for {target} to restore."
-        blocked = _check_window_allowed(wins[0])
-        if blocked:
-            return False, blocked
-        try:
-            drv.manage_window(str(wins[0].hwnd), "restore")
-            return True, f"Restored {target}."
-        except Exception as exc:
-            return False, f"I couldn't restore {target} ({exc})."
-    if win32_windows.restore_app(target_clean):
+    wins = win32_windows.find_windows(target_clean)
+    if not wins:
+        return False, f"I couldn't find an open window for {target} to restore."
+    blocked = _check_window_allowed(wins[0])
+    if blocked:
+        return False, blocked
+    try:
+        drv.manage_window(str(wins[0].hwnd), "restore")
         return True, f"Restored {target}."
-    return False, f"I couldn't find an open window for {target} to restore."
+    except Exception as exc:
+        return False, f"I couldn't restore {target} ({exc})."
 
 
 def close_target(target: str = "") -> Tuple[bool, str]:
@@ -200,21 +206,17 @@ def close_target(target: str = "") -> Tuple[bool, str]:
         return False, "I couldn't close the current window."
 
     drv = _rust_driver()
-    if drv is not None:
-        wins = win32_windows.find_windows(target_clean)
-        if not wins:
-            return False, f"I couldn't find an open window for {target} to close."
-        blocked = _check_window_allowed(wins[0])
-        if blocked:
-            return False, blocked
-        try:
-            drv.close_app(str(wins[0].hwnd))
-            return True, f"Closed {target}."
-        except Exception as exc:
-            return False, f"I couldn't close {target} ({exc})."
-    if win32_windows.close_app(target_clean):
+    wins = win32_windows.find_windows(target_clean)
+    if not wins:
+        return False, f"I couldn't find an open window for {target} to close."
+    blocked = _check_window_allowed(wins[0])
+    if blocked:
+        return False, blocked
+    try:
+        drv.close_app(str(wins[0].hwnd))
         return True, f"Closed {target}."
-    return False, f"I couldn't find an open window for {target} to close."
+    except Exception as exc:
+        return False, f"I couldn't close {target} ({exc})."
 
 
 def snap_target(target: str, side: str = "left") -> Tuple[bool, str]:
@@ -230,19 +232,14 @@ def snap_target(target: str, side: str = "left") -> Tuple[bool, str]:
 
     win = wins[0]
     drv = _rust_driver()
-    if drv is not None:
-        blocked = _check_window_allowed(win)
-        if blocked:
-            return False, blocked
-        try:
-            drv.manage_window(str(win.hwnd), "snap", side=side_clean)
-            return True, f"Snapped {ui_policy.app_label(win)} to the {side_clean}."
-        except Exception as exc:
-            return False, f"I couldn't snap {target} ({exc})."
-    if win32_windows.snap_window(win.hwnd, side=side_clean):
-        app_name = ui_policy.app_label(win)
-        return True, f"Snapped {app_name} to the {side_clean}."
-    return False, f"I couldn't snap {target}."
+    blocked = _check_window_allowed(win)
+    if blocked:
+        return False, blocked
+    try:
+        drv.manage_window(str(win.hwnd), "snap", side=side_clean)
+        return True, f"Snapped {ui_policy.app_label(win)} to the {side_clean}."
+    except Exception as exc:
+        return False, f"I couldn't snap {target} ({exc})."
 
 
 def save_in_target(target: str = "") -> Tuple[bool, str]:
@@ -339,14 +336,15 @@ def open_file_in_editor(file_path: str, line: int = 1, editor: str = "code") -> 
 def _resolve_browser_window(browser_app: str = "chrome") -> Optional[WindowInfo]:
     """Locate the best matching desktop browser window."""
     b_clean = browser_app.strip().lower()
-    wins = win32_windows.find_windows(b_clean)
-    if wins:
-        return wins[0]
-
-    for alias in BROWSER_ALIASES:
-        wins = win32_windows.find_windows(alias)
-        if wins:
-            return wins[0]
+    drv = _rust_driver()
+    named = "".join(c for c in b_clean if c.isalnum())
+    for wanted in dict.fromkeys((named if named not in ("", "chrome", "browser") else "", "")):
+        try:
+            found = drv.find_browser(wanted)
+        except Exception:
+            continue
+        return WindowInfo(int(found["hwnd"]), str(found["title"]), str(found["process_name"]),
+                          int(found["pid"]), "Chrome_WidgetWin_1", bool(found["is_minimized"]))
     return None
 
 
@@ -361,57 +359,15 @@ def switch_browser_tab(tab_query: str, browser_app: str = "chrome") -> Tuple[boo
         return False, "Which tab would you like to switch to?"
 
     drv = _rust_driver()
-    if drv is not None:
-        blocked = _check_window_allowed(win)
-        if blocked:
-            return False, blocked
-        try:
-            drv.activate_browser_tab(str(win.hwnd), tab_query.strip())
-            return True, f"Switched to '{tab_query}' tab."
-        except Exception as exc:
-            debug_log.log("browser_ctrl", action="rust_tab_select_failed", error=type(exc).__name__)
-            return False, f"I couldn't switch to tab '{tab_query}' ({exc})."
-
-    win32_windows.focus_window(win.hwnd)
-    time.sleep(0.1)
-
-    selected = False
-    if ui_automation.available():
-        try:
-            import uiautomation as uia
-
-            root = uia.ControlFromHandle(win.hwnd)
-            if root:
-                for ctrl, depth in uia.WalkControl(root, maxDepth=10):
-                    c_type = (ctrl.ControlTypeName or "").removesuffix("Control")
-                    if c_type == "TabItem":
-                        name = (ctrl.Name or "").strip()
-                        if query_clean in name.lower():
-                            sel_pattern = ctrl.GetPattern(uia.PatternId.SelectionItemPattern)
-                            if sel_pattern:
-                                sel_pattern.Select()
-                                selected = True
-                                break
-                            else:
-                                ctrl.Click()
-                                selected = True
-                                break
-        except Exception as exc:
-            debug_log.log("browser_ctrl", action="tab_select_uia_failed", error=type(exc).__name__)
-
-    if selected:
-        return True, f"Switched to '{tab_query}' tab."
-
+    blocked = _check_window_allowed(win)
+    if blocked:
+        return False, blocked
     try:
-        from nikki.interaction.system_control import pyautogui
-        pyautogui.hotkey("ctrl", "shift", "a")
-        time.sleep(0.15)
-        pyautogui.write(query_clean, interval=0.01)
-        time.sleep(0.1)
-        pyautogui.press("enter")
-        return True, f"Searched and switched to '{tab_query}' tab."
-    except Exception:
-        return False, f"I couldn't find a tab matching '{tab_query}' in your browser."
+        drv.activate_browser_tab(str(win.hwnd), tab_query.strip())
+        return True, f"Switched to '{tab_query}' tab."
+    except Exception as exc:
+        debug_log.log("browser_ctrl", action="rust_tab_select_failed", error=type(exc).__name__)
+        return False, f"I couldn't switch to tab '{tab_query}' ({exc})."
 
 
 def new_browser_tab(url: str = "", browser_app: str = "chrome") -> Tuple[bool, str]:
@@ -419,26 +375,12 @@ def new_browser_tab(url: str = "", browser_app: str = "chrome") -> Tuple[bool, s
     win = _resolve_browser_window(browser_app)
     if win:
         drv = _rust_driver()
-        if drv is not None:
-            blocked = _check_window_allowed(win)
-            if blocked:
-                return False, blocked
-            try:
-                drv.focus(str(win.hwnd))
-                time.sleep(0.08)
-                drv.hotkey(str(win.hwnd), "ctrl+t")
-                if url:
-                    time.sleep(0.12)
-                    clean_url = url.strip()
-                    if not clean_url.startswith(("http://", "https://")):
-                        clean_url = "https://" + clean_url
-                    drv.send_keys(str(win.hwnd), clean_url, press_enter=True)
-                label = f" for {url}" if url else ""
-                return True, f"Opened new browser tab{label}."
-            except Exception as exc:
-                return False, f"I couldn't open a new browser tab ({exc})."
-        win32_windows.focus_window(win.hwnd)
-        time.sleep(0.1)
+        address = url.strip()
+        if address and not address.startswith(("http://", "https://")):
+            address = "https://" + address
+        label = f" for {url}" if url else ""
+        return _rust_browser(drv, win, "new_tab", f"Opened new browser tab{label}.",
+                             "I couldn't open a new browser tab.", address)
     else:
         import webbrowser
         webbrowser.open(url or "https://google.com")
@@ -467,16 +409,7 @@ def close_browser_tab(browser_app: str = "chrome") -> Tuple[bool, str]:
         return False, "I couldn't find an open browser window."
 
     drv = _rust_driver()
-    if drv is not None:
-        return _rust_hotkey(drv, win, "ctrl+w", "Closed the browser tab.", "I couldn't close the browser tab.")
-    win32_windows.focus_window(win.hwnd)
-    time.sleep(0.1)
-    try:
-        from nikki.interaction.system_control import pyautogui
-        pyautogui.hotkey("ctrl", "w")
-        return True, "Closed the browser tab."
-    except Exception:
-        return False, "I couldn't close the browser tab."
+    return _rust_browser(drv, win, "close_tab", "Closed the browser tab.", "I couldn't close the browser tab.")
 
 
 def refresh_browser(browser_app: str = "chrome") -> Tuple[bool, str]:
@@ -486,16 +419,7 @@ def refresh_browser(browser_app: str = "chrome") -> Tuple[bool, str]:
         return False, "I couldn't find an open browser window."
 
     drv = _rust_driver()
-    if drv is not None:
-        return _rust_hotkey(drv, win, "ctrl+r", "Refreshed the page.", "I couldn't refresh the browser page.")
-    win32_windows.focus_window(win.hwnd)
-    time.sleep(0.1)
-    try:
-        from nikki.interaction.system_control import pyautogui
-        pyautogui.hotkey("ctrl", "r")
-        return True, "Refreshed the page."
-    except Exception:
-        return False, "I couldn't refresh the browser page."
+    return _rust_browser(drv, win, "reload", "Refreshed the page.", "I couldn't refresh the browser page.")
 
 
 def navigate_browser(url: str, browser_app: str = "chrome") -> Tuple[bool, str]:
@@ -514,31 +438,9 @@ def navigate_browser(url: str, browser_app: str = "chrome") -> Tuple[bool, str]:
         return True, f"Navigating to {clean_url} in your browser."
 
     drv = _rust_driver()
-    if drv is not None:
-        blocked = _check_window_allowed(win)
-        if blocked:
-            return False, blocked
-        try:
-            drv.focus(str(win.hwnd))
-            time.sleep(0.08)
-            drv.hotkey(str(win.hwnd), "ctrl+l")
-            time.sleep(0.08)
-            drv.send_keys(str(win.hwnd), clean_url, press_enter=True)
-            return True, f"Navigating to {clean_url}."
-        except Exception as exc:
-            return False, f"I couldn't navigate to {clean_url} ({exc})."
-
-    win32_windows.focus_window(win.hwnd)
-    time.sleep(0.1)
-    try:
-        from nikki.interaction.system_control import pyautogui
-        pyautogui.hotkey("ctrl", "l")
-        time.sleep(0.1)
-        pyautogui.write(clean_url, interval=0.01)
-        pyautogui.press("enter")
-        return True, f"Navigating to {clean_url}."
-    except Exception:
-        return False, f"I couldn't navigate to {clean_url}."
+    return _rust_browser(drv, win, "navigate", f"Navigating to {clean_url}.",
+                         f"I couldn't navigate to {clean_url}.", clean_url,
+                         f"I asked your browser to go to {clean_url}, but I haven't checked that it loaded.")
 
 
 def reopen_browser_tab(browser_app: str = "chrome") -> Tuple[bool, str]:
@@ -548,16 +450,7 @@ def reopen_browser_tab(browser_app: str = "chrome") -> Tuple[bool, str]:
         return False, "I couldn't find an open browser window."
 
     drv = _rust_driver()
-    if drv is not None:
-        return _rust_hotkey(drv, win, "ctrl+shift+t", "Reopened the closed tab.", "I couldn't reopen the closed tab.")
-    win32_windows.focus_window(win.hwnd)
-    time.sleep(0.1)
-    try:
-        from nikki.interaction.system_control import pyautogui
-        pyautogui.hotkey("ctrl", "shift", "t")
-        return True, "Reopened the closed tab."
-    except Exception:
-        return False, "I couldn't reopen the closed tab."
+    return _rust_browser(drv, win, "reopen_tab", "Reopened the closed tab.", "I couldn't reopen the closed tab.")
 
 
 def zoom_browser(direction: str = "in", browser_app: str = "chrome") -> Tuple[bool, str]:
@@ -568,28 +461,11 @@ def zoom_browser(direction: str = "in", browser_app: str = "chrome") -> Tuple[bo
 
     d = direction.lower()
     drv = _rust_driver()
-    if drv is not None:
-        if d in ("in", "larger", "plus"):
-            return _rust_hotkey(drv, win, "ctrl++", "Zoomed in.", "I couldn't adjust browser zoom.")
-        if d in ("out", "smaller", "minus"):
-            return _rust_hotkey(drv, win, "ctrl+-", "Zoomed out.", "I couldn't adjust browser zoom.")
-        return _rust_hotkey(drv, win, "ctrl+0", "Reset zoom.", "I couldn't adjust browser zoom.")
-
-    win32_windows.focus_window(win.hwnd)
-    time.sleep(0.1)
-    try:
-        from nikki.interaction.system_control import pyautogui
-        if d in ("in", "larger", "plus"):
-            pyautogui.hotkey("ctrl", "+")
-            return True, "Zoomed in."
-        elif d in ("out", "smaller", "minus"):
-            pyautogui.hotkey("ctrl", "-")
-            return True, "Zoomed out."
-        else:
-            pyautogui.hotkey("ctrl", "0")
-            return True, "Reset zoom."
-    except Exception:
-        return False, "I couldn't adjust browser zoom."
+    if d in ("in", "larger", "plus"):
+        return _rust_browser(drv, win, "zoom_in", "Zoomed in.", "I couldn't adjust browser zoom.")
+    if d in ("out", "smaller", "minus"):
+        return _rust_browser(drv, win, "zoom_out", "Zoomed out.", "I couldn't adjust browser zoom.")
+    return _rust_browser(drv, win, "zoom_reset", "Reset zoom.", "I couldn't adjust browser zoom.")
 
 
 def list_browser_tabs(browser_app: str = "chrome") -> Tuple[bool, List[str], str]:
@@ -599,61 +475,25 @@ def list_browser_tabs(browser_app: str = "chrome") -> Tuple[bool, List[str], str
         return False, [], "I couldn't find an open browser window."
 
     drv = _rust_driver()
-    if drv is not None:
-        blocked = _check_window_allowed(win)
-        if blocked:
-            return False, [], blocked
-        try:
-            res = drv.list_browser_tabs(str(win.hwnd))
-            tabs = [str(t.get("title") or "").strip() for t in (res.get("tabs") or []) if str(t.get("title") or "").strip()]
-            count = len(tabs)
-            if count == 0:
-                return True, [], "I couldn't read any open tab titles."
-            if count == 1:
-                speech = f"You have 1 open tab: {tabs[0]}."
-            elif count <= 4:
-                speech = f"You have {count} open tabs: {', '.join(tabs[:-1])}, and {tabs[-1]}."
-            else:
-                speech = f"You have {count} open tabs, including {', '.join(tabs[:3])}."
-            return True, tabs, speech
-        except Exception as exc:
-            debug_log.log("browser_ctrl", action="rust_list_tabs_failed", error=type(exc).__name__)
-            return False, [], f"I couldn't list open browser tabs ({exc})."
-
-    tab_names: List[str] = []
-    if ui_automation.available():
-        try:
-            import uiautomation as uia
-
-            root = uia.ControlFromHandle(win.hwnd)
-            if root:
-                for ctrl, depth in uia.WalkControl(root, maxDepth=10):
-                    c_type = (ctrl.ControlTypeName or "").removesuffix("Control")
-                    if c_type == "TabItem":
-                        name = (ctrl.Name or "").strip()
-                        clean_name = name.removesuffix(" Tab").removesuffix(" tab").strip()
-                        if clean_name and clean_name not in tab_names:
-                            tab_names.append(clean_name)
-        except Exception as exc:
-            debug_log.log("browser_ctrl", action="list_tabs_uia_failed", error=type(exc).__name__)
-
-    if not tab_names:
-        title = win.title
-        for b_name in (" - Google Chrome", " and 1 more page - Google Chrome", " - Personal - Microsoft​ Edge", " - Microsoft​ Edge", " - Brave"):
-            title = title.replace(b_name, "")
-        clean_title = title.strip()
-        tab_names = [clean_title] if clean_title else ["Active Tab"]
-
-    count = len(tab_names)
-    if count == 1:
-        speech = f"You have 1 open tab: {tab_names[0]}."
-    elif count <= 4:
-        preview = ", ".join(tab_names[:-1]) + f", and {tab_names[-1]}"
-        speech = f"You have {count} open tabs: {preview}."
-    else:
-        preview = ", ".join(tab_names[:3])
-        speech = f"You have {count} open tabs, including {preview}."
-    return True, tab_names, speech
+    blocked = _check_window_allowed(win)
+    if blocked:
+        return False, [], blocked
+    try:
+        res = drv.list_browser_tabs(str(win.hwnd))
+        tabs = [str(t.get("title") or "").strip() for t in (res.get("tabs") or []) if str(t.get("title") or "").strip()]
+        count = len(tabs)
+        if count == 0:
+            return True, [], "I couldn't read any open tab titles."
+        if count == 1:
+            speech = f"You have 1 open tab: {tabs[0]}."
+        elif count <= 4:
+            speech = f"You have {count} open tabs: {', '.join(tabs[:-1])}, and {tabs[-1]}."
+        else:
+            speech = f"You have {count} open tabs, including {', '.join(tabs[:3])}."
+        return True, tabs, speech
+    except Exception as exc:
+        debug_log.log("browser_ctrl", action="rust_list_tabs_failed", error=type(exc).__name__)
+        return False, [], f"I couldn't list open browser tabs ({exc})."
 
 
 def next_browser_tab(browser_app: str = "chrome") -> Tuple[bool, str]:
@@ -662,16 +502,7 @@ def next_browser_tab(browser_app: str = "chrome") -> Tuple[bool, str]:
     if not win:
         return False, "I couldn't find an open browser window."
     drv = _rust_driver()
-    if drv is not None:
-        return _rust_hotkey(drv, win, "ctrl+tab", "Switched to next tab.", "I couldn't switch to the next tab.")
-    win32_windows.focus_window(win.hwnd)
-    time.sleep(0.1)
-    try:
-        from nikki.interaction.system_control import pyautogui
-        pyautogui.hotkey("ctrl", "tab")
-        return True, "Switched to next tab."
-    except Exception:
-        return False, "I couldn't switch to the next tab."
+    return _rust_browser(drv, win, "next_tab", "Switched to next tab.", "I couldn't switch to the next tab.")
 
 
 def previous_browser_tab(browser_app: str = "chrome") -> Tuple[bool, str]:
@@ -680,16 +511,7 @@ def previous_browser_tab(browser_app: str = "chrome") -> Tuple[bool, str]:
     if not win:
         return False, "I couldn't find an open browser window."
     drv = _rust_driver()
-    if drv is not None:
-        return _rust_hotkey(drv, win, "ctrl+shift+tab", "Switched to previous tab.", "I couldn't switch to the previous tab.")
-    win32_windows.focus_window(win.hwnd)
-    time.sleep(0.1)
-    try:
-        from nikki.interaction.system_control import pyautogui
-        pyautogui.hotkey("ctrl", "shift", "tab")
-        return True, "Switched to previous tab."
-    except Exception:
-        return False, "I couldn't switch to the previous tab."
+    return _rust_browser(drv, win, "previous_tab", "Switched to previous tab.", "I couldn't switch to the previous tab.")
 
 
 def browser_go_back(browser_app: str = "chrome") -> Tuple[bool, str]:
@@ -698,16 +520,7 @@ def browser_go_back(browser_app: str = "chrome") -> Tuple[bool, str]:
     if not win:
         return False, "I couldn't find an open browser window."
     drv = _rust_driver()
-    if drv is not None:
-        return _rust_hotkey(drv, win, "alt+left", "Navigated back.", "I couldn't navigate back.")
-    win32_windows.focus_window(win.hwnd)
-    time.sleep(0.1)
-    try:
-        from nikki.interaction.system_control import pyautogui
-        pyautogui.hotkey("alt", "left")
-        return True, "Navigated back."
-    except Exception:
-        return False, "I couldn't navigate back."
+    return _rust_browser(drv, win, "back", "Navigated back.", "I couldn't navigate back.")
 
 
 def browser_go_forward(browser_app: str = "chrome") -> Tuple[bool, str]:
@@ -716,13 +529,4 @@ def browser_go_forward(browser_app: str = "chrome") -> Tuple[bool, str]:
     if not win:
         return False, "I couldn't find an open browser window."
     drv = _rust_driver()
-    if drv is not None:
-        return _rust_hotkey(drv, win, "alt+right", "Navigated forward.", "I couldn't navigate forward.")
-    win32_windows.focus_window(win.hwnd)
-    time.sleep(0.1)
-    try:
-        from nikki.interaction.system_control import pyautogui
-        pyautogui.hotkey("alt", "right")
-        return True, "Navigated forward."
-    except Exception:
-        return False, "I couldn't navigate forward."
+    return _rust_browser(drv, win, "forward", "Navigated forward.", "I couldn't navigate forward.")

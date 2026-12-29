@@ -1,7 +1,7 @@
 """GUI-friendly Model Downloader for zero-terminal first-run setup (Phase 3).
 
 Tracks and downloads the local speech-to-text (`faster-whisper`), voice
-(`k2-fsa/OmniVoice`), and optional local-brain models from the UI without
+(`k2-fsa/OmniVoice`), and memory recall models from the UI without
 requiring the user to open a terminal. Supports pluggable downloaders so unit
 tests verify progress, failure recovery, and persistence completely offline.
 """
@@ -67,13 +67,6 @@ DEFAULT_MODELS: tuple[ModelSpec, ...] = (
         size_mb=90,
         required=False,
     ),
-    ModelSpec(
-        key="brain",
-        name="Nikki's Brain (SmolLM2 through Ollama)",
-        description="Her default brain on this PC. Installs Ollama first when it isn't here.",
-        size_mb=271,
-        required=False,
-    ),
 )
 
 
@@ -87,17 +80,6 @@ def _default_download_memory(progress_cb: Callable[[int, str], None]) -> None:
         raise RuntimeError("the memory model downloaded but isn't readable")
     _mark_model_ready("memory")
     progress_cb(100, "Memory recall ready ✓")
-
-
-def _default_download_brain(progress_cb: Callable[[int, str], None]) -> None:
-    from nikki.ai import smol_brain
-
-    progress_cb(5, "Checking Ollama and SmolLM…")
-    status = smol_brain.ensure(progress_cb)
-    if not smol_brain.ready():
-        raise RuntimeError(status.removeprefix("smollm: "))
-    _mark_model_ready("brain")
-    progress_cb(100, "Nikki's brain is ready ✓")
 
 
 def _mark_model_ready(key: str) -> None:
@@ -245,7 +227,6 @@ _DEFAULT_FETCHERS: dict[str, Callable[[Callable[[int, str], None]], None]] = {
     "stt": _default_download_stt,
     "tts": _default_download_tts,
     "memory": _default_download_memory,
-    "brain": _default_download_brain,
 }
 
 

@@ -87,7 +87,7 @@ def test_open_editor_file(monkeypatch, tmp_path):
 
     from nikki.automation import window_controller
     monkeypatch.setattr(window_controller, "focus_target", lambda t: (True, "focused"))
-    monkeypatch.setattr(window_controller.subprocess, "Popen", lambda *a, **k: MagicMock())
+    monkeypatch.setattr(dev_tools_server.subprocess, "Popen", lambda *a, **k: MagicMock())
 
     res = dev_tools_server.open_editor_file(str(dummy_file), line_number=10)
     assert "Opened hello.py" in res

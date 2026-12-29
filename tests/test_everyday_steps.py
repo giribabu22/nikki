@@ -84,22 +84,6 @@ def test_safe_actions_are_retried_once(monkeypatch, state, checks):
     assert res.status == "retried" and len(runs) == 2 and checks == []
 
 
-def test_a_broken_book_search_goes_to_the_agent(monkeypatch, state, checks):
-    from nikki.agent import control
-    from nikki.automation import web_actions
-
-    monkeypatch.setattr(control, "enabled", lambda: True)
-    started = []
-    monkeypatch.setattr(control, "start", lambda st, goal, kind="": started.append(goal) or (True, "On it."))
-
-    def run(*a, **k):
-        web_actions._book_opened = False
-        return _result()
-
-    res = everyday.dispatch_checked(state, "open the book dune", dispatch=run)
-    assert res.status == "rescued" and started == ["open the Google Books page for the book dune"]
-
-
 def test_checks_off_runs_without_looking(monkeypatch, state):
     monkeypatch.setenv("NIKKI_ACTION_CHECKS", "false")
     monkeypatch.setattr(everyday, "verify", lambda *a, **k: pytest.fail("checks are off"))
@@ -203,22 +187,6 @@ def test_run_steps_accepts_structured_run_task_without_regex_roundtrip(monkeypat
     assert len(res) == 1 and res[0].status == "ok"
     assert started == [("Compare Laptops on Amazon", "interactive", None)]
     assert checks == ["On it."]
-
-
-def test_failed_web_goal_is_rescued_by_task_runner(monkeypatch, state, checks):
-    from nikki.agent import control
-
-    monkeypatch.setattr(control, "enabled", lambda: True)
-    monkeypatch.setattr(control, "active_runner", lambda: None)
-    started = []
-    monkeypatch.setattr(control, "start", lambda st, goal, kind=None, urls=None: started.append((goal, kind)) or (True, "Opening browser."))
-    res = everyday.dispatch_checked(
-        state,
-        "search amazon for wireless earbuds",
-        dispatch=lambda *a, **k: _result(ok=False, intent="WEB_GOAL"),
-    )
-    assert res.status == "rescued"
-    assert started == [("search amazon for wireless earbuds", "interactive")]
 
 
 def test_failed_multistep_cross_domain_workflow_escalates_to_task_runner(monkeypatch, state, checks):

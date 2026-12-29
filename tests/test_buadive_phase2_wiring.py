@@ -1,8 +1,7 @@
 """End-to-end Phase 2 wiring tests for BUADive/Rust control integration.
 
 Covers the full pipeline through `gateway.run_action()`, `policy.classify()`,
-`approvals.ApprovalBroker`, `window_guard`, `UserBrowserAdapter` (`uia` vs
-`extension`), `WindowsAdapter` (`rust` vs `python`), and clean importing of
+`approvals.ApprovalBroker`, `window_guard`, `UserBrowserAdapter`, `WindowsAdapter`, and clean importing of
 `nikki.automation.command_intents` without `--noconftest`.
 """
 from __future__ import annotations
@@ -13,14 +12,14 @@ from typing import Any, Optional
 
 import pytest
 
-from nikki.agent import drivers, gateway, user_browser, window_guard
+from nikki.agent import drivers, gateway, window_guard
 from nikki.agent.adapters import WindowsAdapter
 from nikki.agent.approvals import ApprovalBroker, Outcome
-from nikki.agent.browser_session import AgentError
+from nikki.agent.agent_common import AgentError
 from nikki.agent.drivers.base import Observation
 from nikki.agent.gateway import Step
 from nikki.agent.policy_file import AgentPolicy
-from nikki.agent.schemas import ActionRequest, ToolOutcome
+from nikki.agent.schemas import ActionRequest
 from nikki.agent.store import AgentStore
 from nikki.agent.user_browser import UserBrowserAdapter
 from nikki.agent.verifier import Verifier
@@ -225,20 +224,6 @@ class _FakePythonDriver:
         return {"window": window, "ready": True}
 
 
-class _FakeExtLink:
-    status = "connected"
-
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, dict[str, Any]]] = []
-
-    def call(self, tool: str, args: dict[str, Any], timeout_s: float = 150.0) -> dict[str, Any]:
-        self.calls.append((tool, dict(args)))
-        return {"ok": True, "for_model": "Page URL: https://example.com\n- tab 0: Example [current]"}
-
-    def close(self) -> None:
-        pass
-
-
 @pytest.fixture(autouse=True)
 def _grant_perms_and_reset_driver(monkeypatch):
     from nikki.core import permissions
@@ -306,7 +291,6 @@ def test_window_guard_backwards_compat_and_block_private():
 
 
 def test_uia_mybrowser_tabs_list_requires_approval_and_masks_titles(monkeypatch, tmp_path: Path):
-    monkeypatch.setenv("NIKKI_USER_BROWSER", "uia")
     drv = _FakeRustDriver()
     drivers.set_driver(drv)
     adapter = UserBrowserAdapter(driver=drv)
@@ -348,7 +332,6 @@ def test_uia_mybrowser_tabs_list_requires_approval_and_masks_titles(monkeypatch,
 
 
 def test_uia_mybrowser_tabs_blocks_private_and_password_manager_windows(monkeypatch, tmp_path: Path):
-    monkeypatch.setenv("NIKKI_USER_BROWSER", "uia")
     drv = _FakeRustDriver(windows=[
         {"hwnd": 111, "title": "Docs - Google Chrome (Incognito)", "process": "chrome", "process_name": "chrome.exe"},
         {"hwnd": 222, "title": "Bitwarden", "process": "bitwarden", "process_name": "bitwarden.exe"},
@@ -391,7 +374,6 @@ def test_uia_mybrowser_tabs_blocks_private_and_password_manager_windows(monkeypa
 
 
 def test_uia_mybrowser_tabs_select_approval_masking_and_validation(monkeypatch, tmp_path: Path):
-    monkeypatch.setenv("NIKKI_USER_BROWSER", "uia")
     drv = _FakeRustDriver()
     drivers.set_driver(drv)
     adapter = UserBrowserAdapter(driver=drv)
@@ -429,55 +411,25 @@ def test_uia_mybrowser_tabs_select_approval_masking_and_validation(monkeypatch, 
     assert len(drv.activate_calls) == 1
 
 
-def test_uia_unsupported_dom_tools_and_tab_actions_refuse_without_extension_fallback(monkeypatch, tmp_path: Path):
-    monkeypatch.setenv("NIKKI_USER_BROWSER", "uia")
+def test_uia_page_tools_need_a_page(monkeypatch, tmp_path: Path):
     drv = _FakeRustDriver()
     drivers.set_driver(drv)
     adapter = UserBrowserAdapter(driver=drv)
-    assert adapter._link is None
-    host = _Host(tmp_path, {"user_browser": adapter})
-
-    for tool, args in (
-        ("mybrowser_snapshot", {}),
-        ("mybrowser_click", {"ref": "e1"}),
-        ("mybrowser_type", {"ref": "e1", "text": "hello"}),
-        ("mybrowser_navigate", {"url": "https://example.com"}),
-        ("mybrowser_tabs", {"action": "new", "url": "https://example.com"}),
-        ("mybrowser_tabs", {"action": "close", "index": 0}),
+    for tool, args, error in (
+        ("mybrowser_snapshot", {}, "no_page"),
+        ("mybrowser_click", {"ref": "e1"}, "no_page"),
+        ("mybrowser_type", {"ref": "e1", "text": "hello"}, "no_page"),
+        ("mybrowser_tabs", {"action": "close", "index": 0}, "not_supported"),
+        ("mybrowser_navigate", {"url": "file:///c:/secret.txt"}, "blocked_url"),
     ):
-        res_gw = _run(host, tool, args, preflight=lambda: SensitiveStatus(sensitive=False))
-        if tool in user_browser.ELEMENT_TOOLS:
-            # Gateway runs element inspection before policy classification; inspect fails closed.
-            assert res_gw.step == Step.ELEMENT_MISSING
-            assert res_gw.inspected is not None and res_gw.inspected.error == "not_supported"
-        else:
-            assert res_gw.step == Step.REFUSED
-            assert res_gw.code == "not_supported"
-
         out = adapter.call(gateway.AgentAction("user_browser", tool, args))
-        assert out.ok is False
-        assert out.error == "not_supported"
-    assert adapter._link is None
-
-
-def test_extension_mode_unaffected_by_uia_wiring(monkeypatch, tmp_path: Path):
-    monkeypatch.setenv("NIKKI_USER_BROWSER", "extension")
-    assert user_browser.mode() == "extension"
-    assert user_browser.enabled() is True
-    assert user_browser.uia_enabled() is False
-
-    ext_link = _FakeExtLink()
-    adapter = UserBrowserAdapter(link=ext_link)
+        assert (out.ok, out.error) == (False, error), tool
     host = _Host(tmp_path, {"user_browser": adapter})
-    host.answer(True)
-
-    res = _run(host, "mybrowser_tabs", {"action": "list"})
-    assert res.step == Step.EXECUTED
-    assert ext_link.calls == [("browser_tabs", {"action": "list"})]
+    refused = _run(host, "mybrowser_click", {"ref": "e1"}, preflight=lambda: SensitiveStatus(sensitive=False))
+    assert refused.step == Step.ELEMENT_MISSING and refused.inspected.error == "stale_ref"
 
 
 def test_uia_mode_fails_loudly_when_sidecar_missing_or_python_backend(monkeypatch):
-    monkeypatch.setenv("NIKKI_USER_BROWSER", "uia")
 
     missing_drv = _FakeRustDriver(available=False)
     ad_missing = UserBrowserAdapter(driver=missing_drv)
@@ -557,7 +509,7 @@ def test_gateway_app_click_toctou_verify_control_target_outcomes(monkeypatch, tm
     assert drv.invoke_calls == []
 
 
-def test_app_wait_routes_cv_wait_transition_with_clamping_and_preserves_python_driver(monkeypatch, tmp_path: Path):
+def test_app_wait_routes_cv_wait_transition_with_clamping(monkeypatch, tmp_path: Path):
     rust_drv = _FakeRustDriver()
     drivers.set_driver(rust_drv)
     adapter = WindowsAdapter()
@@ -574,13 +526,6 @@ def test_app_wait_routes_cv_wait_transition_with_clamping_and_preserves_python_d
     out_timeout = adapter.call(gateway.AgentAction("windows", "app_wait", {"window": "Docs", "timeout_ms": 200, "settle_ms": 100}))
     assert out_timeout.ok is False
     assert out_timeout.error == "window_timeout"
-
-    # Python backend remains untouched.
-    py_drv = _FakePythonDriver()
-    drivers.set_driver(py_drv)
-    out_py = adapter.call(gateway.AgentAction("windows", "app_wait", {"window": "Docs", "timeout_s": 3}))
-    assert out_py.ok is True
-    assert py_drv.wait_calls == [("Docs", 3)]
 
 
 def test_sidecar_restart_and_crash_clear_observed_cache():
@@ -709,4 +654,3 @@ def test_gateway_app_type_rust_enforces_permissions_approvals_and_secret_safety(
     assert drv.client.calls[0][1]["expected_role"] == "edit"
     assert drv.client.calls[0][1]["expected_name"] == "Draft"
     assert drv.client.calls[0][1]["expected_rect"] == [10, 60, 200, 90]
-

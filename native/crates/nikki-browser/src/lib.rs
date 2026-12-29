@@ -22,6 +22,9 @@ pub const BROWSER_PROCESS_STEMS: &[&str] = &[
     "chromium",
     "waterfox",
     "librewolf",
+    "zen",
+    "dia",
+    "helium",
 ];
 
 const PRIVATE_PHRASES: &[&str] = &[
@@ -37,6 +40,31 @@ const PRIVATE_PHRASES: &[&str] = &[
     "\u{2013} private",
     "private - brave",
     "private - opera",
+    // Localized private-browsing phrases
+    "privado",
+    "incógnito",
+    "privée",
+    "navigation privée",
+    "inkognito",
+    "privates fenster",
+    "privater modus",
+    "privatmodus",
+    "anônima",
+    "privada",
+    "privata",
+    "privé",
+    "инкогнито",
+    "приватн",
+    "シークレット",
+    "プライベート",
+    "无痕",
+    "隐私",
+    "시크릿",
+    "사생활",
+    "خاص",
+    "تصفح متخفي",
+    "गुप्त",
+    "निजी",
 ];
 
 const PASSWORD_MANAGER_PHRASES: &[&str] = &[
@@ -111,7 +139,7 @@ const BANKING_AND_PAYMENT_PHRASES: &[&str] = &[
 ];
 
 /// Whole-word sensitive tokens to avoid false positives such as "shipping",
-/// "spinner", "opinion", or "hotpot".
+/// "spinner", "opinion", "hotpot", or "Private Repo".
 const SENSITIVE_WHOLE_WORDS: &[&str] = &[
     "2fa",
     "mfa",
@@ -125,6 +153,7 @@ const SENSITIVE_WHOLE_WORDS: &[&str] = &[
     "pwd",
     "iban",
     "aadhaar",
+    "privat",
 ];
 
 /// Errors returned by browser understanding and accessibility operations.
@@ -193,7 +222,7 @@ pub fn is_browser_process_exact(name: &str) -> bool {
 /// Returns `true` if `title` looks like a private/incognito tab, password
 /// manager, authentication/2FA flow, or banking/payment page.
 pub fn is_sensitive_tab_title(title: &str) -> bool {
-    let low = title.trim().to_ascii_lowercase();
+    let low = title.trim().to_lowercase();
     if low.is_empty() {
         return false;
     }
@@ -476,6 +505,9 @@ mod tests {
             "explorer.exe",
             r"C:\Apps\mychrome.exe",
             "notchromium",
+            "zenith.exe",
+            "diamond.exe",
+            "helium-helper.exe",
         ];
         for name in rejected {
             assert!(
@@ -547,6 +579,62 @@ mod tests {
             assert!(
                 !is_sensitive_tab_title(title),
                 "benign title falsely flagged as sensitive: {title:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn sensitive_tab_title_blocks_localized_private_titles() {
+        let localized_private = [
+            "Nueva pestaña - Privado",
+            "Búsqueda - INCÓGNITO",
+            "Navigation privée - Firefox",
+            "Nouvel onglet (Privée)",
+            "Neuer Tab - Privat",
+            "Privates Fenster - Firefox",
+            "Suche - Inkognito",
+            "Nova guia - Anônima",
+            "Navegação privada",
+            "Nuova scheda - Privata",
+            "Nieuw tabblad - Privé",
+            "Новая вкладка — ИНКОГНИТО",
+            "Приватное окно",
+            "シークレット タブ",
+            "プライベートブラウジング",
+            "无痕浏览",
+            "隐私窗口",
+            "시크릿 모드",
+            "사생활 보호 모드",
+            "تصفح متخفي",
+            "تبويب خاص",
+            "गुप्त विंडो",
+            "निजी ब्राउज़िंग",
+            "InPrivate - Microsoft Edge",
+        ];
+        for title in localized_private {
+            assert!(
+                is_sensitive_tab_title(title),
+                "expected localized private title to be blocked: {title:?}"
+            );
+        }
+
+        let benign_multilingual = [
+            "Private Repo - GitHub",
+            "Privatization News - Article",
+            "Privacy Policy - MDN",
+            "Noticias de tecnología en español",
+            "Documentation française - Rust",
+            "Deutsche Nachrichten heute",
+            "日本語ドキュメント",
+            "中文技术博客",
+            "한국어 뉴스",
+            "الأخبار اليومية",
+            "हिंदी समाचार",
+        ];
+        for title in benign_multilingual {
+            assert!(
+                !is_sensitive_tab_title(title),
+                "ordinary title falsely blocked as private: {title:?}"
             );
         }
     }

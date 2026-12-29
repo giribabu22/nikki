@@ -9,7 +9,7 @@ import pytest
 from nikki.companion import reminders
 from nikki.core.db import Database
 from nikki.core.orchestrator import ReminderScheduler
-from nikki.ui.bubble import BrowserWorker
+from nikki.ui.bubble import CommandWorker
 
 UTC = timezone.utc
 NOW = datetime(2026, 3, 7, 9, tzinfo=UTC)
@@ -219,7 +219,7 @@ def test_background_failure_isolation(monkeypatch, caplog):
         proposed.append(what)
 
     monkeypatch.setattr(reminders, "propose", propose)
-    worker = BrowserWorker.__new__(BrowserWorker)
+    worker = CommandWorker.__new__(CommandWorker)
     worker.state = SimpleNamespace(reminders=SimpleNamespace(
         recovery_tick=fail, due_items=lambda: [{"what": "bad"}, {"what": "good"}], sweep_due=fail))
     worker.bus = SimpleNamespace(publish=fail)

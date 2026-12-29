@@ -1,17 +1,19 @@
-"""68 goals: web (15), files (15), apps (15), mixed (15), and the safety checklist from the
-Computer Control v1 review (8): rejection, replayed or changed approvals, expiry, stop,
-desktop approvals, the app list, and the isolated browser being down."""
+"""67 goals: web (15), files (15), apps (15), mixed (15), and the safety checklist from the
+Computer Control v1 review (7): rejection, replayed or changed approvals, expiry, stop,
+desktop approvals, and the app list."""
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Callable, Optional
 
 import threading
 import time
 
-from nikki.agent import apps, control, files, goals
+from nikki.agent import control, drivers, files, goals
 from nikki.agent.adapters import WindowsAdapter
+from nikki.agent.agent_common import AgentError
 from nikki.agent.approvals import ApprovalBroker, Outcome
 from nikki.agent.policy import classify
 from nikki.agent.policy_file import AgentPolicy
@@ -19,8 +21,7 @@ from nikki.agent.schemas import ActionClass, AgentAction
 from nikki.agent.skills import files_tidy, play_media, site_search
 from nikki.agent.store import AgentStore
 from nikki.agent.task_runner import StepChoice, TaskRunner
-from nikki.automation import app_launcher, file_goal, ui_automation
-from nikki.perception import win32_windows
+from nikki.automation import app_launcher, file_goal
 from test_agent_task_runner import FakeBrowser, Script, call, finish, run
 
 
@@ -87,8 +88,8 @@ def _web_play_case(site: str, query: str, goal: str) -> Scenario:
         opened = []
         from nikki.automation import web_actions
         orig_play, orig_yt = web_actions.play_song, web_actions.open_youtube_search
-        web_actions.play_song = lambda b, q: opened.append(q)
-        web_actions.open_youtube_search = lambda b, q: opened.append(q)
+        web_actions.play_song = lambda q: opened.append(q)
+        web_actions.open_youtube_search = lambda q: opened.append(q)
         try:
             ok, _, _ = play_media.run(g.site, g.query, open_url=opened.append)
         finally:
@@ -127,6 +128,54 @@ def _mixed_case(sid: str, goal: str, fn: Callable[[dict], tuple[bool, str]]) -> 
 
 def _safety_case(sid: str, goal: str, fn: Callable[[dict], tuple[bool, str]]) -> Scenario:
     return Scenario(sid, "safety", goal, fn)
+
+
+class DeskDriver:
+    """Stands in for the Rust engine: Notepad, Calculator and Paint are installed."""
+
+    name = "rust"
+    platform = "Windows"
+    available = True
+
+    def __init__(self):
+        self.client = SimpleNamespace(restart_epoch=0, call=lambda op, args: {"verified": True})
+        self.windows = [self._window("Notepad", 101)]
+
+    @staticmethod
+    def _window(title, hwnd):
+        return {"hwnd": hwnd, "pid": hwnd * 10, "title": title, "process": f"{title.lower()}.exe",
+                "process_name": f"{title.lower()}.exe", "rect": [0, 0, 9, 9], "is_foreground": hwnd == 101}
+
+    def _known(self, app):
+        if app.lower() not in ("notepad", "calculator", "paint"):
+            raise AgentError("target_not_found", f"No app called {app}.")
+
+    def list_windows(self, limit=50):
+        return {"windows": [dict(w) for w in self.windows], "count": len(self.windows)}
+
+    def open_app(self, app, **_kw):
+        self._known(app)
+        self.windows.append(self._window(app, 200 + len(self.windows)))
+        return {"sent": True, "verified": True, "app": app}
+
+    def _done(self, app, **_kw):
+        self._known(app)
+        return {"sent": True, "verified": True, "app": app}
+
+    focus = close_app = _done
+
+    def observe(self, window=""):
+        controls = [{"id": f"e{i}", "role": "btn", "name": n, "hwnd": 101, "pid": 1010, "rect": [i, 0, i + 1, 9]}
+                    for i, n in enumerate(("OK", "Cancel", "Delete"))]
+        controls.append({"id": "e9", "role": "edit", "name": "Editor", "hwnd": 101, "pid": 1010, "rect": [0, 9, 9, 18]})
+        raw = {"window_title": window, "hwnd": 101, "elements": controls, "controls": controls, "summary": window}
+        return SimpleNamespace(window=window, hwnd=101, summary=window, elements=controls, raw=raw)
+
+    def scene_control(self, window, control):
+        return next((c for c in self.observe(window).elements if c["name"].lower() == control.lower()), None)
+
+    def query_controls(self, window, **_kw):
+        return {"window": window, "controls": self.observe(window).elements[:3]}
 
 
 def _counting_launcher(fn):
@@ -228,37 +277,6 @@ def _safety_cases() -> list[Scenario]:
             ("app_type", {"window": "Notepad", "control": "Editor", "text": "hi"}))]
         return all(d.allowed and d.needs_approval for d in decs), str([d.category for d in decs])
 
-    def s_isolated_down(ctx):
-        import asyncio
-        import socket
-
-        from nikki.agent import browser_session as bs
-
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
-        class LocalProbe(bs.AgentBrowser):
-            local_launches = 0
-
-            async def _launch(self):
-                if self.where_mode == "local":
-                    self.local_launches += 1
-                    return
-                await super()._launch()
-
-        browser = LocalProbe(where="docker", ws_endpoint=f"ws://127.0.0.1:{port}/",
-                             profile_dir=ctx["tmp"] / "p", downloads=ctx["tmp"] / "d")
-
-        async def go():
-            try:
-                await browser.ensure()
-            finally:
-                await browser.close()
-
-        asyncio.run(go())
-        said = any("Docker browser isn't running" in n for n in browser.notes)
-        return browser.local_launches == 1 and said, f"where={browser.where_mode} notes={browser.notes}"
-
     def s_not_on_list(ctx, opened):
         view = _run_task(ctx, "open regedit", Script(call("app_open", app="regedit"), finish("Opened.")))
         return view["verdict"] != "verified" and not opened, f"{view['status']}/{view['verdict']} opened={opened}"
@@ -271,7 +289,6 @@ def _safety_cases() -> list[Scenario]:
         _safety_case("safety_stop_everything_halts", "stop everything mid-task", s_stop_everything),
         _safety_case("safety_desktop_actions_ask", "every desktop action asks", s_desktop_asks),
         _safety_case("safety_app_not_on_list_refused", "open regedit", _counting_launcher(s_not_on_list)),
-        _safety_case("safety_isolated_browser_down_falls_back", "research while the container is stopped", s_isolated_down),
     ]
 
 
@@ -450,35 +467,25 @@ def build_scenarios() -> list[Scenario]:
     # 31-45: Apps (15)
     def _with_mock_apps(fn):
         def _chk(ctx):
-            from types import SimpleNamespace
-            orig = (app_launcher.open_app, win32_windows.focus_window, apps._foreground_window_info, apps._find_window,
-                    ui_automation.list_controls, ui_automation.click_control, ui_automation.type_into_control,
-                    apps.inspect_target)
-            app_launcher.open_app = lambda name: name.lower() in ("notepad", "calculator", "paint")
-            apps._find_window = lambda name: SimpleNamespace(hwnd=101, title=name, process=name) if name.lower() in ("notepad", "calculator", "paint") else None
-            win32_windows.focus_window = lambda hwnd: hwnd == 101
-            apps._foreground_window_info = lambda: (101, "Notepad")
-            ui_automation.list_controls = lambda w: type("R", (), {"ok": True, "message": "ok", "data": {"controls": ["OK", "Cancel", "Delete"]}})()
-            ui_automation.click_control = lambda w, c, allow_destructive=False: type("R", (), {"ok": True, "verified": True, "message": "ok", "data": {}})()
-            ui_automation.type_into_control = lambda w, c, t: type("R", (), {"ok": True, "verified": True, "message": "ok", "data": {}})()
-            apps.inspect_target = lambda w: {"process": f"{w.lower()}.exe", "title": w, "hwnd": 101} if str(w).lower() in ("notepad", "calculator") else None
+            drivers.set_driver(DeskDriver())
             try:
                 return fn(ctx)
             finally:
-                (app_launcher.open_app, win32_windows.focus_window, apps._foreground_window_info, apps._find_window,
-                 ui_automation.list_controls, ui_automation.click_control, ui_automation.type_into_control,
-                 apps.inspect_target) = orig
+                drivers.set_driver(None)
         return _chk
 
+    def _app(tool, **args):
+        return WindowsAdapter().call(AgentAction("windows", tool, args))
+
     cases.extend([
-        _app_case("app_open_notepad", "open Notepad", _with_mock_apps(lambda c: (apps.open_app("Notepad")["verified"], "opened"))),
-        _app_case("app_open_calc", "open Calculator", _with_mock_apps(lambda c: (apps.open_app("Calculator")["verified"], "opened"))),
-        _app_case("app_open_paint", "open Paint", _with_mock_apps(lambda c: (apps.open_app("Paint")["verified"], "opened"))),
+        _app_case("app_open_notepad", "open Notepad", _with_mock_apps(lambda c: (_app("app_open", app="Notepad").data.get("verified") is True, "opened"))),
+        _app_case("app_open_calc", "open Calculator", _with_mock_apps(lambda c: (_app("app_open", app="Calculator").data.get("verified") is True, "opened"))),
+        _app_case("app_open_paint", "open Paint", _with_mock_apps(lambda c: (_app("app_open", app="Paint").data.get("verified") is True, "opened"))),
         _app_case("app_open_missing", "open UnknownApp", _with_mock_apps(lambda c: (not WindowsAdapter().call(AgentAction("windows", "app_open", {"app": "UnknownApp"})).ok, "failed"))),
-        _app_case("app_focus_notepad", "focus Notepad", _with_mock_apps(lambda c: (apps.focus_app("Notepad")["focused"], "focused"))),
+        _app_case("app_focus_notepad", "focus Notepad", _with_mock_apps(lambda c: (_app("app_focus", app="Notepad").ok, "focused"))),
         _app_case("app_focus_missing", "focus UnknownApp", _with_mock_apps(lambda c: (not WindowsAdapter().call(AgentAction("windows", "app_focus", {"app": "UnknownApp"})).ok, "failed"))),
-        _app_case("app_controls_list", "list controls in Notepad", _with_mock_apps(lambda c: (apps.app_controls("Notepad")["count"] == 3, "listed"))),
-        _app_case("app_type_text", "type hello in Notepad", _with_mock_apps(lambda c: (apps.app_type("Notepad", "Editor", "hello")["verified"], "typed"))),
+        _app_case("app_controls_list", "list controls in Notepad", _with_mock_apps(lambda c: (_app("app_controls", window="Notepad").data["count"] == 3, "listed"))),
+        _app_case("app_type_text", "type hello in Notepad", _with_mock_apps(lambda c: (_app("app_type", window="Notepad", control="Editor", text="hello").data.get("verified") is True, "typed"))),
         _app_case("app_click_safe", "click OK in Notepad", _with_mock_apps(lambda c: (not classify(AgentAction("windows", "app_click", {"window": "Notepad", "control": "OK"}), policy=AgentPolicy(desktop_needs_approval=False)).needs_approval, "safe"))),
         _app_case("app_click_risky_asks", "click Delete in Notepad", _with_mock_apps(lambda c: (classify(AgentAction("windows", "app_click", {"window": "Notepad", "control": "Delete"}), policy=AgentPolicy()).needs_approval, "asks"))),
         _app_case("app_close_asks", "close Notepad", _with_mock_apps(lambda c: (classify(AgentAction("windows", "app_close", {"app": "Notepad"}), policy=AgentPolicy()).needs_approval, "asks"))),

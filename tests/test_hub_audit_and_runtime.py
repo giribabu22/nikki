@@ -87,7 +87,7 @@ def test_the_runtime_section_shows_what_runs_where(section):
     assert "nikki-smollm2-360m-instruct-q8_0 answers first" in s.chat_row.sub.text()
     assert "qwen2.5:3b plans tool calls" in s.tools_row.sub.text()
     assert s.tools_combo.currentText() == "qwen2.5:3b · 1.8 GB"
-    assert "8 GB RAM: one model loaded at a time, tool models up to 2.4 GB" in s.memory_row.sub.text()
+    assert "8 GB RAM: tool models up to 2.4 GB" in s.memory_row.sub.text()
     assert s.memory_combo.currentIndex() == 0
     assert s.servers_row.sub.text().startswith("Windows idle.")
 
@@ -106,6 +106,6 @@ def test_the_memory_mode_is_saved(section):
     assert saved[-1] == ("NIKKI_LOW_MEMORY", "false")
 
 
-def test_no_tools_model_says_what_to_add():
-    assert "Add Qwen 2.5" in rt.tools_line({"tools": "", "choices": []})
-    assert rt.chat_line({}) .startswith("Not ready yet")
+def test_without_a_tools_model_the_chat_brain_is_named():
+    assert "chat brain" in rt.tools_line({"tools": "", "choices": []})
+    assert rt.chat_line({}) .startswith("No brain connected yet")

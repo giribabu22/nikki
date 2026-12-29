@@ -9,7 +9,7 @@ from typing import Any, Callable, Iterable, Mapping, Optional
 
 from nikki.agent import net_guard, results, tool_registry, window_guard
 from nikki.agent.approvals import Outcome
-from nikki.agent.policy import ELEMENT_TOOLS, SUBMIT_TOOLS, PolicyContext, _user_browser_mode, classify
+from nikki.agent.policy import ELEMENT_TOOLS, SUBMIT_TOOLS, PolicyContext, classify
 from nikki.agent.schemas import (
     ActionClass,
     ActionRequest,
@@ -22,7 +22,7 @@ from nikki.agent.schemas import (
 from nikki.core.mcp.server_config import bundled_provider
 
 MOUSE_TOOLS = frozenset({
-    "mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll", "mouse_move",
+    "mouse_click", "mouse_double_click", "mouse_drag", "draw_strokes", "mouse_scroll", "mouse_move",
     "mouse_right_click", "mouse_triple_click", "app_scroll",
 })
 _PREFLIGHT_EXEMPT = frozenset({"app_open", "app_focus", "list_windows", "window_manage"})
@@ -154,7 +154,8 @@ def _blocked_window(adapter: Any, action: AgentAction,
             windows = list(in_reach(action))
         else:
             windows = [] if names else [window_guard.foreground_window()]
-        if element:
+        on_a_checked_page = bool(windows) and action.tool.startswith("mybrowser_") and bool((element or {}).get("ref"))
+        if element and not on_a_checked_page:
             windows.append({**element, "process": element.get("process") or element.get("type")})
         return window_guard.first_blocked(names, windows)
     except Exception:
@@ -232,8 +233,7 @@ def run_action(
                              code=denial.code, **base)
 
     is_browser = tool.startswith("mybrowser_")
-    is_uia_browser = is_browser and _user_browser_mode() == "uia"
-    guarded = is_uia_browser if is_browser else tool.startswith(_WINDOW_TOOL_PREFIXES) or bool(args.get("window"))
+    guarded = is_browser or tool.startswith(_WINDOW_TOOL_PREFIXES) or tool in ("paste_text", "run_steps") or bool(args.get("window"))
     element = None
 
     def blocked_window() -> Optional[window_guard.SensitiveStatus]:
@@ -257,15 +257,16 @@ def run_action(
 
     point_tool = tool in getattr(adapter, "point_tools", ())
     rust_pointer_tool = (
-        tool in ("app_scroll", "mouse_move", "mouse_drag", "mouse_scroll")
+        tool in ("app_scroll", "mouse_move", "mouse_drag", "draw_strokes", "mouse_scroll", "paste_text", "run_steps")
         and getattr(get_driver(), "name", "") == "rust"
     )
     bind_point_target = point_tool or rust_pointer_tool
     app_scroll_no_coords = (
         rust_pointer_tool
-        and tool == "app_scroll"
-        and args.get("x") is None
-        and args.get("y") is None
+        and (
+            tool == "paste_text"
+            or (tool == "app_scroll" and args.get("x") is None and args.get("y") is None)
+        )
     )
     state_tool = tool == "app_click" and "desired_state" in args
     if state_tool and (not inspect_elements or not hasattr(adapter, "inspect_state")):
@@ -312,7 +313,7 @@ def run_action(
         if (
             status is not None
             and tool not in _PREFLIGHT_EXEMPT
-            and (status.blocked or (is_uia_browser and getattr(status, "category", "") == "private_browsing"))
+            and (status.blocked or (is_browser and getattr(status, "category", "") == "private_browsing"))
         ):
             return _refuse_window(store, status, base)
     if unsafe is not None:

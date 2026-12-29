@@ -2,8 +2,7 @@
 
 Accessibility Mode is a named, persisted feature (`data/accessibility.json`)
 built for hands-free desktop & web use:
-  - Large-Target Mode: enlarges UI targets, speech/calibration overlays, and
-    clickable links/buttons in the active Playwright browsing page.
+  - Large-Target Mode: enlarges UI targets, and speech/calibration overlays.
   - Head/Gaze Calibration Wizard (`ui_accessibility_wizard.py`): guides the user
     through recentering, sensitivity presets, large-target hit verification, and
     5-point eye calibration.
@@ -37,22 +36,6 @@ def target_hit_radius_px(large_target: bool) -> int:
 
 def ui_font_point_size(base_pt: int, large_target: bool) -> int:
     return round(base_pt * 1.35) if large_target else base_pt
-
-
-def large_target_css() -> str:
-    """CSS injected into Playwright browsing pages when Large-Target Mode is on."""
-    return """
-    a, button, input[type="button"], input[type="submit"], [role="button"], [role="link"] {
-        min-height: 44px !important;
-        padding: 8px 12px !important;
-        line-height: 1.4 !important;
-        border-radius: 6px !important;
-    }
-    a:focus, button:focus, input:focus, [role="button"]:focus, [role="link"]:focus {
-        outline: 3px solid #ff8c00 !important;
-        outline-offset: 2px !important;
-    }
-    """.strip()
 
 
 class AccessibilitySettings:

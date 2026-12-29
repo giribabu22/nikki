@@ -39,7 +39,6 @@ _RUNTIME_ALLOWED_KEYS = frozenset({
     "preferred",
     "low_memory",
     "low_memory_setting",
-    "external_ollama",
     "ram_gb",
     "ceiling_gb",
     "cloud_escalate",
@@ -157,9 +156,9 @@ def _runtime_info(runtime_getter: Callable[[], Any] | None) -> tuple[dict[str, A
         if runtime_getter is not None:
             raw = runtime_getter()
         else:
-            from nikki.ai import smol_brain
+            from nikki.ai import ollama_client
 
-            raw = smol_brain.runtime_summary()
+            raw = ollama_client.runtime_summary()
     except Exception:
         return {"available": False}, False
     if not isinstance(raw, Mapping):

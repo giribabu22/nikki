@@ -55,16 +55,27 @@ def test_setting_a_reminder_is_announced(setup):
     assert bus.named("action_done") == [{"intent": "set_reminder", "detail": "stretch", "ok": True}]
 
 
-def test_opening_an_app_reports_success_or_failure(setup, monkeypatch):
+def test_opening_an_app_is_announced_only_once_its_window_is_seen(setup, monkeypatch, engine):
+    from nikki.agent.agent_common import AgentError
+
     state, bus, _ = setup
+    spoken = []
+    monkeypatch.setattr(commands.tts, "say", lambda text, **_kw: spoken.append(text))
     monkeypatch.setattr(commands.app_launcher, "open_common_folder", lambda _t: False)
-    monkeypatch.setattr(commands.app_launcher, "open_app", lambda target: target == "chrome")
+    windows = []
+    window = {"hwnd": 7, "pid": 70, "title": "New Tab - Google Chrome", "process": "chrome", "process_name": "chrome.exe"}
+    engine.list_windows = lambda *a, **k: {"windows": list(windows), "count": len(windows)}
+    engine.open_app = lambda app, **_kw: windows.append(window) or {"sent": True, "verified": False, "app": app}
     commands.handle("open chrome", None, state)
-    commands.handle("open nonexistentapp", None, state)
-    assert bus.named("action_done") == [
-        {"intent": "open_app", "detail": "chrome", "ok": True},
-        {"intent": "open_app", "detail": "nonexistentapp", "ok": False},
-    ]
+    assert [(e["intent"].lower(), e["ok"]) for e in bus.named("action_done")] == [("open_app", True)]
+
+    def missing(app, **_kw):
+        raise AgentError("target_not_found", "No exact installed application match.")
+
+    engine.open_app = missing
+    commands.handle("open notepad", None, state)
+    assert "couldn't find an installed app" in spoken[-1]
+    assert len(bus.named("action_done")) == 1
 
 
 def test_game_results_carry_the_game_name(setup, monkeypatch):

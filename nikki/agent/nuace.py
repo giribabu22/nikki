@@ -8,7 +8,8 @@ from dataclasses import asdict, dataclass
 from enum import Enum
 
 from nikki.agent import gateway
-from nikki.agent.browser_session import AgentError
+from nikki.agent.agent_common import AgentError
+from nikki.agent.dialog_guard import detect_dialog
 from nikki.agent.schemas import PlanStep, TaskStatus, Verdict
 
 
@@ -18,6 +19,10 @@ class Blocked(Exception):
 
 class Pending(Exception):
     """The observation is incomplete. Only another read is safe."""
+
+    def __init__(self, message: str = "", *, reason: str = "") -> None:
+        super().__init__(message)
+        self.reason = str(reason or "")
 
 
 class Phase(str, Enum):
@@ -87,6 +92,7 @@ class Proposal:
 def structural_view(data):
     """Allowlist trace fields. Even control names and IDs can contain secrets."""
     win = data.get("active_window") or {}
+    dialog = detect_dialog(data)
     return {
         "application": "Paint" if win.get("process", "").lower() == "mspaint.exe" else "other",
         "window_rect": win.get("rect"),
@@ -97,6 +103,8 @@ def structural_view(data):
         ],
         "ocr_boxes": len(data.get("ocr_boxes", ())),
         "detections": len(data.get("detections", ())),
+        "is_modal": bool(dialog["is_modal"]),
+        "modal_kind": dialog["kind"],
         "screenshot_ref": None,
         "image_size": data.get("screenshot_size"),
     }
@@ -115,6 +123,19 @@ class AdaptiveTask:
         self.last_capture = 0
         self.started = time.monotonic()
         self.cpu = time.process_time()
+        # P0.5: compact timing metrics persisted in task trace / plan
+        self._perf = {
+            "obs_ms": 0.0,
+            "capture_ms": 0.0,
+            "uia_ms": 0.0,
+            "act_ms": 0.0,
+            "llm_ms": 0.0,
+            "verify_ms": 0.0,
+            "n_obs": 0,
+            "n_shots": 0,
+            "n_llm_calls": 0,
+        }
+        self._last_capture_data: dict | None = None
         self.trace = {
             "version": 1,
             "os": platform.system(),
@@ -128,6 +149,7 @@ class AdaptiveTask:
             "inference_s": 0.0,
             "incorrect_clicks": None,
             "unnecessary_actions": None,
+            "perf": self._perf,
         }
         self.move(P.TASK_UNDERSTANDING)
 
@@ -148,8 +170,20 @@ class AdaptiveTask:
             callable(getattr(self.driver, method, None)) for method in ("adaptive_scene", "check_target")
         ):
             raise Blocked(f"No adaptive desktop observation on {self.driver.name}.")
+        if hasattr(skill, "native_coords"):
+            skill.native_coords = self.driver.name == "rust"
         self.steps = [PlanStep(node.id, node.expected, self.driver.name) for node in skill.graph]
         return self.steps
+
+    def _release_shot(self, data):
+        shot_path = (data or {}).get("screenshot_path") if isinstance(data, dict) else None
+        if shot_path:
+            try:
+                from pathlib import Path
+
+                Path(str(shot_path)).unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def capture(self):
         denial = gateway.tool_denial("app_snapshot" if self.skill.started else "list_windows")
@@ -163,11 +197,23 @@ class AdaptiveTask:
                 raise Pending("The application changed during observation.") from exc
             raise Blocked(f"Desktop observation failed ({exc.code}).") from exc
         finally:
-            self.trace["observation_s"] += time.monotonic() - start
+            dt = time.monotonic() - start
+            self.trace["observation_s"] += dt
+            self._perf["obs_ms"] += dt * 1000.0
+            self._perf["n_obs"] += 1
         captured = data.get("captured_at", 0)
         if captured <= self.last_capture or not 0 <= time.time() - captured <= 8:
+            self._release_shot(data)
             raise Pending("The desktop snapshot was stale.")
         self.last_capture = captured
+        if data.get("screenshot_path") or data.get("screenshot_b64"):
+            self._perf["n_shots"] += 1
+        self._perf["capture_ms"] += float(data.get("capture_ms") or 0.0)
+        self._perf["uia_ms"] += float(data.get("uia_ms") or 0.0)
+        prev = self._last_capture_data
+        if prev is not None and prev is not data:
+            self._release_shot(prev)
+        self._last_capture_data = data
         return data
 
     def recover(self, reason):
@@ -175,13 +221,47 @@ class AdaptiveTask:
         if self.trace["recoveries"] >= self.retries:
             raise Blocked(f"Recovery budget exhausted. {reason}")
         self.trace["recoveries"] += 1
+        recovery = "observe again"
+        if self._try_refocus_pinned(reason):
+            recovery = "refocused pinned window"
         self.trace["events"].append(
-            {"decision": "UNEXPECTED_STATE", "reason": str(reason), "recovery": "observe again"}
+            {"decision": "UNEXPECTED_STATE", "reason": str(reason), "recovery": recovery}
         )
+
+    def _try_refocus_pinned(self, reason) -> bool:
+        """Best-effort refocus of the already-approved window when another non-protected app stole focus."""
+        if getattr(reason, "reason", "") != "not_foreground":
+            return False
+        main = getattr(self.skill, "main", None)
+        focus = getattr(self.driver, "focus", None)
+        if not main or not callable(focus):
+            return False
+        pid, hwnd = int(main[0]), int(main[1])
+        try:
+            from nikki.agent import window_guard
+
+            front = window_guard.foreground_window()
+            if front and window_guard.classify_window(front, block_private=True).blocked:
+                return False
+            if self.driver.name == "rust":
+                res = focus(str(hwnd), expected_hwnd=hwnd, expected_pid=pid)
+            else:
+                res = focus(str(hwnd))
+            return bool(isinstance(res, dict) and res.get("verified"))
+        except Exception:
+            return False
 
     def select(self):
         self.move(P.OBSERVING)
         data = self.capture()
+        dialog = detect_dialog(data)
+        if dialog["is_modal"]:
+            self.emit(
+                "modal_detected",
+                is_modal=True,
+                kind=dialog["kind"],
+                auto_dismiss_allowed=bool(dialog["auto_dismiss_allowed"]),
+            )
         self.move(P.REASONING)
         action = self.skill.choose(data)
         self.move(P.ACTION_SELECTION)
@@ -216,6 +296,14 @@ class AdaptiveTask:
             points = ()
             if action.tool == "mouse_drag":
                 points = ((args["x1"], args["y1"]), (args["x2"], args["y2"]))
+            elif action.tool == "draw_strokes":
+                points = tuple(
+                    (int(pt[0]), int(pt[1]))
+                    for s in (args.get("strokes") or ())
+                    for pt in (s.get("points") or ())
+                )
+            elif action.tool == "mouse_click" and "x" in args and "y" in args:
+                points = ((args["x"], args["y"]),)
             try:
                 self.driver.check_target(args["window"], action.target[1], points)
             except AgentError as exc:
@@ -230,7 +318,9 @@ class AdaptiveTask:
                 data = self.capture()
                 self.move(P.VERIFYING)
                 self.event["actual"] = structural_view(data)
+                t_v0 = time.monotonic()
                 finished = self.skill.verify(action, data, outcome)
+                self._perf["verify_ms"] += (time.monotonic() - t_v0) * 1000.0
                 break
             except Pending as exc:
                 self.recover(exc)
@@ -249,6 +339,8 @@ class AdaptiveTask:
             outcome.data["window_ready"] = True
 
     def finish(self, status, verdict):
+        self._release_shot(self._last_capture_data)
+        self._last_capture_data = None
         if self.phase in _NEXT:
             self.move({TaskStatus.COMPLETED: P.COMPLETED, TaskStatus.CANCELLED: P.CANCELLED}.get(status, P.FAILED))
         if status != TaskStatus.COMPLETED:
@@ -270,6 +362,7 @@ class AdaptiveTask:
             elapsed_s=time.monotonic() - self.started,
             cpu_s=time.process_time() - self.cpu,
             inference_s=getattr(self.skill, "inference_s", 0.0),
+            perf={k: round(v, 2) if isinstance(v, float) else v for k, v in self._perf.items()},
         )
         try:
             import psutil

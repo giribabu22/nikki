@@ -974,10 +974,8 @@ knows you.
   fuzzy-matches spoken app names against your indexed Start Menu shortcuts,
   plus a fixed set of common folders (Downloads/Documents/Desktop/...).
 - **Web & media** ([nikki/automation/web_actions.py](../nikki/automation/web_actions.py),
-  [nikki/automation/browser.py](../nikki/automation/browser.py)) — YouTube search/play (reuses one
-  tracked tab, comments after a few songs), Google Meet auto-join, book
-  search — via a persistent Playwright browser profile so logins survive
-  restarts, same as staying signed into a normal browser.
+  [nikki/agent/open_browser.py](../nikki/agent/open_browser.py)) — YouTube search/play, Google Meet
+  auto-join, book search — in the browser the user has open, driven by the Rust engine.
 - **Information** ([nikki/companion/info.py](../nikki/companion/info.py)) — weather, "who is X"
   (Wikipedia), time in a city, news headlines, translation, dictionary
   definitions, opening any website by name.

@@ -38,7 +38,7 @@ Tick each line; write the failing step number in the notes at the bottom.
 
 ## Web tasks (off by default)
 17. [ ] Hub > Permissions: turn on "Do web tasks for me". Say "research the
-    best budget headphones". A separate Edge window opens, the task chip
+    best budget headphones". A new tab opens in your browser, the task chip
     shows progress, and she answers with the pages she used.
 18. [ ] Say "use your browser to fill in the pizza order form on
     httpbin.org/forms/post with the name Sam and send it". She fills it,
@@ -47,8 +47,8 @@ Tick each line; write the failing step number in the notes at the bottom.
     stops it; "carry on" resumes; "stop the task" ends it and the chip goes.
 20. [ ] Hub > Tasks shows each step of the last task and it appears under
     history.
-21. [ ] Packaged build only: delete `.browser_profile-agent` next to the app,
-    then repeat step 17. It works on the clean profile.
+21. [ ] Packaged build only: `nikki-ctl.exe` is in the app folder, and step 17
+    works with it.
 
 ## End
 22. [ ] Quit from the menu. The process is gone from Task Manager within 5 s.

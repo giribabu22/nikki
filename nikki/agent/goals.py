@@ -113,14 +113,14 @@ def _try_file_goal(text: str) -> Optional[Goal]:
     return None
 
 
-def _classify_with_smol(text: str, classifier: Optional[Callable[[str], Optional[str]]] = None) -> str:
+def _classify_with_local_brain(text: str, classifier: Optional[Callable[[str], Optional[str]]] = None) -> str:
     if classifier is not None:
         verdict = (classifier(text) or "").strip().lower()
         return verdict if verdict in ("chat", "do", "ask") else "chat"
     try:
-        from nikki.ai import llm, smol_brain
+        from nikki.ai import llm, local_brain
 
-        if not smol_brain.ready():
+        if not local_brain.ready():
             return "chat"
         reply = llm.chat(
             [
@@ -185,7 +185,7 @@ def parse(
         return Goal(domain=domain, kind="do", raw=raw, text=cleaned, source="rule")
 
     if allow_llm:
-        verdict = _classify_with_smol(raw, classifier=classifier)
+        verdict = _classify_with_local_brain(raw, classifier=classifier)
         if verdict == "do":
             return Goal(domain="general", kind="do", raw=raw, text=cleaned, source="classifier")
         if verdict == "ask":

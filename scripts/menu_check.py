@@ -3,7 +3,7 @@
   python scripts/menu_check.py .
   NIKKI_UI_AUTOMATION=true python scripts/menu_check.py .   (Inside Apps in its "on" state)
 
-Real BrowserWorker + Bubble (never started: no mic loop, no background
+Real CommandWorker + Bubble (never started: no mic loop, no background
 threads), temp data dir, no AI key, no voice. Modal dialogs return at once;
 anything that would open a browser, hit the network, use the camera or quit
 is recorded instead of run. Entries that start the camera (gesture control,
@@ -64,7 +64,7 @@ from nikki.ui import bubble as ui
 from nikki.avatar import sprites
 from nikki.core.bus import EventBus
 
-worker = ui.BrowserWorker(EventBus())
+worker = ui.CommandWorker(EventBus())
 sprites.set_skin(worker.state.appearance.skin_name)
 submitted = []
 worker.submit_command = submitted.append

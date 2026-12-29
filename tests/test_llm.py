@@ -668,14 +668,6 @@ def test_chat_stream_does_not_fallback_after_yielding_tokens(monkeypatch):
     assert opened == ["m1"]
 
 
-def test_small_system_prompt_has_companion_no_trope_and_hinglish_rules():
-    prompt = llm._SMALL_SYSTEM_PROMPT.lower()
-    assert "how can i help you" in prompt
-    assert "hinglish" in prompt
-    assert "tired" in prompt or "down" in prompt
-    assert len(llm._SMALL_SYSTEM_PROMPT) < len(llm._SYSTEM_PROMPT)
-
-
 def test_unified_emotion_inference_and_normalization():
     from nikki.ai import moods
 
@@ -994,3 +986,30 @@ def test_retry_backoff_sleep_capped_by_remaining_deadline(monkeypatch):
         assert sleeps[0] < llm._RETRY_BACKOFF_S
         assert calls == ["m1"]
         assert any(kw.get("status") == "deadline_exceeded" for _a, kw in logs)
+
+
+def test_chat_forwards_response_format_and_falls_back_on_400(monkeypatch):
+    _clear_env(monkeypatch)
+    monkeypatch.setenv("NIKKI_LLM_API_KEY", "sk-test")
+    payloads = []
+
+    def _post(*args, **kwargs):
+        payloads.append(dict(kwargs["json"]))
+        if len(payloads) == 1:
+            resp = requests.Response()
+            resp.status_code = 400
+            raise requests.HTTPError("unsupported response_format", response=resp)
+        return _FakeResponse({"choices": [{"message": {"content": '{"strokes": []}'}}]})
+
+    monkeypatch.setattr(requests, "post", _post)
+    out = llm.chat(
+        [{"role": "user", "content": "return json"}],
+        max_tokens=200,
+        temperature=0.2,
+        work=True,
+        response_format={"type": "json_object"},
+    )
+    assert out == '{"strokes": []}'
+    assert len(payloads) == 2
+    assert payloads[0]["response_format"] == {"type": "json_object"}
+    assert "response_format" not in payloads[1]

@@ -258,7 +258,7 @@ def test_sensitive_window_preflight_publishes_and_blocks_password_manager(skydiv
 
 
 def test_undo_last_supports_file_browser_desktop_and_blocks_unsafe(skydive_env, monkeypatch):
-    from nikki.agent import apps
+    from nikki.agent import drivers
     from nikki.agent.adapters import WindowsAdapter
 
     home = skydive_env.tmp_path / "home"
@@ -318,7 +318,8 @@ def test_undo_last_supports_file_browser_desktop_and_blocks_unsafe(skydive_env, 
     # 3. Desktop app_type followed by read-only app_snapshot -> still undoes app_type via ctrl+z
     monkeypatch.setenv("NIKKI_SENSITIVE_WINDOW_PREFLIGHT", "false")
     hotkeys = []
-    monkeypatch.setattr(apps, "app_hotkey", lambda win, keys: hotkeys.append((win, keys)) or {"sent": True, "verified": True})
+    drivers.set_driver(SimpleNamespace(
+        hotkey=lambda win, keys: hotkeys.append((win, keys)) or {"sent": True, "verified": True}))
     runner_dt = skydive_env.make_runner(
         Script(
             call("app_type", window="Notepad", control="Edit", text="hello"),

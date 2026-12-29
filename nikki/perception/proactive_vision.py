@@ -134,6 +134,34 @@ def _blocked_foreground() -> bool:
         return True
 
 
+def capture_via_rust(max_edge: int = 1280) -> tuple[bytes, dict] | None:
+    """Fast `PrintWindow`-only capture via `nikki-ctl` when `native` backend is opted in.
+
+    Returns `(image_bytes, meta)` with `dhash`, `unchanged`, `dirty_regions`, `encoding`,
+    and `guard_mode`, or `None` if native backend is not active or capture refused.
+    """
+    try:
+        from pathlib import Path
+        from nikki.agent import drivers
+        from nikki.agent.drivers.rust_ctl import _cleanup_shot_file, default_shot_dir
+
+        if not drivers.native_selected():
+            return None
+        drv = drivers.get_driver()
+        shot_dir = default_shot_dir()
+        meta = drv.screenshot("", mode="auto_file", out_dir=str(shot_dir), max_edge=int(max_edge))
+        shot_path = str(meta.get("path") or "")
+        if not shot_path:
+            return None
+        try:
+            data = Path(shot_path).read_bytes()
+        finally:
+            _cleanup_shot_file(shot_path)
+        return (data, meta) if data else None
+    except Exception:
+        return None
+
+
 def capture_screen_jpeg() -> bytes:
     """A JPEG of the window you're working in, or b"" when no safe window
     could be found or captured."""

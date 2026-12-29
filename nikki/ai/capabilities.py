@@ -272,23 +272,3 @@ def chat_note(text: str) -> str:
     if fitting:
         note += " Abilities that fit this message: " + "; ".join(a.line() for a in fitting) + "."
     return note + NOTE_END
-
-
-def lite_note(text: str) -> str:
-    """The same for a tiny model: the areas by name and at most two fitting
-    abilities in plain words."""
-    areas = sorted({a.category for a in abilities()})
-    note = f" You can help on this PC with: {', '.join(areas).lower()}."
-    fitting = relevant(text, 2)
-    if fitting:
-        note += " For this message you could: " + "; ".join(a.description.rstrip(".").lower() for a in fitting) + "."
-    return note + " Only claim these."
-
-
-def lighten(system: str, text: str) -> str:
-    """`system` with the full abilities note swapped for the lite one."""
-    start = system.find(NOTE_START)
-    end = system.find(NOTE_END, start) if start >= 0 else -1
-    if start < 0 or end < 0:
-        return system
-    return system[:start] + lite_note(text) + system[end + len(NOTE_END):]

@@ -14,16 +14,14 @@ import json
 import sys
 import textwrap
 import threading
-import time
 from pathlib import Path
 
 import pytest
 
 from nikki.agent import drivers
-from nikki.agent.browser_session import AgentError
-from nikki.agent.drivers.base import DRIVER_OPERATIONS, ComputerDriver, NotSupported, Observation
+from nikki.agent.agent_common import AgentError
+from nikki.agent.drivers.base import DRIVER_OPERATIONS, ComputerDriver, Observation
 from nikki.agent.drivers.rust_ctl import (
-    BACKEND_ENV,
     MAX_EXPECTED_NAME_LEN,
     MAX_EXPECTED_ROLE_LEN,
     MAX_TAB_QUERY_LEN,
@@ -34,7 +32,6 @@ from nikki.agent.drivers.rust_ctl import (
     _validate_args,
     default_sidecar_path,
 )
-from nikki.agent.schemas import AgentAction
 
 MOCK_SIDECAR = textwrap.dedent(
     """
@@ -362,36 +359,15 @@ def _reset_driver():
     drivers.set_driver(None)
 
 
-def test_backend_selection_is_explicit(monkeypatch, tmp_path: Path):
+def test_windows_always_uses_the_rust_engine(monkeypatch, tmp_path: Path):
     from nikki.agent.drivers import rust_ctl
 
-    monkeypatch.delenv(BACKEND_ENV, raising=False)
-    assert drivers.selected_backend() == "python"
-    assert drivers.make_driver("win32").name == "windows"
-
-    # Even when a sidecar binary exists (including debug builds), default stays python.
-    fake_exe = tmp_path / "nikki-ctl.exe"
-    fake_exe.write_bytes(b"")
-    monkeypatch.setenv(rust_ctl.PATH_ENV, str(fake_exe))
-    assert drivers.selected_backend() == "python"
-    assert drivers.make_driver("win32").name == "windows"
-
     monkeypatch.setenv(rust_ctl.PATH_ENV, str(tmp_path / "absent.exe"))
-    assert drivers.selected_backend() == "python"
-    assert drivers.make_driver("win32").name == "windows"
-    monkeypatch.delenv(rust_ctl.PATH_ENV, raising=False)
-
-    monkeypatch.setenv(BACKEND_ENV, "python")
-    assert drivers.make_driver("win32").name == "windows"
-
-    monkeypatch.setenv(BACKEND_ENV, "native")
     drv = drivers.make_driver("win32")
-    assert isinstance(drv, RustControlDriver)
-    assert drv.name == "rust"
-
-    monkeypatch.setenv(BACKEND_ENV, "bogus")
-    with pytest.raises(ValueError, match="Unknown NIKKI_COMPUTER_BACKEND"):
-        drivers.make_driver("win32")
+    assert isinstance(drv, RustControlDriver) and drv.name == "rust"
+    assert drv.available is False
+    for platform in ("darwin", "linux"):
+        assert drivers.make_driver(platform).name != "rust"
 
 
 def test_missing_binary_fails_loudly_without_silent_fallback(tmp_path: Path):
@@ -938,11 +914,56 @@ def test_gateway_still_blocks_rust_driver_without_permission(monkeypatch, mock_s
     assert not client.is_running
 
 
-@pytest.mark.skipif(
-    sys.platform != "win32" or not default_sidecar_path().is_file(),
-    reason="Compiled native/nikki-ctl binary not present",
-)
+def test_draw_strokes_validation_and_skip_observe_when_pinned(mock_script: Path):
+    from nikki.agent.drivers.rust_ctl import _validate_args
+
+    valid = _validate_args("native_action", {
+        "hwnd": 123,
+        "pid": 456,
+        "action": {"kind": "draw_strokes", "strokes": [{"points": [[10, 20], [30, 40]]}], "restore_cursor": False},
+    })
+    assert valid["action"]["kind"] == "draw_strokes"
+    assert valid["action"]["strokes"] == [{"points": [[10, 20], [30, 40]]}]
+
+    with pytest.raises(AgentError) as exc:
+        _validate_args("native_action", {
+            "hwnd": 123,
+            "pid": 456,
+            "action": {"kind": "draw_strokes", "strokes": []},
+        })
+    assert exc.value.code == "invalid_args"
+
+    with pytest.raises(AgentError) as exc2:
+        _validate_args("native_action", {
+            "hwnd": 123,
+            "pid": 456,
+            "action": {"kind": "draw_strokes", "strokes": [{"points": [[10, 20]]}]},
+        })
+    assert exc2.value.code == "invalid_args"
+
+    # P1.5: pinned _native() skips observe(max_nodes=1)
+    ops = []
+
+    class _FakeClient:
+        restart_epoch = 1
+
+        def call(self, op, args, **_kw):
+            ops.append((op, args))
+            return {"strokes_sent": 1, "points_sent": 2, "duration_ms": 5}
+
+    drv = RustControlDriver(client=_FakeClient())
+    res = drv.draw_strokes([{"points": [[10, 20], [30, 40]]}], "Paint", expected_hwnd=123, expected_pid=456)
+    assert res["strokes_sent"] == 1
+    assert [op for op, _ in ops] == ["native_action"]
+
+
+def _need_live_sidecar():
+    if sys.platform != "win32" or not default_sidecar_path().is_file():
+        pytest.skip("needs the compiled nikki-ctl and NIKKI_UI_LIVE_TESTS=1")
+
+
 def test_live_nikki_ctl_read_only_smoke():
+    _need_live_sidecar()
     drv = RustControlDriver()
     try:
         pong = drv.ping(timeout_s=2.5)
@@ -1014,12 +1035,9 @@ def test_live_nikki_ctl_read_only_smoke():
     assert not drv.client.is_running
 
 
-@pytest.mark.skipif(
-    sys.platform != "win32" or not default_sidecar_path().is_file(),
-    reason="Compiled native/nikki-ctl binary not present",
-)
 def test_live_nikki_ctl_rejects_disallowed_ops():
     """Bypass Python validation to verify the compiled binary itself refuses shell_exec/run_steps."""
+    _need_live_sidecar()
     import subprocess
 
     exe = default_sidecar_path()

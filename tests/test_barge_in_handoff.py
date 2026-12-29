@@ -222,7 +222,7 @@ def test_the_next_listen_uses_the_waiting_audio(monkeypatch):
     monkeypatch.setattr(vi, "claim_handoff", lambda: marker)
     calls = []
     monkeypatch.setattr(bubble.stt, "listen", lambda **kw: calls.append(kw) or "make it friday")
-    worker = bubble.BrowserWorker.__new__(bubble.BrowserWorker)
+    worker = bubble.CommandWorker.__new__(bubble.CommandWorker)
     worker.bus = SimpleNamespace(publish=lambda *a, **k: None)
     worker.level_meter = SimpleNamespace(start=lambda: None, stop=lambda: None)
     worker.orchestrator = SimpleNamespace(trace=Trace())

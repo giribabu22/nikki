@@ -1,9 +1,7 @@
 """Supervised Python client for the `nikki-ctl.exe` Rust UIA sidecar.
 
-Selection is explicit via `NIKKI_COMPUTER_BACKEND`:
-  - `python` (default): existing `WindowsDriver`
-  - `native`: `RustControlDriver` (fails loudly if the binary is absent, crashes,
-    times out, or returns malformed data — never silently falls back to Python).
+This is Nikki's only desktop engine on Windows. It fails loudly if the binary is
+absent, crashes, times out, or returns malformed data.
 
 Operations implemented on `nikki-ctl` (protocol version 1):
   - `observe` (read-only bounded snapshot)
@@ -17,6 +15,9 @@ Operations implemented on `nikki-ctl` (protocol version 1):
   - `set_value` / `toggle` / `select` / `expand` / `focus` / `scroll` (verified UIA pattern actions; fail closed with `pattern_unavailable` when pattern unavailable)
   - `cv_wait_transition` (cancellable visual transition wait on non-blocked foreground window)
   - `native_action` (guarded Win32 focus/click/move/scroll/drag/type/hotkey/manage/clipboard/screenshot/screen_info/launch)
+  - staged `native_action` kinds: `browser` (tabs, history, zoom, navigate) and `find`, plus `system_key`
+  - `find_browser`, `read_page`, `page_input` (the browser window the user has open)
+  - `pointer` (the user's own gesture and hand control; never offered to a task)
   - `stop_release_inputs` (cancel active ops & emergency-release held inputs)
   - `ping` / `shutdown` (sidecar lifecycle)
 
@@ -31,6 +32,7 @@ from __future__ import annotations
 
 import asyncio
 import atexit
+import base64
 import collections
 import ctypes
 import json
@@ -38,6 +40,7 @@ import logging
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -45,7 +48,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
-from nikki.agent.browser_session import AgentError
+from nikki.agent.agent_common import AgentError
 from nikki.agent.drivers.base import DRIVER_OPERATIONS, ComputerDriver, NotSupported, Observation
 from nikki.core.child_env import child_env
 from nikki.core.redact import redact_text
@@ -53,7 +56,6 @@ from nikki.core.redact import redact_text
 log = logging.getLogger(__name__)
 
 PROTOCOL_VERSION = "1"
-BACKEND_ENV = "NIKKI_COMPUTER_BACKEND"
 PATH_ENV = "NIKKI_CTL_PATH"
 
 DEFAULT_TIMEOUT_S = 2.5
@@ -82,6 +84,10 @@ SHUTDOWN_WAIT_S = 1.0
 
 _ALLOWED_OPS = frozenset({
     "native_action",
+    "pointer",
+    "find_browser",
+    "read_page",
+    "page_input",
     "ping",
     "observe",
     "list_windows",
@@ -114,6 +120,44 @@ _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x0000_2000
 
 def _repo_root() -> Path:
     return Path(__file__).resolve().parents[3]
+
+
+def default_shot_dir() -> Path:
+    """Return a private temp directory for high-res file-mode captures."""
+    root = Path(tempfile.gettempdir()) / "nikki-shots"
+    root.mkdir(parents=True, exist_ok=True)
+    if root.is_symlink():
+        raise AgentError("invalid_args", "Screenshot directory must not be a symlink.")
+    return root
+
+
+def _cleanup_shot_file(path_str: str) -> None:
+    try:
+        if path_str:
+            Path(path_str).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _monitors_for_adaptive(rust_monitors: Any) -> list[dict[str, Any]]:
+    """Convert Rust `screen_info` monitors (`[gx, gy, lw, lh]`) to Paint's `[gx, gy, rx, by]` shape."""
+    out: list[dict[str, Any]] = []
+    for item in rust_monitors or ():
+        if not isinstance(item, Mapping):
+            continue
+        native = item.get("native_rect")
+        logical = item.get("logical_rect")
+        scale = item.get("scale")
+        if not (isinstance(native, list) and len(native) == 4 and isinstance(logical, list) and len(logical) == 4):
+            continue
+        gx, gy, lw, lh = logical
+        out.append({
+            **item,
+            "native_rect": list(native),
+            "logical_rect": [gx, gy, gx + lw, gy + lh],
+            "scale": float(scale or 1.0),
+        })
+    return out
 
 
 def default_sidecar_path() -> Path:
@@ -318,8 +362,312 @@ def _validate_target_args(op: str, clean: dict[str, Any]) -> dict[str, Any]:
 
 
 _TARGET_OPTIONAL_NATIVE_KINDS = frozenset({
-    "launch", "screen_info", "clipboard_read", "clipboard_write",
+    "launch", "screen_info", "clipboard_read", "clipboard_write", "clipboard_meta", "system_key",
+    "set_volume", "set_mute", "audio_state", "wait_window_event",
 })
+_MANAGE_WINDOW_ACTIONS = frozenset({
+    "minimize", "maximize", "restore", "close",
+    "snap_left", "snap_right",
+    "snap_top_left", "snap_top_right", "snap_bottom_left", "snap_bottom_right",
+    "center", "pin_top", "unpin_top",
+})
+_ACTIVATED_KINDS = frozenset({"click", "scroll", "drag", "draw_strokes", "type", "hotkey", "paste_text", "run_steps"})
+_STAGED_KINDS = frozenset({"browser", "find", "system_key", "run_steps"})
+_STAGED_TIMEOUT_S = 9.0
+_SCENE_FRESH_S = 8.0
+_ALLOWED_POINTER_MODIFIERS = frozenset({"ctrl", "shift", "alt"})
+_ALLOWED_MOUSE_BUTTONS = frozenset({"left", "right", "middle"})
+_RUN_STEPS_ALLOWED_KINDS = frozenset({
+    "click", "move", "drag", "draw_strokes", "scroll", "type", "hotkey",
+    "paste_text", "wait_ms", "wait_window_event", "focus", "manage",
+})
+MAX_PASTE_TEXT_BYTES = 64_000
+MAX_RUN_STEPS = 32
+MAX_WAIT_MS = 500
+_MAX_RELATIVE_DELTA = 100_000
+BROWSER_COMMANDS = frozenset({
+    "new_tab", "close_tab", "reopen_tab", "next_tab", "previous_tab", "reload", "back", "forward",
+    "zoom_in", "zoom_out", "zoom_reset", "navigate",
+})
+SYSTEM_KEYS = frozenset({
+    "volume_mute", "volume_down", "volume_up", "media_next", "media_previous", "media_stop", "media_play_pause",
+    "media_play", "media_pause",
+})
+PAGE_EVENTS = frozenset({"click", "double_click", "right_click", "hover", "type", "choose"})
+_PAGE_TIMEOUT_S = 8.0
+POINTER_EVENTS = frozenset({
+    "position", "move", "down", "up", "click", "right_click", "double_click", "scroll", "ctrl_down", "ctrl_up",
+})
+SCREENSHOT_MODES = frozenset({"inline_jpeg", "full_png_file", "full_jpeg_file", "auto_file"})
+_SCREENSHOT_OPTIONAL_KEYS = frozenset({"mode", "out_dir", "max_edge", "quality", "region"})
+
+
+def _validate_modifiers(raw: Any) -> list[str]:
+    if not isinstance(raw, (list, tuple)):
+        raise AgentError("invalid_args", "Pointer modifiers must be a list of 'ctrl', 'shift', or 'alt'.")
+    if len(raw) > 3:
+        raise AgentError("invalid_args", "At most 3 pointer modifiers are allowed.")
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str):
+            raise AgentError("invalid_args", "Each pointer modifier must be a string.")
+        norm = item.strip().lower()
+        if norm not in _ALLOWED_POINTER_MODIFIERS:
+            raise AgentError("invalid_args", f"Unsupported pointer modifier: {norm!r}.")
+        if norm in seen:
+            raise AgentError("invalid_args", f"Duplicate pointer modifier: {norm!r}.")
+        seen.add(norm)
+        out.append(norm)
+    return out
+
+
+_NATIVE_ACTION_SCHEMAS = {
+    "focus": set(),
+    "click": {"x", "y", "button", "clicks"},
+    "move": {"x", "y"},
+    "scroll": {"x", "y", "delta"},
+    "drag": {"x1", "y1", "x2", "y2"},
+    "draw_strokes": {"strokes"},
+    "type": {"text", "press_enter"},
+    "hotkey": {"keys"},
+    "manage": {"action"},
+    "clipboard_read": set(),
+    "clipboard_write": {"text"},
+    "clipboard_meta": set(),
+    "screenshot": set(),
+    "screen_info": set(),
+    "launch": {"app"},
+    "browser": {"command", "text"},
+    "find": {"text"},
+    "system_key": {"key", "presses"},
+    "set_volume": {"percent"},
+    "set_mute": {"muted"},
+    "audio_state": set(),
+    "ocr_window": set(),
+    "find_text_on_window": {"query"},
+    "move_to_monitor": {"monitor"},
+    "wait_window_event": set(),
+    "paste_text": {"text"},
+    "wait_ms": {"ms"},
+    "run_steps": {"steps"},
+}
+
+_NATIVE_OPTIONAL_FIELDS = {
+    "launch": {"approved_dev_admin"},
+    "draw_strokes": {"restore_cursor"},
+    "click": {"modifiers", "restore_cursor"},
+    "move": {"modifiers", "relative"},
+    "scroll": {"modifiers", "horizontal", "restore_cursor"},
+    "drag": {"button", "modifiers", "restore_cursor"},
+    "screenshot": _SCREENSHOT_OPTIONAL_KEYS,
+    "ocr_window": {"region", "max_chars"},
+    "find_text_on_window": {"region", "max_matches"},
+    "wait_window_event": {"timeout_ms", "poll_ms"},
+    "type": {"delay_ms"},
+    "paste_text": {"restore_clipboard"},
+    "run_steps": {"stop_on_error"},
+}
+
+
+def _validate_native_action_object(action: Any, *, inside_run_steps: bool = False) -> dict[str, Any]:
+    if not isinstance(action, dict):
+        raise AgentError("invalid_args", "Native action must be an object.")
+    kind = action.get("kind")
+    if not isinstance(kind, str) or kind not in _NATIVE_ACTION_SCHEMAS:
+        raise AgentError("invalid_args", "Invalid native action fields.")
+    if inside_run_steps and kind not in _RUN_STEPS_ALLOWED_KINDS:
+        raise AgentError("invalid_args", f"Action kind {kind!r} is not allowed inside run_steps.")
+    required = _NATIVE_ACTION_SCHEMAS[kind] | {"kind"}
+    allowed = required | _NATIVE_OPTIONAL_FIELDS.get(kind, set())
+    if not required.issubset(action) or not set(action).issubset(allowed):
+        raise AgentError("invalid_args", "Invalid native action fields.")
+
+    out = dict(action)
+    if kind == "launch" and "approved_dev_admin" in out:
+        if type(out["approved_dev_admin"]) is not bool:
+            raise AgentError("invalid_args", "approved_dev_admin must be a boolean.")
+    if "modifiers" in out:
+        if out["modifiers"] is None:
+            del out["modifiers"]
+        else:
+            out["modifiers"] = _validate_modifiers(out["modifiers"])
+    if "restore_cursor" in out:
+        if out["restore_cursor"] is None:
+            del out["restore_cursor"]
+        elif type(out["restore_cursor"]) is not bool:
+            raise AgentError("invalid_args", f"{kind} restore_cursor must be a boolean.")
+    if "relative" in out:
+        if out["relative"] is None:
+            del out["relative"]
+        elif type(out["relative"]) is not bool:
+            raise AgentError("invalid_args", "move relative must be a boolean.")
+    if "horizontal" in out:
+        if out["horizontal"] is None:
+            del out["horizontal"]
+        elif type(out["horizontal"]) is not bool:
+            raise AgentError("invalid_args", "scroll horizontal must be a boolean.")
+    if kind == "drag" and "button" in out:
+        if out["button"] is None:
+            del out["button"]
+        elif not isinstance(out["button"], str) or out["button"].strip().lower() not in _ALLOWED_MOUSE_BUTTONS:
+            raise AgentError("invalid_args", "Drag button must be 'left', 'right', or 'middle'.")
+        else:
+            out["button"] = out["button"].strip().lower()
+    if kind == "type" and "delay_ms" in out:
+        delay_ms = out.get("delay_ms")
+        if delay_ms is not None and (type(delay_ms) is not int or not 0 <= delay_ms <= 15):
+            raise AgentError("invalid_args", "Typing delay_ms must be an int in 0..15.")
+    if kind == "screenshot":
+        s_mode = out.get("mode")
+        if s_mode is not None and (not isinstance(s_mode, str) or s_mode not in SCREENSHOT_MODES):
+            raise AgentError("invalid_args", "Unsupported screenshot mode.")
+        is_file_mode = s_mode in ("full_png_file", "full_jpeg_file", "auto_file")
+        out_dir = out.get("out_dir")
+        if is_file_mode:
+            if (
+                not isinstance(out_dir, str)
+                or not out_dir.strip()
+                or len(out_dir) > 260
+                or "\0" in out_dir
+                or out_dir.startswith(("\\\\", "//"))
+                or ".." in out_dir.replace("/", "\\").split("\\")
+                or not Path(out_dir).is_absolute()
+            ):
+                raise AgentError("invalid_args", "File screenshot mode requires a safe absolute out_dir.")
+        elif out_dir is not None:
+            raise AgentError("invalid_args", "inline_jpeg screenshot mode does not accept out_dir.")
+        max_edge = out.get("max_edge")
+        if max_edge is not None and (type(max_edge) is not int or not 128 <= max_edge <= 4096):
+            raise AgentError("invalid_args", "Screenshot max_edge must be an int in 128..4096.")
+        quality = out.get("quality")
+        if quality is not None and (type(quality) is not int or not 30 <= quality <= 95):
+            raise AgentError("invalid_args", "Screenshot quality must be an int in 30..95.")
+        region = out.get("region")
+        if region is not None:
+            if (
+                not isinstance(region, (list, tuple))
+                or len(region) != 4
+                or any(type(v) is not int for v in region)
+            ):
+                raise AgentError("invalid_args", "Screenshot region must be 4 integers [left, top, right, bottom].")
+            l, t, r, b = region
+            if l < 0 or t < 0 or r <= l or b <= t or r > 32_768 or b > 32_768:
+                raise AgentError("invalid_args", "Screenshot region must be a valid non-empty window rect.")
+            out["region"] = list(region)
+    for name in ("x", "y", "x1", "y1", "x2", "y2"):
+        if name in out and (type(out[name]) is not int or not _I32_MIN <= out[name] <= _I32_MAX):
+            raise AgentError("invalid_args", "Coordinates must be signed 32-bit integers.")
+    if kind == "move" and out.get("relative"):
+        if abs(out["x"]) > _MAX_RELATIVE_DELTA or abs(out["y"]) > _MAX_RELATIVE_DELTA:
+            raise AgentError("invalid_args", "Relative move deltas must be within ±100000.")
+    if kind == "click" and (out["button"] not in _ALLOWED_MOUSE_BUTTONS or type(out["clicks"]) is not int or out["clicks"] not in (1, 2, 3)):
+        raise AgentError("invalid_args", "Expected left/right/middle button and one to three clicks.")
+    if kind == "draw_strokes":
+        strokes = out.get("strokes")
+        if not isinstance(strokes, (list, tuple)) or not 1 <= len(strokes) <= 64:
+            raise AgentError("invalid_args", "draw_strokes requires 1..64 strokes.")
+        norm_strokes: list[dict[str, list[list[int]]]] = []
+        total_pts = 0
+        for stroke in strokes:
+            if not isinstance(stroke, Mapping) or set(stroke) != {"points"}:
+                raise AgentError("invalid_args", "Each stroke must be an object with 'points'.")
+            pts = stroke.get("points")
+            if not isinstance(pts, (list, tuple)) or len(pts) < 2:
+                raise AgentError("invalid_args", "Each stroke must have at least 2 points.")
+            norm_pts: list[list[int]] = []
+            for pt in pts:
+                if not isinstance(pt, (list, tuple)) or len(pt) != 2:
+                    raise AgentError("invalid_args", "Each stroke point must be [x, y].")
+                px, py = pt[0], pt[1]
+                if type(px) is not int or type(py) is not int or not (_I32_MIN <= px <= _I32_MAX and _I32_MIN <= py <= _I32_MAX):
+                    raise AgentError("invalid_args", "Stroke coordinates must be signed 32-bit integers.")
+                norm_pts.append([px, py])
+            total_pts += len(norm_pts)
+            if total_pts > 512:
+                raise AgentError("invalid_args", "draw_strokes exceeds 512 total points.")
+            norm_strokes.append({"points": norm_pts})
+        out["strokes"] = norm_strokes
+    if kind == "scroll" and (type(out["delta"]) is not int or not 1 <= abs(out["delta"]) <= 100):
+        raise AgentError("invalid_args", "Scroll delta must be nonzero and bounded to 100 ticks.")
+    if kind == "type" and (not isinstance(out["text"], str) or len(out["text"]) > MAX_VALUE_LEN or "\0" in out["text"] or type(out["press_enter"]) is not bool):
+        raise AgentError("invalid_args", "Invalid text or press_enter flag.")
+    if kind == "paste_text":
+        text = out.get("text")
+        # Never echo pasted text in error messages or logs.
+        if not isinstance(text, str) or not text or "\0" in text or len(text.encode("utf-8")) > MAX_PASTE_TEXT_BYTES:
+            raise AgentError("invalid_args", "paste_text requires non-empty UTF-8 text <= 64000 bytes without NUL bytes.")
+        if "restore_clipboard" in out:
+            if out["restore_clipboard"] is None:
+                del out["restore_clipboard"]
+            elif type(out["restore_clipboard"]) is not bool:
+                raise AgentError("invalid_args", "paste_text restore_clipboard must be a boolean.")
+    if kind == "wait_ms":
+        ms = out.get("ms")
+        if type(ms) is not int or not 1 <= ms <= MAX_WAIT_MS:
+            raise AgentError("invalid_args", f"wait_ms 'ms' must be an int in 1..{MAX_WAIT_MS}.")
+    if kind == "run_steps":
+        if "stop_on_error" in out:
+            if out["stop_on_error"] is None:
+                del out["stop_on_error"]
+            elif type(out["stop_on_error"]) is not bool:
+                raise AgentError("invalid_args", "run_steps stop_on_error must be a boolean.")
+        steps = out.get("steps")
+        if not isinstance(steps, (list, tuple)) or not 1 <= len(steps) <= MAX_RUN_STEPS:
+            raise AgentError("invalid_args", f"run_steps requires 1..{MAX_RUN_STEPS} steps.")
+        out["steps"] = [_validate_native_action_object(step, inside_run_steps=True) for step in steps]
+    if kind == "hotkey":
+        keys = out["keys"]
+        if not isinstance(keys, str) or not 1 <= len(keys) <= 120 or not all(c.isascii() and (c.isalnum() or c in "+_- ") for c in keys):
+            raise AgentError("invalid_args", "Invalid shortcut.")
+    if kind == "manage" and out["action"] not in _MANAGE_WINDOW_ACTIONS:
+        raise AgentError("invalid_args", "Unsupported window action.")
+    if kind == "browser" and (out["command"] not in BROWSER_COMMANDS or not isinstance(out["text"], str) or len(out["text"]) > 2000):
+        raise AgentError("invalid_args", "Unsupported browser command.")
+    if kind == "find" and (not isinstance(out["text"], str) or not out["text"].strip() or len(out["text"]) > 200):
+        raise AgentError("invalid_args", "Expected short plain text to find.")
+    if kind == "system_key" and (out["key"] not in SYSTEM_KEYS or type(out["presses"]) is not int or not 1 <= out["presses"] <= 50):
+        raise AgentError("invalid_args", "Unsupported system key.")
+    if kind == "set_volume" and (type(out["percent"]) is not int or not 0 <= out["percent"] <= 100):
+        raise AgentError("invalid_args", "Volume percent must be an int in 0..100.")
+    if kind == "set_mute" and type(out["muted"]) is not bool:
+        raise AgentError("invalid_args", "muted must be a boolean.")
+    if kind in ("ocr_window", "find_text_on_window"):
+        region = out.get("region")
+        if region is not None:
+            if not isinstance(region, (list, tuple)) or len(region) != 4 or any(type(v) is not int for v in region):
+                raise AgentError("invalid_args", "OCR region must be 4 integers [left, top, right, bottom].")
+            l, t, r, b = region
+            if l < 0 or t < 0 or r <= l or b <= t or r > 32_768 or b > 32_768:
+                raise AgentError("invalid_args", "OCR region must be a valid non-empty window rect.")
+            out["region"] = list(region)
+    if kind == "ocr_window":
+        max_chars = out.get("max_chars")
+        if max_chars is not None and (type(max_chars) is not int or not 1 <= max_chars <= 4000):
+            raise AgentError("invalid_args", "OCR max_chars must be an int in 1..4000.")
+    if kind == "find_text_on_window":
+        q = out.get("query")
+        if not isinstance(q, str) or not q.strip() or len(q.strip()) > 120 or _has_control_chars(q):
+            raise AgentError("invalid_args", "OCR query must be non-empty plain text.")
+        max_matches = out.get("max_matches")
+        if max_matches is not None and (type(max_matches) is not int or not 1 <= max_matches <= 25):
+            raise AgentError("invalid_args", "OCR max_matches must be an int in 1..25.")
+    if kind == "move_to_monitor" and (type(out["monitor"]) is not int or not 0 <= out["monitor"] <= 15):
+        raise AgentError("invalid_args", "Monitor index must be an int in 0..15.")
+    if kind == "wait_window_event":
+        t_ms = out.get("timeout_ms")
+        if t_ms is not None and (type(t_ms) is not int or not 100 <= t_ms <= 5000):
+            raise AgentError("invalid_args", "Window event timeout_ms must be an int in 100..5000.")
+        p_ms = out.get("poll_ms")
+        if p_ms is not None and (type(p_ms) is not int or not 25 <= p_ms <= 250):
+            raise AgentError("invalid_args", "Window event poll_ms must be an int in 25..250.")
+    if kind == "clipboard_write" and (not isinstance(out["text"], str) or len(out["text"]) > MAX_VALUE_LEN or "\0" in out["text"]):
+        raise AgentError("invalid_args", "Invalid clipboard text.")
+    if kind == "launch":
+        app = out["app"]
+        if not isinstance(app, str) or not 1 <= len(app.encode("utf-8")) <= 100 or not all(c.isalnum() or c in " -_." for c in app):
+            raise AgentError("invalid_args", "Expected an installed application name without arguments or paths.")
+    return out
 
 
 def _validate_args(op: str, args: Mapping[str, Any]) -> dict[str, Any]:
@@ -330,22 +678,12 @@ def _validate_args(op: str, args: Mapping[str, Any]) -> dict[str, Any]:
     clean = dict(args)
 
     if op == "native_action":
-        if set(clean) != {"hwnd", "pid", "action"}:
+        if "activate" in clean and type(clean["activate"]) is not bool:
+            raise AgentError("invalid_args", "activate must be a boolean.")
+        if set(clean) - {"activate"} != {"hwnd", "pid", "action"}:
             raise AgentError("invalid_args", "Native actions require hwnd, pid and action.")
-        action = clean["action"]
-        if not isinstance(action, dict):
-            raise AgentError("invalid_args", "Native action must be an object.")
-        schemas = {
-            "focus": set(), "click": {"x", "y", "button", "clicks"},
-            "move": {"x", "y"}, "scroll": {"x", "y", "delta"},
-            "drag": {"x1", "y1", "x2", "y2"}, "type": {"text", "press_enter"},
-            "hotkey": {"keys"}, "manage": {"action"},
-            "clipboard_read": set(), "clipboard_write": {"text"},
-            "screenshot": set(), "screen_info": set(), "launch": {"app"},
-        }
-        kind = action.get("kind")
-        if not isinstance(kind, str) or kind not in schemas:
-            raise AgentError("invalid_args", "Invalid native action fields.")
+        action = _validate_native_action_object(clean["action"], inside_run_steps=False)
+        kind = action["kind"]
         target_optional = kind in _TARGET_OPTIONAL_NATIVE_KINDS
         hwnd_val, pid_val = clean["hwnd"], clean["pid"]
         for name, value, upper in (("hwnd", hwnd_val, 2**63 - 1), ("pid", pid_val, 2**32 - 1)):
@@ -357,34 +695,41 @@ def _validate_args(op: str, args: Mapping[str, Any]) -> dict[str, Any]:
                 "invalid_args",
                 "Target window handle and process identity must both be provided or both be zero.",
             )
-        extra_keys = set(action) - (schemas[kind] | {"kind"})
-        if kind == "launch" and extra_keys == {"approved_dev_admin"}:
-            if type(action.get("approved_dev_admin")) is not bool:
-                raise AgentError("invalid_args", "approved_dev_admin must be a boolean.")
-        elif set(action) != schemas[kind] | {"kind"}:
-            raise AgentError("invalid_args", "Invalid native action fields.")
-        for name in ("x", "y", "x1", "y1", "x2", "y2"):
-            if name in action and (type(action[name]) is not int or not _I32_MIN <= action[name] <= _I32_MAX):
-                raise AgentError("invalid_args", "Coordinates must be signed 32-bit integers.")
-        if kind == "click" and (action["button"] not in ("left", "right") or type(action["clicks"]) is not int or action["clicks"] not in (1, 2, 3)):
-            raise AgentError("invalid_args", "Expected left/right button and one to three clicks.")
-        if kind == "scroll" and (type(action["delta"]) is not int or not 1 <= abs(action["delta"]) <= 100):
-            raise AgentError("invalid_args", "Scroll delta must be nonzero and bounded to 100 ticks.")
-        if kind == "type" and (not isinstance(action["text"], str) or len(action["text"]) > MAX_VALUE_LEN or "\0" in action["text"] or type(action["press_enter"]) is not bool):
-            raise AgentError("invalid_args", "Invalid text or press_enter flag.")
-        if kind == "hotkey":
-            keys = action["keys"]
-            if not isinstance(keys, str) or not 1 <= len(keys) <= 120 or not all(c.isascii() and (c.isalnum() or c in "+_- ") for c in keys):
-                raise AgentError("invalid_args", "Invalid shortcut.")
-        if kind == "manage" and action["action"] not in ("minimize", "maximize", "restore", "close", "snap_left", "snap_right"):
-            raise AgentError("invalid_args", "Unsupported window action.")
-        if kind == "clipboard_write" and (not isinstance(action["text"], str) or len(action["text"]) > MAX_VALUE_LEN or "\0" in action["text"]):
-            raise AgentError("invalid_args", "Invalid clipboard text.")
-        if kind == "launch":
-            app = action["app"]
-            if not isinstance(app, str) or not 1 <= len(app.encode("utf-8")) <= 100 or not all(c.isalnum() or c in " -_." for c in app):
-                raise AgentError("invalid_args", "Expected an installed application name without arguments or paths.")
-        return {**clean, "action": dict(action)}
+        return {**clean, "action": action}
+
+    if op == "find_browser":
+        browser = clean.get("browser", "")
+        if set(clean) - {"browser"} or not isinstance(browser, str) or len(browser) > 40 or (browser and not browser.isalnum()):
+            raise AgentError("invalid_args", "Invalid browser name.")
+        return {"browser": browser}
+
+    if op == "read_page":
+        nodes = clean.get("max_nodes", 120)
+        if set(clean) - {"hwnd", "max_nodes"} or not _is_non_negative_int(clean.get("hwnd")) or type(nodes) is not int or not 1 <= nodes <= MAX_NODES_CAP:
+            raise AgentError("invalid_args", "read_page needs a window and a bounded node count.")
+        return {"hwnd": clean["hwnd"], "max_nodes": nodes}
+
+    if op == "page_input":
+        allowed = {"element_id", "event", "text", "submit", "expected_role", "expected_name", "expected_rect"}
+        rect = clean.get("expected_rect")
+        if set(clean) != allowed or clean["event"] not in PAGE_EVENTS or type(clean["submit"]) is not bool:
+            raise AgentError("invalid_args", "Unsupported page input.")
+        if not all(isinstance(clean[k], str) for k in ("element_id", "text", "expected_role", "expected_name")):
+            raise AgentError("invalid_args", "Invalid page target.")
+        if not isinstance(rect, (list, tuple)) or len(rect) != 4 or any(type(v) is not int for v in rect):
+            raise AgentError("invalid_args", "Invalid page target position.")
+        if clean["event"] not in ("type", "choose") and (clean["text"] or clean["submit"]):
+            raise AgentError("invalid_args", "Only typing takes text.")
+        if len(clean["text"]) > MAX_VALUE_LEN or "\0" in clean["text"]:
+            raise AgentError("invalid_args", "Invalid page text.")
+        return {**clean, "expected_rect": list(rect)}
+
+    if op == "pointer":
+        if set(clean) != {"event", "x", "y"} or clean["event"] not in POINTER_EVENTS:
+            raise AgentError("invalid_args", "Unsupported pointer event.")
+        if any(type(clean[k]) is not int or abs(clean[k]) > 100_000 for k in ("x", "y")):
+            raise AgentError("invalid_args", "Pointer values must be bounded integers.")
+        return clean
 
     if op in ("ping", "query_focused", "stop_release_inputs", "shutdown"):
         if clean:
@@ -635,7 +980,7 @@ class RustControlClient:
                 raise AgentError(
                     "sidecar_missing",
                     f"Rust sidecar executable not found at '{self.exe_path}'. "
-                    "Build native/nikki-ctl or set NIKKI_COMPUTER_BACKEND=python.",
+                    "Reinstall Nikki, or run 'cargo build --release -p nikki-ctl' in the native folder.",
                 )
             self._closed = False
             t0 = time.perf_counter()
@@ -960,17 +1305,64 @@ def _format_window_summary(items: list[dict[str, Any]]) -> str:
 
 
 def _format_snapshot_summary(snap: dict[str, Any]) -> str:
+    from nikki.automation import ui_policy
+
     win = snap.get("window") or {}
     nodes = snap.get("nodes") or []
     title = str(win.get("title") or "").strip()
     proc = str(win.get("process") or win.get("process_name") or "").strip()
-    lines = [f"Window: {title} ({proc}) — {len(nodes)} control(s)"]
+    shown = "Notepad" if proc.lower().removesuffix(".exe") == "notepad" else ui_policy.scrub_text(title)[:80]
+    lines = [f"Window: {shown} ({proc}) — {len(nodes)} control(s)"]
     for n in nodes[:25]:
-        name = "[protected]" if n.get("is_protected") else str(n.get("name") or "")
+        name = "[protected]" if n.get("is_protected") else ui_policy.visible_name(n, title, proc)
+        if name is None:
+            continue
         role = str(n.get("role") or "")
         nid = str(n.get("id") or "")
         lines.append(f"  {nid}: {role} {name!r}".rstrip())
     return "\n".join(lines)
+
+
+_NATIVE_APP_NAMES = {
+    "vs code": ("Visual Studio Code",),
+    "chrome": ("Google Chrome",),
+    "edge": ("Microsoft Edge",),
+    "vlc": ("VLC media player",),
+    "teams": ("Microsoft Teams",),
+    "outlook": ("Outlook (classic)", "Outlook (new)"),
+    "zoom": ("Zoom Workplace",),
+}
+
+
+def app_names(app: str) -> tuple[str, ...]:
+    from nikki.automation.app_launcher import canonical_name
+
+    raw = str(app or "").strip()
+    known = canonical_name(raw)
+    names = [raw, *([known] if known else []), *_NATIVE_APP_NAMES.get(known, ())]
+    return tuple({n.lower(): n for n in reversed(names)}.values())[::-1]
+
+
+def match_window(windows: Any, name: str) -> Optional[dict[str, Any]]:
+    wanted = str(name or "").strip().lower()
+    if not wanted:
+        return None
+    rows = [w for w in windows or () if isinstance(w, Mapping)]
+    if wanted.isdecimal():
+        return next((dict(w) for w in rows if str(w.get("hwnd")) == wanted), None)
+    if wanted != "pop-uphost":
+        rows = [w for w in rows if str(w.get("title") or "").strip().lower() != "pop-uphost"]
+
+    def stems(win: Mapping[str, Any]) -> set[str]:
+        return {str(win.get(key) or "").lower().removesuffix(".exe") for key in ("process", "process_name")}
+
+    checks = (
+        lambda w: str(w.get("title") or "").strip().lower() == wanted,
+        lambda w: wanted.removesuffix(".exe") in stems(w),
+        lambda w: str(w.get("title") or "").strip().lower().endswith(f" - {wanted}"),
+        lambda w: wanted in str(w.get("title") or "").lower() or any(wanted in s for s in stems(w)),
+    )
+    return next((dict(w) for check in checks for w in rows if check(w)), None)
 
 
 def _not_supported(op: str) -> NotSupported:
@@ -991,6 +1383,7 @@ class RustControlDriver(ComputerDriver):
         default_timeout_s: float = DEFAULT_TIMEOUT_S,
     ) -> None:
         self._client = client or RustControlClient(exe_path, default_timeout_s=default_timeout_s)
+        self._scene: Optional[tuple[int, int, str, float]] = None
 
     @property
     def client(self) -> RustControlClient:
@@ -1011,15 +1404,9 @@ class RustControlDriver(ComputerDriver):
             return 0
         if raw.isdigit():
             return int(raw)
-        data = self.list_windows()
-        needle = raw.lower()
-        for w in data.get("windows") or ():
-            if (
-                needle in str(w.get("title") or "").lower()
-                or needle in str(w.get("process") or "").lower()
-                or needle in str(w.get("process_name") or "").lower()
-            ):
-                return int(w["hwnd"])
+        found = match_window(self.list_windows().get("windows"), raw)
+        if found is not None:
+            return int(found["hwnd"])
         raise AgentError("window_not_found", f"I couldn't find an open window for '{raw}'.")
 
     def observe(self, window: str = "", screenshot: bool = False) -> Observation:
@@ -1290,8 +1677,11 @@ class RustControlDriver(ComputerDriver):
         **fields: Any,
     ) -> dict:
         action = {"kind": kind, **fields}
+        activate = {"activate": True} if kind in _ACTIVATED_KINDS or fields.get("action") == "close" else {}
+        call_options = {"timeout_s": _STAGED_TIMEOUT_S} if kind in _STAGED_KINDS else {}
         # Reject malformed input before observing or starting the sidecar.
         _validate_args("native_action", {"hwnd": 1, "pid": 1, "action": action})
+        # P1.5: Skip redundant observe(max_nodes=1) when caller already supplied verified hwnd/pid
         if expected_hwnd is not None or expected_pid is not None:
             if (
                 type(expected_hwnd) is not int
@@ -1301,29 +1691,29 @@ class RustControlDriver(ComputerDriver):
             ):
                 raise AgentError("stale_target", "Approved target requires valid hwnd and pid.")
             args = _validate_args("native_action", {
-                "hwnd": expected_hwnd, "pid": expected_pid, "action": action,
+                "hwnd": expected_hwnd, "pid": expected_pid, **activate, "action": action,
             })
-            result = self._client.call("native_action", args)
+            result = self._client.call("native_action", args, **call_options)
             label = str(window or expected_hwnd)
-            public_fields = {key: value for key, value in fields.items() if key not in ("text", "keys")}
+            public_fields = {key: value for key, value in fields.items() if key not in ("text", "keys", "steps")}
             return {**public_fields, **result, "app": fields.get("app", label), "window": label, "evidence": result.get("message", "Native action sent.")}
         if expected_hwnd is None and expected_pid is None and kind in _TARGET_OPTIONAL_NATIVE_KINDS:
             args = _validate_args("native_action", {
                 "hwnd": 0, "pid": 0, "action": action,
             })
-            result = self._client.call("native_action", args)
+            result = self._client.call("native_action", args, **call_options)
             label = str(fields.get("app") or window or "")
-            public_fields = {key: value for key, value in fields.items() if key not in ("text", "keys")}
+            public_fields = {key: value for key, value in fields.items() if key not in ("text", "keys", "steps")}
             return {**public_fields, **result, "app": fields.get("app", label), "window": label, "evidence": result.get("message", "Native action sent.")}
         hwnd = self._resolve_hwnd(window)
         snap = self._client.call("observe", {"hwnd": hwnd, "max_nodes": 1})
         target = snap.get("window") or {}
         args = _validate_args("native_action", {
-            "hwnd": target.get("hwnd"), "pid": target.get("pid"), "action": action,
+            "hwnd": target.get("hwnd"), "pid": target.get("pid"), **activate, "action": action,
         })
-        result = self._client.call("native_action", args)
+        result = self._client.call("native_action", args, **call_options)
         label = str(target.get("title") or window)
-        public_fields = {key: value for key, value in fields.items() if key not in ("text", "keys")}
+        public_fields = {key: value for key, value in fields.items() if key not in ("text", "keys", "steps")}
         return {**public_fields, **result, "app": fields.get("app", label), "window": label, "evidence": result.get("message", "Native action sent.")}
 
     def focus(
@@ -1334,6 +1724,186 @@ class RustControlDriver(ComputerDriver):
         expected_pid: Optional[int] = None,
     ) -> dict:
         return self._native(app, "focus", expected_hwnd=expected_hwnd, expected_pid=expected_pid)
+
+    def browser_command(
+        self,
+        window: str,
+        command: str,
+        text: str = "",
+        *,
+        expected_hwnd: Optional[int] = None,
+        expected_pid: Optional[int] = None,
+    ) -> dict:
+        return self._native(window, "browser", command=command, text=text,
+                            expected_hwnd=expected_hwnd, expected_pid=expected_pid)
+
+    def find_browser(self, browser: str = "") -> dict:
+        return dict(self._client.call("find_browser", {"browser": browser})["window"])
+
+    def read_page(self, hwnd: int, max_nodes: int = 120) -> dict:
+        return self._client.call("read_page", {"hwnd": hwnd, "max_nodes": max_nodes}, timeout_s=_PAGE_TIMEOUT_S)
+
+    def page_input(self, node: Mapping[str, Any], event: str, text: str = "", *, submit: bool = False) -> dict:
+        return self._client.call("page_input", {
+            "element_id": str(node["id"]), "event": event, "text": text, "submit": submit,
+            "expected_role": str(node["role"]), "expected_name": str(node.get("name") or ""),
+            "expected_rect": list(node["rect"]),
+        }, timeout_s=_PAGE_TIMEOUT_S)
+
+    def find_text(self, window: str, text: str) -> dict:
+        return self._native(window, "find", text=text)
+
+    def system_key(self, key: str, presses: int = 1) -> dict:
+        return self._native("", "system_key", key=key, presses=presses)
+
+    def set_volume(self, percent: int) -> dict:
+        return self._native("", "set_volume", percent=percent)
+
+    def set_mute(self, muted: bool) -> dict:
+        return self._native("", "set_mute", muted=muted)
+
+    def audio_state(self) -> dict:
+        return self._native("", "audio_state")
+
+    def ocr_window(
+        self,
+        window: str = "",
+        *,
+        expected_hwnd: Optional[int] = None,
+        expected_pid: Optional[int] = None,
+        region: Optional[tuple[int, int, int, int] | list[int]] = None,
+        max_chars: Optional[int] = None,
+    ) -> dict:
+        fields: dict[str, Any] = {}
+        if region is not None:
+            fields["region"] = list(region)
+        if max_chars is not None:
+            fields["max_chars"] = max_chars
+        return self._native(
+            window,
+            "ocr_window",
+            expected_hwnd=expected_hwnd,
+            expected_pid=expected_pid,
+            **fields,
+        )
+
+    def find_text_on_window(
+        self,
+        window: str,
+        query: str,
+        *,
+        expected_hwnd: Optional[int] = None,
+        expected_pid: Optional[int] = None,
+        region: Optional[tuple[int, int, int, int] | list[int]] = None,
+        max_matches: Optional[int] = None,
+    ) -> dict:
+        fields: dict[str, Any] = {"query": query}
+        if region is not None:
+            fields["region"] = list(region)
+        if max_matches is not None:
+            fields["max_matches"] = max_matches
+        return self._native(
+            window,
+            "find_text_on_window",
+            expected_hwnd=expected_hwnd,
+            expected_pid=expected_pid,
+            **fields,
+        )
+
+    def pointer(self, event: str, x: int = 0, y: int = 0) -> tuple[int, int]:
+        at = self._client.call("pointer", {"event": event, "x": int(x), "y": int(y)})
+        return int(at["x"]), int(at["y"])
+
+    def control_state(
+        self,
+        window: str,
+        control: str,
+        desired_state: str,
+        *,
+        inspect_only: bool = False,
+        expected_target: Optional[dict] = None,
+    ) -> dict:
+        """Inspect or idempotently set a control's UIA state (`on`/`off`/`selected`/`expanded`/`collapsed`)."""
+        aliases = {
+            "checked": "on", "on": "on", "true": "on", "enable": "on", "enabled": "on",
+            "unchecked": "off", "off": "off", "false": "off", "disable": "off", "disabled": "off",
+            "selected": "selected", "select": "selected",
+            "expanded": "expanded", "expand": "expanded", "open": "expanded",
+            "collapsed": "collapsed", "collapse": "collapsed", "close": "collapsed",
+        }
+        want = aliases.get(str(desired_state or "").strip().lower())
+        if want is None:
+            raise AgentError("invalid_args", f"Unsupported desired_state: {desired_state!r}.")
+
+        def _locate() -> tuple[dict[str, Any], dict[str, Any]]:
+            obs = self.observe(window)
+            node = self._find_node_in_elements(control, obs.elements)
+            win = obs.raw.get("window") or {}
+            return win, node
+
+        win, node = _locate()
+        current = str(node.get("state") or "").strip().lower()
+        target_info = {
+            "hwnd": win.get("hwnd"),
+            "pid": win.get("pid"),
+            "title": str(win.get("title") or window),
+            "process": str(win.get("process") or ""),
+            "id": str(node.get("id") or ""),
+            "role": str(node.get("role") or ""),
+            "name": str(node.get("name") or ""),
+            "rect": list(node.get("rect") or ()),
+            "state": current,
+            "states": [current] if current else [],
+            "desired_state": want,
+        }
+        if inspect_only:
+            return target_info
+        if expected_target is not None:
+            exp_hwnd = expected_target.get("hwnd")
+            if exp_hwnd and win.get("hwnd") and int(exp_hwnd) != int(win["hwnd"]):
+                raise AgentError("stale_target", "Control window changed before action.")
+            exp_pid = expected_target.get("pid")
+            if exp_pid and win.get("pid") and int(exp_pid) != int(win["pid"]):
+                raise AgentError("stale_target", "Control process changed before action.")
+        if node.get("is_protected"):
+            raise AgentError("protected_field", "Refused to access protected credential field.")
+        if current == want:
+            return {
+                **target_info,
+                "changed": False,
+                "verified": True,
+                "evidence": f"Control '{target_info['name']}' is already {want}.",
+            }
+        verify_kwargs = {
+            "element_id": str(node["id"]),
+            "expected_role": str(node.get("role") or "") or None,
+            "expected_name": str(node.get("name") or "") or None,
+            "expected_rect": node.get("rect"),
+        }
+        if want in ("on", "off"):
+            if current not in ("on", "off"):
+                raise AgentError("pattern_unavailable", "Control does not report a toggleable on/off state.")
+            self.toggle_control(**verify_kwargs)
+        elif want == "selected":
+            self.select_control(**verify_kwargs)
+        else:
+            self.expand_control(**verify_kwargs, expand=(want == "expanded"))
+
+        _, after_node = _locate()
+        after_state = str(after_node.get("state") or "").strip().lower()
+        verified = after_state == want
+        return {
+            **target_info,
+            "state": after_state,
+            "states": [after_state] if after_state else [],
+            "changed": after_state != current,
+            "verified": verified,
+            "evidence": (
+                f"Control '{target_info['name']}' is now {after_state}."
+                if verified
+                else f"Control state change sent; observed '{after_state or 'unknown'}' instead of '{want}'."
+            ),
+        }
 
     def click_control(self, window: str, control: str) -> dict:
         obs = self.observe(window)
@@ -1351,9 +1921,16 @@ class RustControlDriver(ComputerDriver):
         button: str = "left",
         clicks: int = 1,
         window: str = "",
+        modifiers: Optional[list[str]] = None,
+        restore_cursor: Optional[bool] = None,
         expected_hwnd: Optional[int] = None,
         expected_pid: Optional[int] = None,
     ) -> dict:
+        extra: dict[str, Any] = {}
+        if modifiers is not None:
+            extra["modifiers"] = list(modifiers)
+        if restore_cursor is not None:
+            extra["restore_cursor"] = bool(restore_cursor)
         return self._native(
             window,
             "click",
@@ -1363,6 +1940,7 @@ class RustControlDriver(ComputerDriver):
             y=y,
             button=button,
             clicks=clicks,
+            **extra,
         )
 
     def send_keys(
@@ -1373,7 +1951,11 @@ class RustControlDriver(ComputerDriver):
         *,
         expected_hwnd: Optional[int] = None,
         expected_pid: Optional[int] = None,
+        delay_ms: Optional[int] = None,
     ) -> dict:
+        extra: dict[str, Any] = {}
+        if delay_ms is not None:
+            extra["delay_ms"] = delay_ms
         return self._native(
             window,
             "type",
@@ -1381,6 +1963,43 @@ class RustControlDriver(ComputerDriver):
             expected_pid=expected_pid,
             text=text,
             press_enter=press_enter,
+            **extra,
+        )
+
+    def paste_text(
+        self,
+        window: str,
+        text: str,
+        *,
+        restore_clipboard: bool = True,
+        expected_hwnd: Optional[int] = None,
+        expected_pid: Optional[int] = None,
+    ) -> dict:
+        return self._native(
+            window,
+            "paste_text",
+            expected_hwnd=expected_hwnd,
+            expected_pid=expected_pid,
+            text=text,
+            restore_clipboard=bool(restore_clipboard),
+        )
+
+    def run_steps(
+        self,
+        window: str,
+        steps: list[dict[str, Any]],
+        *,
+        stop_on_error: bool = True,
+        expected_hwnd: Optional[int] = None,
+        expected_pid: Optional[int] = None,
+    ) -> dict:
+        return self._native(
+            window,
+            "run_steps",
+            expected_hwnd=expected_hwnd,
+            expected_pid=expected_pid,
+            steps=list(steps),
+            stop_on_error=bool(stop_on_error),
         )
 
     def hotkey(
@@ -1408,9 +2027,19 @@ class RustControlDriver(ComputerDriver):
         delta: Any,
         window: str = "",
         *,
+        modifiers: Optional[list[str]] = None,
+        horizontal: Optional[bool] = None,
+        restore_cursor: Optional[bool] = None,
         expected_hwnd: Optional[int] = None,
         expected_pid: Optional[int] = None,
     ) -> dict:
+        extra: dict[str, Any] = {}
+        if modifiers is not None:
+            extra["modifiers"] = list(modifiers)
+        if horizontal is not None:
+            extra["horizontal"] = bool(horizontal)
+        if restore_cursor is not None:
+            extra["restore_cursor"] = bool(restore_cursor)
         return self._native(
             window,
             "scroll",
@@ -1419,6 +2048,25 @@ class RustControlDriver(ComputerDriver):
             x=x,
             y=y,
             delta=delta,
+            **extra,
+        )
+
+    def draw_strokes(
+        self,
+        strokes: list[dict[str, Any]],
+        window: str = "",
+        *,
+        expected_hwnd: Optional[int] = None,
+        expected_pid: Optional[int] = None,
+        restore_cursor: bool = False,
+    ) -> dict:
+        return self._native(
+            window,
+            "draw_strokes",
+            expected_hwnd=expected_hwnd,
+            expected_pid=expected_pid,
+            strokes=strokes,
+            restore_cursor=bool(restore_cursor),
         )
 
     def drag(
@@ -1429,9 +2077,19 @@ class RustControlDriver(ComputerDriver):
         y2: Any,
         window: str = "",
         *,
+        button: Optional[str] = None,
+        modifiers: Optional[list[str]] = None,
+        restore_cursor: Optional[bool] = None,
         expected_hwnd: Optional[int] = None,
         expected_pid: Optional[int] = None,
     ) -> dict:
+        extra: dict[str, Any] = {}
+        if button is not None:
+            extra["button"] = str(button).strip().lower()
+        if modifiers is not None:
+            extra["modifiers"] = list(modifiers)
+        if restore_cursor is not None:
+            extra["restore_cursor"] = bool(restore_cursor)
         return self._native(
             window,
             "drag",
@@ -1441,6 +2099,7 @@ class RustControlDriver(ComputerDriver):
             y1=y1,
             x2=x2,
             y2=y2,
+            **extra,
         )
 
     def move(
@@ -1449,9 +2108,16 @@ class RustControlDriver(ComputerDriver):
         y: Any,
         window: str = "",
         *,
+        modifiers: Optional[list[str]] = None,
+        relative: Optional[bool] = None,
         expected_hwnd: Optional[int] = None,
         expected_pid: Optional[int] = None,
     ) -> dict:
+        extra: dict[str, Any] = {}
+        if modifiers is not None:
+            extra["modifiers"] = list(modifiers)
+        if relative is not None:
+            extra["relative"] = bool(relative)
         return self._native(
             window,
             "move",
@@ -1459,6 +2125,7 @@ class RustControlDriver(ComputerDriver):
             expected_pid=expected_pid,
             x=x,
             y=y,
+            **extra,
         )
 
     def wait(self, window: str, timeout_s: float = 10.0) -> dict:
@@ -1483,7 +2150,14 @@ class RustControlDriver(ComputerDriver):
     def open_app(self, app: str, *, approved_dev_admin: bool = False) -> dict:
         if approved_dev_admin:
             return self._native("", "launch", app=app, approved_dev_admin=True)
-        return self._native("", "launch", app=app)
+        names = app_names(app) or (app,)
+        for name in names[:-1]:
+            try:
+                return self._native("", "launch", app=name)
+            except AgentError as exc:
+                if exc.code != "target_not_found":
+                    raise
+        return self._native("", "launch", app=names[-1])
 
     def close_app(
         self,
@@ -1512,7 +2186,7 @@ class RustControlDriver(ComputerDriver):
         act = str(action or "").strip().lower()
         sd = str(side or "").strip().lower()
         if sd:
-            if act == "snap" and sd in ("left", "right"):
+            if act == "snap" and sd in ("left", "right", "top_left", "top_right", "bottom_left", "bottom_right"):
                 act = f"snap_{sd}"
             else:
                 raise _not_supported(f"manage_window({act}, {sd})")
@@ -1587,19 +2261,305 @@ class RustControlDriver(ComputerDriver):
     def clipboard_write(self, text: str) -> dict:
         return self._native("", "clipboard_write", text=text)
 
-    def screenshot(
+    def clipboard_meta(self) -> dict:
+        return self._native("", "clipboard_meta")
+
+    def move_to_monitor(
         self,
-        window: str = "",
+        window: str,
+        monitor: int,
         *,
         expected_hwnd: Optional[int] = None,
         expected_pid: Optional[int] = None,
     ) -> dict:
         return self._native(
             window,
+            "move_to_monitor",
+            expected_hwnd=expected_hwnd,
+            expected_pid=expected_pid,
+            monitor=monitor,
+        )
+
+    def wait_window_event(
+        self,
+        window: str = "",
+        *,
+        expected_hwnd: Optional[int] = None,
+        expected_pid: Optional[int] = None,
+        timeout_ms: Optional[int] = None,
+        poll_ms: Optional[int] = None,
+    ) -> dict:
+        fields: dict[str, Any] = {}
+        if timeout_ms is not None:
+            fields["timeout_ms"] = timeout_ms
+        if poll_ms is not None:
+            fields["poll_ms"] = poll_ms
+        return self._native(
+            window,
+            "wait_window_event",
+            expected_hwnd=expected_hwnd,
+            expected_pid=expected_pid,
+            **fields,
+        )
+
+    def screenshot(
+        self,
+        window: str = "",
+        *,
+        expected_hwnd: Optional[int] = None,
+        expected_pid: Optional[int] = None,
+        mode: Optional[str] = None,
+        out_dir: Optional[str] = None,
+        max_edge: Optional[int] = None,
+        quality: Optional[int] = None,
+        region: Optional[tuple[int, int, int, int] | list[int]] = None,
+    ) -> dict:
+        fields: dict[str, Any] = {}
+        if mode is not None:
+            fields["mode"] = mode
+        if out_dir is not None:
+            fields["out_dir"] = out_dir
+        if max_edge is not None:
+            fields["max_edge"] = max_edge
+        if quality is not None:
+            fields["quality"] = quality
+        if region is not None:
+            fields["region"] = list(region)
+        return self._native(
+            window,
             "screenshot",
             expected_hwnd=expected_hwnd,
             expected_pid=expected_pid,
+            **fields,
         )
+
+    def adaptive_scene(self, process: str) -> dict:
+        """Observe the active application for adaptive skills (e.g. Paint).
+
+        Uses `nikki-ctl` for window enumeration, live UIA checks, `monitors`
+        DPI specs, and high-res `auto_file` screenshot capture (with `dhash`,
+        `unchanged`, and `dirty_regions` metadata), falling back to
+        `apps.app_snapshot()` only for fields `nikki-ctl` did not provide.
+        """
+        from nikki.agent import apps, window_guard
+        from nikki.agent.nuace import Blocked, Pending
+        from nikki.automation import ui_automation
+
+        if not process:
+            return {**self.list_windows(), "captured_at": time.time()}
+        foreground = window_guard.foreground_window()
+        if not foreground or foreground.process.lower() != process:
+            raise Pending("The requested application is not in front.")
+        if window_guard.classify_window(foreground, block_private=True).blocked:
+            raise Blocked("A protected window is in front.")
+        # P0.1: Prefer Rust-only observation + file-mode screenshot (zero Python ImageGrab / UIA duplicate walk).
+        # Fall back to Python `apps.app_snapshot()` only if Rust observe or screenshot did not succeed.
+        t_obs0 = time.perf_counter()
+        rust_snap: dict[str, Any] = {}
+        rust_shot: dict[str, Any] = {}
+        rust_monitors: list[dict[str, Any]] = []
+        shot_path = ""
+        try:
+            rust_snap = self._client.call("observe", {"hwnd": int(foreground.hwnd), "max_nodes": 120})
+        except AgentError:
+            rust_snap = self._client.call("observe", {"hwnd": int(foreground.hwnd), "max_nodes": 1})
+        rust_win = rust_snap.get("window") or {}
+        if rust_win.get("hwnd") and int(rust_win["hwnd"]) != int(foreground.hwnd):
+            raise Pending("Focus changed during native observation.")
+
+        t_uia_ms = (time.perf_counter() - t_obs0) * 1000.0
+        try:
+            si = self.screen_info()
+            rust_monitors = _monitors_for_adaptive(si.get("monitors"))
+        except AgentError:
+            pass
+        t_cap0 = time.perf_counter()
+        try:
+            shot_dir = default_shot_dir()
+            rust_shot = self.screenshot(
+                str(foreground.title),
+                expected_hwnd=int(foreground.hwnd),
+                expected_pid=int(foreground.pid),
+                mode="auto_file",
+                out_dir=str(shot_dir),
+                max_edge=1280,
+            )
+            shot_path = str(rust_shot.get("path") or "")
+        except AgentError:
+            rust_shot = {}
+        t_cap_ms = (time.perf_counter() - t_cap0) * 1000.0
+
+        def _rust_elements_to_adaptive(nodes: Any) -> list[dict[str, Any]]:
+            role_map = {
+                "btn": "Button", "edit": "Edit", "combo": "ComboBox", "link": "Hyperlink",
+                "chk": "CheckBox", "rad": "RadioButton", "tab": "TabItem", "menu": "MenuItem",
+                "item": "ListItem", "doc": "Document", "text": "Text", "group": "Group",
+                "slider": "Slider",
+            }
+            out: list[dict[str, Any]] = []
+            for n in nodes or ():
+                if not isinstance(n, Mapping):
+                    continue
+                if n.get("is_protected"):
+                    continue
+                rect_raw = n.get("rect")
+                if isinstance(rect_raw, Mapping):
+                    rect_val = [rect_raw.get("left", 0), rect_raw.get("top", 0), rect_raw.get("right", 0), rect_raw.get("bottom", 0)]
+                elif isinstance(rect_raw, (list, tuple)) and len(rect_raw) == 4:
+                    rect_val = list(rect_raw)
+                else:
+                    rect_val = None
+                st = n.get("state")
+                states = (str(st),) if st else ()
+                raw_role = str(n.get("role") or "")
+                out.append({
+                    "id": str(n.get("id") or ""),
+                    "name": str(n.get("name") or ""),
+                    "control_type": role_map.get(raw_role, raw_role.title() or "Control"),
+                    "automation_id": str(n.get("automation_id") or ""),
+                    "rect": rect_val,
+                    "enabled": bool(n.get("is_enabled", True)),
+                    "states": states,
+                })
+            return out
+
+        def _norm_rect(raw: Any) -> Optional[list[int]]:
+            if isinstance(raw, Mapping):
+                return [int(raw.get("left", 0)), int(raw.get("top", 0)), int(raw.get("right", 0)), int(raw.get("bottom", 0))]
+            if isinstance(raw, (list, tuple)) and len(raw) == 4:
+                return [int(raw[0]), int(raw[1]), int(raw[2]), int(raw[3])]
+            return None
+
+        rust_nodes = rust_snap.get("nodes") or ()
+        win_rect = _norm_rect(rust_win.get("rect"))
+        can_use_rust_only = bool(
+            shot_path
+            and Path(shot_path).is_file()
+            and rust_win
+            and win_rect
+            and rust_monitors
+            and foreground.class_name != "#32770"
+        )
+
+        if can_use_rust_only:
+            # Verify foreground didn't drift before trusting the capture.
+            after_fg = window_guard.foreground_window()
+            if not after_fg or after_fg.hwnd != foreground.hwnd or after_fg.pid != foreground.pid:
+                _cleanup_shot_file(shot_path)
+                raise Pending("Focus changed during capture.")
+            elements = _rust_elements_to_adaptive(rust_nodes)
+            shot_w = int(rust_shot.get("width") or 0)
+            shot_h = int(rust_shot.get("height") or 0)
+            data: dict[str, Any] = {
+                "captured_at": time.time(),
+                "active_window": {
+                    "hwnd": int(rust_win.get("hwnd") or foreground.hwnd),
+                    "pid": int(rust_win.get("pid") or foreground.pid),
+                    "title": str(rust_win.get("title") or foreground.title),
+                    "process": str(rust_win.get("process") or rust_win.get("process_name") or foreground.process),
+                    "rect": win_rect,
+                },
+                "elements": elements,
+                "monitors": rust_monitors,
+                "screenshot_path": shot_path,
+                "screenshot_size": (shot_w, shot_h),
+                "screenshot_encoding": rust_shot.get("encoding", ""),
+                "dhash": rust_shot.get("dhash", ""),
+                "unchanged": bool(rust_shot.get("unchanged", False)),
+                "dirty_tiles": int(rust_shot.get("dirty_tiles", 0)),
+                "dirty_regions": list(rust_shot.get("dirty_regions") or ()),
+                "guard_mode": rust_shot.get("guard_mode", ""),
+                "capture_ms": rust_shot.get("capture_ms", round(t_cap_ms, 2)),
+                "encode_ms": rust_shot.get("encode_ms", 0),
+                "uia_ms": round(t_uia_ms, 2),
+                "ocr_boxes": (),
+                "detections": (),
+                "uia": True,
+                "rust_verified": True,
+                "rust_only_scene": True,
+            }
+            self._scene = (int(foreground.hwnd), int(foreground.pid), str(foreground.title), time.monotonic())
+            return data
+
+        data = apps.app_snapshot("")
+        win = data.get("active_window") or {}
+        if win.get("hwnd") != foreground.hwnd or win.get("pid") != foreground.pid:
+            _cleanup_shot_file(shot_path)
+            raise Pending("Focus changed during capture.")
+
+        if rust_monitors:
+            data["monitors"] = rust_monitors
+        if shot_path and Path(shot_path).is_file():
+            try:
+                raw_bytes = Path(shot_path).read_bytes()
+                data["screenshot_b64"] = base64.b64encode(raw_bytes).decode("ascii")
+                data["screenshot_size"] = (int(rust_shot.get("width") or 0), int(rust_shot.get("height") or 0))
+                data["screenshot_encoding"] = rust_shot.get("encoding", "")
+                data["dhash"] = rust_shot.get("dhash", "")
+                data["unchanged"] = bool(rust_shot.get("unchanged", False))
+                data["dirty_tiles"] = int(rust_shot.get("dirty_tiles", 0))
+                data["dirty_regions"] = list(rust_shot.get("dirty_regions") or ())
+                data["guard_mode"] = rust_shot.get("guard_mode", "")
+                data["capture_ms"] = rust_shot.get("capture_ms", round(t_cap_ms, 2))
+                data["encode_ms"] = rust_shot.get("encode_ms", 0)
+            except OSError:
+                pass
+            finally:
+                _cleanup_shot_file(shot_path)
+
+        data["uia_ms"] = round(t_uia_ms, 2)
+        data["uia"] = ui_automation.available()
+        data["rust_verified"] = True
+        self._scene = (int(foreground.hwnd), int(foreground.pid), str(foreground.title), time.monotonic())
+        if foreground.class_name == "#32770" and foreground.title == "Save As":
+            result = ui_automation.read_control(foreground, "File name:")
+            if result.ok and not result.data.get("truncated"):
+                data["filename"] = result.data.get("value")
+        return data
+
+    def scene_control(self, window: str, control: str) -> Optional[dict[str, Any]]:
+        """The one usable control with this exact name in the window an adaptive skill just observed."""
+        from nikki.agent import window_guard
+
+        scene, wanted = self._scene, str(control or "").strip()
+        if scene is None or not wanted or str(window or "").strip() != scene[2]:
+            return None
+        if time.monotonic() - scene[3] > _SCENE_FRESH_S:
+            return None
+        front = window_guard.foreground_window()
+        if not front or (int(front.hwnd), int(front.pid)) != scene[:2]:
+            return None
+        found = self._client.call("query_controls", {"hwnd": scene[0], "limit": 30, "name_hint": wanted})
+        usable = [
+            node for node in found.get("controls") or found.get("elements") or ()
+            if node.get("name") == wanted and node.get("is_enabled") and not node.get("is_protected") and node.get("id")
+        ]
+        direct = [node for node in usable if node.get("role") != "item"]
+        matches = direct or usable
+        return dict(matches[0]) if len(matches) == 1 else None
+
+    def check_target(self, window: str, hwnd: int, points: tuple) -> None:
+        """Re-verify the target window via `nikki-ctl` and hit-test drawing points."""
+        from nikki.agent import apps, window_guard
+        from nikki.agent.nuace import Pending
+        from nikki.perception import dpi
+
+        front = window_guard.foreground_window()
+        resolved = self._resolve_hwnd(window)
+        if not front or int(front.hwnd) != int(hwnd) or int(resolved) != int(hwnd):
+            raise Pending("The approved window changed.")
+        identity = None
+        for x, y in points:
+            lx, ly = dpi.native_to_logical(x, y)
+            point = apps.click_target(window, lx, ly)
+            current = (point["hwnd"], point["runtime_id"], point["rect"])
+            if (
+                point["hwnd"] != hwnd
+                or point["control_type"] not in {"Pane", "Document", "Custom", "Image", "Canvas", "Group"}
+                or (identity is not None and identity != current)
+            ):
+                raise Pending("The drawing area is obstructed or changed.")
+            identity = current
 
 
 # Ensure the class implements all ComputerDriver operations explicitly.

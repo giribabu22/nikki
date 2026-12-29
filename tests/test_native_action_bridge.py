@@ -1,7 +1,7 @@
 """Contract/denial tests; these never start a desktop sidecar."""
 import pytest
 
-from nikki.agent.browser_session import AgentError
+from nikki.agent.agent_common import AgentError
 from nikki.agent.drivers.rust_ctl import RustControlDriver, _validate_args
 
 
@@ -137,6 +137,229 @@ def test_invalid_coordinates_rejected_before_observation():
     assert not client.calls
 
 
+def test_screenshot_file_mode_validation_and_forwarding(tmp_path):
+    client = Client()
+    drv = RustControlDriver(client=client)
+    out = drv.screenshot(
+        "123",
+        mode="full_png_file",
+        out_dir=str(tmp_path),
+        max_edge=1920,
+        quality=82,
+        region=(10, 20, 410, 320),
+    )
+    assert out["verified"] is False
+    op, req = client.calls[-1]
+    assert op == "native_action"
+    assert req["action"] == {
+        "kind": "screenshot",
+        "mode": "full_png_file",
+        "out_dir": str(tmp_path),
+        "max_edge": 1920,
+        "quality": 82,
+        "region": [10, 20, 410, 320],
+    }
+
+    for bad_action in (
+        {"kind": "screenshot", "mode": "bmp"},
+        {"kind": "screenshot", "mode": "full_png_file"},
+        {"kind": "screenshot", "mode": "inline_jpeg", "out_dir": str(tmp_path)},
+        {"kind": "screenshot", "mode": "auto_file", "out_dir": r"C:\tmp\..\Windows"},
+        {"kind": "screenshot", "mode": "auto_file", "out_dir": r"\\server\share\dir"},
+        {"kind": "screenshot", "max_edge": 64},
+        {"kind": "screenshot", "quality": 99},
+        {"kind": "screenshot", "region": [50, 50, 20, 80]},
+    ):
+        with pytest.raises(AgentError) as exc:
+            _validate_args("native_action", {"hwnd": 123, "pid": 321, "action": bad_action})
+        assert exc.value.code == "invalid_args"
+
+
+def test_monitors_for_adaptive_converts_size_to_corners():
+    from nikki.agent.drivers.rust_ctl import _monitors_for_adaptive
+
+    converted = _monitors_for_adaptive([
+        {
+            "index": 0,
+            "device": r"\\.\DISPLAY1",
+            "is_primary": True,
+            "native_rect": [0, 0, 1920, 1080],
+            "work_rect": [0, 0, 1920, 1040],
+            "logical_rect": [0.0, 0.0, 1536.0, 864.0],
+            "scale": 1.25,
+        },
+        {
+            "index": 1,
+            "native_rect": [-1920, 0, 0, 1080],
+            "logical_rect": [-1920.0, 0.0, 1536.0, 864.0],
+            "scale": 1.25,
+        },
+    ])
+    assert converted[0]["logical_rect"] == [0.0, 0.0, 1536.0, 864.0]
+    assert converted[1]["logical_rect"] == [-1920.0, 0.0, -384.0, 864.0]
+    assert converted[1]["scale"] == 1.25
+
+
+def test_paint_open_capture_prefers_screenshot_path(tmp_path):
+    from PIL import Image
+    from nikki.agent.skills import paint
+
+    shot = tmp_path / "shot.png"
+    img = Image.new("RGB", (64, 48), (240, 240, 240))
+    img.save(shot, format="PNG")
+    data = {"screenshot_path": str(shot), "screenshot_size": (64, 48)}
+    gray = paint.frame(data)
+    rgb = paint._decode_rgb(data)
+    assert gray.size == (64, 48)
+    assert rgb.size == (64, 48)
+
+
+def test_middle_click_and_paced_typing_forwarding():
+    client = Client()
+    drv = RustControlDriver(client=client)
+    drv.click_point(5, 6, button="middle", clicks=1, window="123")
+    assert client.calls[-1][1]["action"] == {"kind": "click", "x": 5, "y": 6, "button": "middle", "clicks": 1}
+
+    drv.send_keys("123", "hi", press_enter=False, delay_ms=4)
+    assert client.calls[-1][1]["action"] == {"kind": "type", "text": "hi", "press_enter": False, "delay_ms": 4}
+
+    with pytest.raises(AgentError) as exc:
+        _validate_args("native_action", {"hwnd": 123, "pid": 321, "action": {"kind": "type", "text": "hi", "press_enter": False, "delay_ms": 20}})
+    assert exc.value.code == "invalid_args"
+
+
+def test_control_state_idempotent_toggle_and_expand():
+    class StateClient:
+        def __init__(self, states):
+            self.states = list(states)
+            self.idx = 0
+            self.calls = []
+
+        def call(self, op, args, **kw):
+            self.calls.append((op, args))
+            if op == "observe":
+                cur = self.states[min(self.idx, len(self.states) - 1)]
+                return {
+                    "window": {"hwnd": 123, "pid": 321, "title": "Settings"},
+                    "nodes": [{"id": "e1", "role": "chk", "name": "Dark mode", "rect": [0, 0, 50, 20], "state": cur}],
+                }
+            if op in ("toggle", "select", "expand"):
+                self.idx += 1
+                return {"used_pattern": True, "verified": True}
+            raise AssertionError(op)
+
+    c_same = StateClient(["on"])
+    res_same = RustControlDriver(client=c_same).control_state("123", "Dark mode", "checked")
+    assert res_same["verified"] is True and res_same["changed"] is False
+    assert [op for op, _ in c_same.calls] == ["observe"]
+
+    c_tog = StateClient(["off", "on"])
+    res_tog = RustControlDriver(client=c_tog).control_state("123", "Dark mode", "on")
+    assert res_tog["verified"] is True and res_tog["changed"] is True
+    assert res_tog["state"] == "on"
+    assert [op for op, _ in c_tog.calls] == ["observe", "toggle", "observe"]
+
+    c_exp = StateClient(["collapsed", "expanded"])
+    res_exp = RustControlDriver(client=c_exp).control_state("123", "Dark mode", "expanded")
+    assert res_exp["verified"] is True and res_exp["changed"] is True
+    assert [op for op, _ in c_exp.calls] == ["observe", "expand", "observe"]
+
+
+def test_exact_audio_actions_skip_observe_and_validate():
+    class NoFgAudioClient:
+        def __init__(self):
+            self.calls = []
+
+        def call(self, op, args, **kw):
+            if op == "observe":
+                raise AssertionError("audio actions must not require foreground window")
+            self.calls.append((op, args))
+            return {"sent": op == "native_action", "verified": True, "volume": 40, "muted": False}
+
+    client = NoFgAudioClient()
+    drv = RustControlDriver(client=client)
+    assert drv.set_volume(40)["verified"] is True
+    assert client.calls[-1] == ("native_action", {"hwnd": 0, "pid": 0, "action": {"kind": "set_volume", "percent": 40}})
+
+    assert drv.set_mute(True)["verified"] is True
+    assert client.calls[-1] == ("native_action", {"hwnd": 0, "pid": 0, "action": {"kind": "set_mute", "muted": True}})
+
+    assert drv.audio_state()["verified"] is True
+    assert client.calls[-1] == ("native_action", {"hwnd": 0, "pid": 0, "action": {"kind": "audio_state"}})
+
+    for bad in (
+        {"kind": "set_volume", "percent": 101},
+        {"kind": "set_volume", "percent": -1},
+        {"kind": "set_volume", "percent": True},
+        {"kind": "set_mute", "muted": "yes"},
+    ):
+        with pytest.raises(AgentError) as exc:
+            _validate_args("native_action", {"hwnd": 0, "pid": 0, "action": bad})
+        assert exc.value.code == "invalid_args"
+
+
+def test_ocr_window_and_find_text_validation_and_forwarding():
+    client = Client()
+    drv = RustControlDriver(client=client)
+
+    drv.ocr_window("123", region=(0, 0, 400, 300), max_chars=800)
+    assert client.calls[-1] == (
+        "native_action",
+        {
+            "hwnd": 123,
+            "pid": 321,
+            "action": {"kind": "ocr_window", "region": [0, 0, 400, 300], "max_chars": 800},
+        },
+    )
+
+    drv.find_text_on_window("123", "Save", region=(10, 20, 300, 200), max_matches=5)
+    assert client.calls[-1] == (
+        "native_action",
+        {
+            "hwnd": 123,
+            "pid": 321,
+            "action": {"kind": "find_text_on_window", "query": "Save", "region": [10, 20, 300, 200], "max_matches": 5},
+        },
+    )
+
+    for bad_hwnd, bad_pid, bad_action in (
+        (0, 0, {"kind": "ocr_window"}),
+        (123, 321, {"kind": "ocr_window", "max_chars": 9000}),
+        (123, 321, {"kind": "ocr_window", "region": [10, 10, 5, 20]}),
+        (123, 321, {"kind": "find_text_on_window", "query": "   "}),
+        (123, 321, {"kind": "find_text_on_window", "query": "Save", "max_matches": 50}),
+    ):
+        with pytest.raises(AgentError) as exc:
+            _validate_args("native_action", {"hwnd": bad_hwnd, "pid": bad_pid, "action": bad_action})
+        assert exc.value.code == "invalid_args"
+
+
+def test_phase5_layout_actions_and_clipboard_meta():
+    client = Client()
+    drv = RustControlDriver(client=client)
+    for act in ("snap_top_left", "snap_bottom_right", "center", "pin_top", "unpin_top"):
+        drv.manage_window("123", act)
+        assert client.calls[-1][1]["action"] == {"kind": "manage", "action": act}
+
+    drv.manage_window("123", "snap", "top_right")
+    assert client.calls[-1][1]["action"] == {"kind": "manage", "action": "snap_top_right"}
+
+    class NoFgMetaClient:
+        def __init__(self):
+            self.calls = []
+
+        def call(self, op, args, **kw):
+            if op == "observe":
+                raise AssertionError("clipboard_meta must not require foreground window")
+            self.calls.append((op, args))
+            return {"sequence": 42, "owner_hwnd": 123, "has_text": True, "verified": True}
+
+    mc = NoFgMetaClient()
+    res = RustControlDriver(client=mc).clipboard_meta()
+    assert res["sequence"] == 42 and res["has_text"] is True
+    assert mc.calls[-1] == ("native_action", {"hwnd": 0, "pid": 0, "action": {"kind": "clipboard_meta"}})
+
+
 class AdapterClient(Client):
     restart_epoch = 0
 
@@ -160,7 +383,7 @@ def test_windows_adapter_routes_rust_operations_without_python_fallback(monkeypa
     def _forbid(*args, **kwargs):
         raise AssertionError("Python apps.* fallback must not be called when Rust driver is active")
 
-    for name in ("app_controls", "app_control_state", "app_inspect", "app_screenshot", "mouse_click", "mouse_move", "mouse_right_click", "mouse_triple_click", "app_scroll"):
+    for name in ("app_snapshot", "click_target"):
         monkeypatch.setattr(apps, name, _forbid)
 
     fake_exe = tmp_path / "nikki-ctl.exe"
@@ -193,7 +416,7 @@ def test_windows_adapter_routes_rust_operations_without_python_fallback(monkeypa
     assert out_tclick.ok and client.calls[-1][1]["action"]["clicks"] == 3
 
     out_state = adapter._local(AgentAction("windows", "app_click", {"window": "123", "control": "Save", "desired_state": "checked"}))
-    assert not out_state.ok and out_state.error == "not_supported"
+    assert not out_state.ok and out_state.error == "control_not_found"
     assert isinstance(driver, drivers_base.ComputerDriver) or hasattr(driver, "observe")
 
 
@@ -283,7 +506,7 @@ def test_windows_adapter_inspect_paths_never_call_python_when_rust_active(monkey
     def _forbid(*args, **kwargs):
         raise AssertionError("Python apps.* path must not be called when Rust driver is active")
 
-    for name in ("inspect_target", "click_target", "windows_under", "app_control_state", "_active_window"):
+    for name in ("app_snapshot", "click_target"):
         monkeypatch.setattr(apps, name, _forbid)
 
     class FullClient(AdapterClient):
@@ -306,7 +529,7 @@ def test_windows_adapter_inspect_paths_never_call_python_when_rust_active(monkey
     assert out.ok and fp["hwnd"] == 123
 
     target, state_out = adapter.inspect_state({"window": "123", "control": "CB", "desired_state": "checked"})
-    assert target is None and not state_out.ok and state_out.error == "not_supported"
+    assert target is None and not state_out.ok and state_out.error == "control_not_found"
 
     click_fp, click_out = adapter.inspect_click({"window": "123", "x": 10, "y": 20})
     assert click_out.ok and click_fp["hwnd"] == 123 and click_fp["tag"] == "window"
@@ -336,50 +559,6 @@ def test_windows_adapter_inspect_paths_never_call_python_when_rust_active(monkey
 
     reach_fg = adapter.windows_in_reach(AgentAction("windows", "clipboard_read", {}))
     assert reach_fg and reach_fg[0]["hwnd"] == 123
-
-
-def test_apps_security_hardening_fail_closed(monkeypatch):
-    from nikki.agent import apps, window_guard
-    from nikki.perception import win32_windows
-    from nikki.perception.win32_windows import WindowInfo
-
-    # _protected_in_view blocks when target win itself is protected or enumeration fails
-    secret_win = WindowInfo(10, "Vault", "1password.exe", 555, "Qt", False)
-    assert apps._protected_in_view(secret_win, (0, 0, 100, 100)) is True
-
-    notepad_win = WindowInfo(11, "Notes", "notepad.exe", 556, "Notepad", False)
-    monkeypatch.setattr(win32_windows, "list_windows", lambda **kw: (_ for _ in ()).throw(OSError("boom")))
-    assert apps._protected_in_view(notepad_win, (0, 0, 100, 100)) is True
-
-    # _check_point_target fails closed when window_info returns None
-    monkeypatch.setattr(win32_windows, "window_at_point", lambda x, y: (999, "Dialog"))
-    monkeypatch.setattr(win32_windows, "window_info", lambda hwnd: None)
-    with pytest.raises(AgentError) as exc_pt:
-        apps._check_point_target(10, 10)
-    assert exc_pt.value.code == "blocked"
-
-    # inspect_target never leaks raw title/process for protected windows
-    cred_win = WindowInfo(12, "Enter your PIN", "explorer.exe", 557, "Credential Dialog Xaml Host", False)
-    monkeypatch.setattr(win32_windows, "find_windows", lambda q: [cred_win])
-    redacted = apps.inspect_target("PIN")
-    assert redacted["title"] == "" and redacted["process"] == ""
-    assert window_guard.classify_window(redacted, block_private=True).blocked is True
-
-    # clipboard_write refuses on protected foreground window
-    monkeypatch.setattr(
-        window_guard,
-        "inspect_foreground",
-        lambda block_private=True: window_guard.SensitiveStatus(
-            sensitive=True, category="password_manager", app="1Password", reason="Blocked", blocked=True
-        ),
-    )
-    with pytest.raises(AgentError) as exc_cb:
-        apps.clipboard_write("hello")
-    assert exc_cb.value.code == "blocked_window"
-
-    # windows_under fails closed when no valid coordinate pair is supplied
-    unreadable = apps.windows_under({"x": "bad", "y": "bad"})
-    assert window_guard.first_blocked([], unreadable).blocked is True
 
 
 def test_app_open_verification_async_uwp_single_instance_and_timeout(monkeypatch, tmp_path):

@@ -211,12 +211,11 @@ class _NoBrowser:
 def no_media(monkeypatch):
     import webbrowser
 
-    from nikki.automation import web_actions, web_goal
+    from nikki.automation import web_goal
 
     def opened(url, *a, **k):
         pytest.fail("opened " + url)
 
-    monkeypatch.setattr(web_actions, "_music_page", None)
     monkeypatch.setattr(web_goal, "open_url", opened)
     monkeypatch.setattr(webbrowser, "open", opened)
     done = []
@@ -228,7 +227,7 @@ def no_media(monkeypatch):
 def test_a_refused_play_never_reports_success(grants, said, no_media, site):
     from nikki.agent.skills import play_media
 
-    ok, speech, spoke = play_media.run(site, "lofi beats", browser=_NoBrowser())
+    ok, speech, spoke = play_media.run(site, "lofi beats")
     assert ok is False
     assert _refused([speech] + said)
     assert spoke is False or _refused(said)
@@ -244,8 +243,8 @@ def test_a_play_refused_inside_the_browser_step_is_not_a_success(grants, said, n
         return False
 
     grants["network_lookup"] = True
-    monkeypatch.setattr(web_actions, "_search_allowed", revoked)
-    ok, speech, spoke = play_media.run(site, "lofi beats", browser=_NoBrowser())
+    monkeypatch.setattr(web_actions, "search_allowed", revoked)
+    ok, speech, spoke = play_media.run(site, "lofi beats")
     assert ok is False and spoke is True and _refused([speech])
 
 
@@ -264,27 +263,27 @@ def no_browser_helpers(monkeypatch):
 def test_a_refused_play_stops_before_the_browser_helpers(grants, said, no_media, no_browser_helpers, site):
     from nikki.agent.skills import play_media
 
-    ok, speech, spoke = play_media.run(site, "lofi beats", browser=_NoBrowser())
+    ok, speech, spoke = play_media.run(site, "lofi beats")
     assert (ok, spoke) == (False, False) and _refused([speech])
 
 
 def test_the_music_handler_refuses_before_the_browser_helper(grants, said, state, no_media, no_browser_helpers):
     intent = next(i for i in REGISTRY._intents.values() if i.name == "PLAY_MUSIC")
-    result = intent.handler(state, "play some music", browser=_NoBrowser())
+    result = intent.handler(state, "play some music")
     assert result.ok is False and _refused([result.speech])
 
 
 def test_music_revoked_during_the_browser_step_is_not_a_success(grants, said, state, no_media, monkeypatch):
     from nikki.automation import web_actions
 
-    def revoked(browser, text):
+    def revoked(text):
         grants["network_lookup"] = False
         return False
 
     grants["network_lookup"] = True
     monkeypatch.setattr(web_actions, "play_song", revoked)
     intent = next(i for i in REGISTRY._intents.values() if i.name == "PLAY_MUSIC")
-    result = intent.handler(state, "play some music", browser=_NoBrowser())
+    result = intent.handler(state, "play some music")
     assert result.ok is False
     assert result.data == {"error": "permission_denied", "permission": "network_lookup"}
     assert no_media == []
@@ -293,7 +292,7 @@ def test_music_revoked_during_the_browser_step_is_not_a_success(grants, said, st
 def test_youtube_music_refuses_before_touching_the_browser(grants, said, no_media):
     from nikki.automation import web_actions
 
-    assert web_actions.play_song(_NoBrowser(), "play lofi beats") is False
+    assert web_actions.play_song("play lofi beats") is False
     assert web_actions.last_play_result() is False
     assert _refused(said)
 
@@ -316,7 +315,7 @@ def test_music_and_media_searches_need_the_switch(grants, said, state, no_media,
                                        ("YOUTUBE_SEARCH", "play lofi beats on youtube")])
 def test_music_handlers_report_a_refusal_as_a_failure(grants, said, state, no_media, name, text):
     intent = next(i for i in REGISTRY._intents.values() if i.name == name)
-    result = intent.handler(state, text, browser=_NoBrowser())
+    result = intent.handler(state, text)
     assert result.ok is False
     assert result.data == {"error": "permission_denied", "permission": "network_lookup"}
     assert _refused([result.speech] + said)
@@ -327,7 +326,7 @@ def test_music_plays_once_the_switch_is_on(grants, said, state, no_media, monkey
     from nikki.automation import web_actions
 
     played = []
-    monkeypatch.setattr(web_actions, "play_song", lambda browser, text: played.append(text) or True)
+    monkeypatch.setattr(web_actions, "play_song", lambda text: played.append(text) or True)
     grants["network_lookup"] = True
     commands.handle("play some music", None, state, source="voice")
     assert played and not _refused(said)

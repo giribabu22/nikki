@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import sys
+from dataclasses import replace
 
 import pytest
 
 from nikki.agent import drivers
-from nikki.agent.drivers.base import DRIVER_OPERATIONS, ComputerDriver, NotSupported, Observation
+from nikki.agent.drivers.base import DRIVER_OPERATIONS, ComputerDriver, NotSupported
 from nikki.agent.drivers.stubs import LinuxDriver, MacOSDriver
 from nikki.agent.schemas import AgentAction
 
@@ -46,51 +46,16 @@ def test_stub_drivers_refuse_every_operation(cls):
 def test_make_driver_picks_by_platform():
     assert drivers.make_driver("darwin").name == "macos"
     assert drivers.make_driver("linux").name == "linux"
-    assert drivers.make_driver("win32").name == "windows"
+    assert drivers.make_driver("win32").name == "rust"
 
 
-def test_windows_driver_delegates_to_apps(monkeypatch):
-    from nikki.agent import apps
-
-    calls = []
-    monkeypatch.setattr(apps, "app_click", lambda w, c: calls.append(("click", w, c)) or {"control": c, "window": w})
-    monkeypatch.setattr(apps, "mouse_click", lambda x, y, **kw: calls.append(("point", x, y, kw)) or {})
-    monkeypatch.setattr(
-        apps, "app_snapshot",
-        lambda w="": {"window_title": "Notepad", "hwnd": 7, "summary": "s", "elements": [{"n": 1}]},
-    )
-    driver = drivers.make_driver("win32")
-    assert driver.available
-    assert driver.click_control("Notepad", "Save")["control"] == "Save"
-    driver.click_point(5, 6, button="right", clicks=2, window="Notepad")
-    obs = driver.observe("Notepad")
-    assert isinstance(obs, Observation)
-    assert (obs.window, obs.hwnd, obs.summary, obs.elements) == ("Notepad", 7, "s", ({"n": 1},))
-    assert calls[0] == ("click", "Notepad", "Save")
-    assert calls[1][3] == {"button": "right", "clicks": 2, "window": "Notepad"}
-
-
-def test_adapter_refuses_desktop_tools_on_an_unsupported_platform(monkeypatch):
-    from nikki.agent import apps
+def test_adapter_refuses_desktop_tools_on_an_unsupported_platform():
     from nikki.agent.adapters import WindowsAdapter
 
-    reached = []
-    monkeypatch.setattr(apps, "app_click", lambda *a, **k: reached.append(a) or {})
     drivers.set_driver(LinuxDriver())
     outcome = WindowsAdapter().call(AgentAction("windows", "app_click", {"window": "w", "control": "c"}))
     assert outcome.ok is False
     assert outcome.error == "not_supported"
-    assert reached == []
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
-def test_adapter_still_reaches_apps_on_windows(monkeypatch):
-    from nikki.agent import apps
-    from nikki.agent.adapters import WindowsAdapter
-
-    monkeypatch.setattr(apps, "app_click", lambda w, c: {"control": c, "window": w})
-    outcome = WindowsAdapter().call(AgentAction("windows", "app_click", {"window": "W", "control": "C"}))
-    assert outcome.ok is True
 
 
 def test_adapter_dispatches_migrated_tools_through_the_driver():
@@ -106,7 +71,8 @@ def test_adapter_dispatches_migrated_tools_through_the_driver():
             self.calls.append(("hotkey", window, keys))
             return {"window": window, "evidence": "ok"}
 
-        def click_point(self, x, y, *, button="left", clicks=1, window=""):
+        def click_point(self, x, y, *, button="left", clicks=1, window="", expected_hwnd=0, expected_pid=0):
+            assert (expected_hwnd, expected_pid) == (7, 70)
             self.calls.append(("point", x, y, button, clicks))
             return {"x": x, "y": y, "button": button}
 
@@ -114,5 +80,7 @@ def test_adapter_dispatches_migrated_tools_through_the_driver():
     drivers.set_driver(rec)
     adapter = WindowsAdapter()
     assert adapter.call(AgentAction("windows", "app_hotkey", {"window": "W", "keys": ["ctrl", "s"]})).ok
-    assert adapter.call(AgentAction("windows", "mouse_double_click", {"x": 3, "y": 4})).ok
+    click = AgentAction("windows", "mouse_double_click", {"x": 3, "y": 4})
+    assert adapter.call(click).error == "stale_target"
+    assert adapter.call(replace(click, point_target={"hwnd": 7, "pid": 70})).ok
     assert rec.calls == [("hotkey", "W", ["ctrl", "s"]), ("point", 3, 4, "left", 2)]

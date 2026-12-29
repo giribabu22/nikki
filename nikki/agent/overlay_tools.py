@@ -20,8 +20,8 @@ DEFAULT_TEXT_COLOR = "#FFFFFF"
 DEFAULT_BG_COLOR = "#0F172AD9"
 DEFAULT_OPACITY = 0.9
 
-MIN_COORD = 0
-MAX_COORD = 10_000
+MIN_COORD = -100_000
+MAX_COORD = 100_000
 MAX_RADIUS = 2000
 MAX_DURATION_MS = 300_000
 MAX_CHECKLIST_ITEMS = 20
@@ -232,7 +232,7 @@ def is_valid_hex_color(value: Any, *, allow_empty: bool = True) -> bool:
 
 
 def valid_overlay_coord(value: Any) -> Optional[int]:
-    """Return rounded int coordinate when finite and within [0, MAX_COORD], else None."""
+    """Return rounded int coordinate when finite and within [MIN_COORD, MAX_COORD], else None."""
     if value is None or isinstance(value, bool):
         return None
     try:
@@ -322,7 +322,7 @@ def validate_overlay_args(tool: str, args: Mapping[str, Any]) -> tuple[bool, str
 
     if tool in ("overlay_circle", "overlay_pointer"):
         if valid_overlay_coord(args.get("x")) is None or valid_overlay_coord(args.get("y")) is None:
-            return False, "invalid_coords", f"{tool} requires valid x and y coordinates between 0 and {MAX_COORD}."
+            return False, "invalid_coords", f"{tool} requires valid x and y coordinates between {MIN_COORD} and {MAX_COORD}."
         if tool == "overlay_circle" and "radius" in args and args.get("radius") is not None:
             if _valid_int_range(args.get("radius"), 1, MAX_RADIUS) is None:
                 return False, "invalid_args", f"radius must be between 1 and {MAX_RADIUS}."
@@ -339,7 +339,7 @@ def validate_overlay_args(tool: str, args: Mapping[str, Any]) -> tuple[bool, str
             return (
                 False,
                 "invalid_coords",
-                f"overlay_arrow requires valid x1, y1, x2, y2 coordinates between 0 and {MAX_COORD}.",
+                f"overlay_arrow requires valid x1, y1, x2, y2 coordinates between {MIN_COORD} and {MAX_COORD}.",
             )
         return True, "", ""
 
@@ -347,7 +347,7 @@ def validate_overlay_args(tool: str, args: Mapping[str, Any]) -> tuple[bool, str
         for coord_key in ("x", "y"):
             if coord_key in args and args.get(coord_key) is not None:
                 if valid_overlay_coord(args.get(coord_key)) is None:
-                    return False, "invalid_coords", f"overlay_checklist '{coord_key}' must be between 0 and {MAX_COORD}."
+                    return False, "invalid_coords", f"overlay_checklist '{coord_key}' must be between {MIN_COORD} and {MAX_COORD}."
         if _normalize_checklist_items(args.get("items")) is None:
             return False, "invalid_args", "overlay_checklist requires a non-empty list of items."
         return True, "", ""
@@ -356,7 +356,7 @@ def validate_overlay_args(tool: str, args: Mapping[str, Any]) -> tuple[bool, str
         for coord_key in ("x", "y"):
             if coord_key in args and args.get(coord_key) is not None:
                 if valid_overlay_coord(args.get(coord_key)) is None:
-                    return False, "invalid_coords", f"overlay_text '{coord_key}' must be between 0 and {MAX_COORD}."
+                    return False, "invalid_coords", f"overlay_text '{coord_key}' must be between {MIN_COORD} and {MAX_COORD}."
         text = args.get("text")
         if not isinstance(text, str) or not text.strip():
             return False, "invalid_args", "overlay_text requires non-empty text."

@@ -32,7 +32,10 @@ pub use tracker::{
     track_button_down, track_button_up, track_key_down, track_key_up, ButtonGuard, InputSink,
     InputTracker, KeyGuard, MouseButton, SystemInputSink, TrackedInput,
 };
-pub use window::{focus_window_by_hwnd, manage_window_hwnd, validate_hwnd, WindowAction};
+pub use window::{
+    focus_window_by_hwnd, manage_window_hwnd, validate_hwnd, WinEventFilter, WinEventKind,
+    WinEventRecord, WinEventWaitOutcome, WinEventWaiter, WindowAction,
+};
 
 #[cfg(test)]
 mod tests {
@@ -425,5 +428,114 @@ mod tests {
             catalog.launch_entry(&spoofed),
             Err(DesktopError::NotFound(_))
         ));
+    }
+
+    #[test]
+    fn win_event_filter_matches_expected_events_and_filters_child_churn() {
+        use crate::window::{
+            WIN_CHILDID_SELF, WIN_EVENT_OBJECT_CREATE, WIN_EVENT_OBJECT_DESTROY,
+            WIN_EVENT_OBJECT_FOCUS, WIN_EVENT_OBJECT_NAMECHANGE, WIN_EVENT_SYSTEM_FOREGROUND,
+            WIN_OBJID_WINDOW,
+        };
+        const WIN_EVENT_OBJECT_LOCATIONCHANGE: u32 = 0x800B;
+
+        let fg = WinEventFilter::for_any_foreground_change();
+        assert_eq!(
+            fg.hook_ranges(),
+            vec![(WIN_EVENT_SYSTEM_FOREGROUND, WIN_EVENT_SYSTEM_FOREGROUND)]
+        );
+        assert_eq!(
+            fg.classify_and_match(WIN_EVENT_SYSTEM_FOREGROUND, 1234, WIN_OBJID_WINDOW, WIN_CHILDID_SELF),
+            Some(WinEventRecord {
+                kind: WinEventKind::Foreground,
+                hwnd: 1234,
+                event_id: WIN_EVENT_SYSTEM_FOREGROUND,
+            })
+        );
+        assert!(fg.classify_and_match(WIN_EVENT_SYSTEM_FOREGROUND, 0, 0, 0).is_none());
+        assert!(fg.classify_and_match(WIN_EVENT_SYSTEM_FOREGROUND, -1, 0, 0).is_none());
+        assert!(fg.classify_and_match(WIN_EVENT_OBJECT_FOCUS, 1234, 0, 0).is_none());
+        assert!(fg.classify_and_match(WIN_EVENT_OBJECT_DESTROY, 1234, 0, 0).is_none());
+
+        let win = WinEventFilter::for_window(555);
+        assert_eq!(
+            win.hook_ranges(),
+            vec![
+                (WIN_EVENT_SYSTEM_FOREGROUND, WIN_EVENT_SYSTEM_FOREGROUND),
+                (WIN_EVENT_OBJECT_CREATE, WIN_EVENT_OBJECT_DESTROY),
+                (WIN_EVENT_OBJECT_FOCUS, WIN_EVENT_OBJECT_FOCUS),
+                (WIN_EVENT_OBJECT_NAMECHANGE, WIN_EVENT_OBJECT_NAMECHANGE),
+            ]
+        );
+        // Matching target HWND lifecycle & title events.
+        assert_eq!(
+            win.classify_and_match(WIN_EVENT_OBJECT_DESTROY, 555, WIN_OBJID_WINDOW, WIN_CHILDID_SELF)
+                .map(|r| r.kind),
+            Some(WinEventKind::Destroy)
+        );
+        assert_eq!(
+            win.classify_and_match(WIN_EVENT_OBJECT_CREATE, 555, WIN_OBJID_WINDOW, WIN_CHILDID_SELF)
+                .map(|r| r.kind),
+            Some(WinEventKind::Create)
+        );
+        assert_eq!(
+            win.classify_and_match(WIN_EVENT_OBJECT_NAMECHANGE, 555, WIN_OBJID_WINDOW, WIN_CHILDID_SELF)
+                .map(|r| r.kind),
+            Some(WinEventKind::NameChange)
+        );
+        // Focus may originate from OBJID_CLIENT (-4) inside the target HWND.
+        assert_eq!(
+            win.classify_and_match(WIN_EVENT_OBJECT_FOCUS, 555, -4, 0)
+                .map(|r| r.kind),
+            Some(WinEventKind::Focus)
+        );
+        // Child control create/destroy/namechange churn is ignored.
+        assert!(win.classify_and_match(WIN_EVENT_OBJECT_CREATE, 555, -4, 0).is_none());
+        assert!(win.classify_and_match(WIN_EVENT_OBJECT_DESTROY, 555, -4, 1).is_none());
+        assert!(win.classify_and_match(WIN_EVENT_OBJECT_NAMECHANGE, 555, 0, 2).is_none());
+        // Different HWND or unrelated event ID is ignored.
+        assert!(win.classify_and_match(WIN_EVENT_OBJECT_DESTROY, 999, 0, 0).is_none());
+        assert!(win.classify_and_match(WIN_EVENT_OBJECT_LOCATIONCHANGE, 555, 0, 0).is_none());
+    }
+
+    #[test]
+    fn win_event_hook_guard_runs_cleanup_once_on_normal_drop_and_panic() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        {
+            let c = Arc::clone(&calls);
+            let _guard = crate::window::HookGuard::new(move || {
+                c.fetch_add(1, Ordering::SeqCst);
+            });
+            assert_eq!(calls.load(Ordering::SeqCst), 0);
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        let panic_calls = Arc::new(AtomicUsize::new(0));
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let c = Arc::clone(&panic_calls);
+            let _guard = crate::window::HookGuard::new(move || {
+                c.fetch_add(1, Ordering::SeqCst);
+            });
+            panic!("simulated hook waiter panic");
+        }));
+        assert!(res.is_err());
+        assert_eq!(panic_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn win_event_waiter_rejects_empty_filter_without_spawning() {
+        let empty = WinEventFilter {
+            target_hwnd: None,
+            include_foreground: false,
+            include_focus: false,
+            include_create: false,
+            include_destroy: false,
+            include_name_change: false,
+        };
+        assert!(empty.hook_ranges().is_empty());
+        let err = WinEventWaiter::start(empty).err().expect("empty filter must fail");
+        assert!(matches!(err, DesktopError::InvalidArgs(_) | DesktopError::NotSupported(_)));
     }
 }

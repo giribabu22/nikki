@@ -37,13 +37,9 @@ app windows, following the literal cursor while wandering, hiding behind
 windows, reacting to OS notifications, mini-games. What's here is a real
 roaming character, not the full pet-simulation engine.
 
-Playwright's sync API is thread-affine: whatever thread creates the browser
-is the *only* thread ever allowed to touch it again, or you get
-`greenlet.error: Cannot switch to a different thread`. So there is exactly
-one persistent background thread (BrowserWorker) that owns the Browser
-instance and processes every job that might touch it -- taps, the periodic
-battery/meeting check, and shutdown -- serialized through a queue, in the
-order they arrive. Nothing else is allowed to call browser/web_actions code.
+One persistent background thread (CommandWorker) processes every job -- taps,
+typed commands, the periodic meeting check, and shutdown -- serialized through
+a queue, in the order they arrive.
 
 UI updates are marshalled back to the Qt main thread via a Qt signal, since
 Qt widgets aren't safe to touch from a non-UI thread directly (a queued
@@ -80,7 +76,6 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 from nikki.ai import agenda, mood_weighting, threads
 from nikki.core.lifecycle import State, lifecycle
-from nikki.automation import web_actions
 from nikki.avatar import reactions, sprites
 from nikki.companion import dev_watch, music_sense, notifications, reminders, session_watch, special_days, weather_watch
 from nikki.core import debug_log
@@ -90,7 +85,6 @@ from nikki.perception import gestures, presence, vision_games, win32_windows, wi
 from nikki.perception.audio_level import LevelMeter
 from nikki.perception.cursor_play import CursorPlayDetector
 from nikki.companion.battery import BatteryMonitor
-from nikki.automation.browser import Browser, BrowserUnavailable, LazyBrowser
 from nikki.core.bus import EventBus
 from nikki.automation.commands import handle, muted_reply
 from nikki.core.config import AUTH_REQUIRED
@@ -229,10 +223,9 @@ def _background_step(stage, action, *args, **kwargs):
     return result
 
 
-class BrowserWorker:
-    """Owns the one Playwright Browser instance and its OS thread. All
-    browser-touching work goes through submit(); nothing else may call
-    Browser()/web_actions/commands.handle directly."""
+class CommandWorker:
+    """Runs every spoken or typed command on one thread, in order. All of that
+    work goes through submit()."""
 
     def __init__(self, bus: EventBus) -> None:
         self.bus = bus
@@ -408,7 +401,7 @@ class BrowserWorker:
             self._jobs.put(("tap",))
 
     def submit_tick(self) -> None:
-        """The 60 s timer. The browser steps queue like any job, but everything
+        """The 60 s timer. The meeting check queues like any job, but everything
         else runs now on its own thread: while a conversation, game or
         interview holds the worker, reminders and housekeeping must not wait."""
         self._jobs.put(("tick",))
@@ -446,7 +439,6 @@ class BrowserWorker:
                      "dev_watch", "weather_watch", "proactive_vision"):
             with lifecycle.operation(name, State.INITIALIZING, State.RUNNING):
                 getattr(self, name).start()
-        browser = LazyBrowser()
         audio_duck.restore_leftovers()
         stt.calibrate()
 
@@ -495,7 +487,7 @@ class BrowserWorker:
                 kind, *rest = self._jobs.get()
                 if kind == "quit":
                     break
-                self._run_job(browser, kind, rest)
+                self._run_job(kind, rest)
         finally:
             self._accepting_chat.clear()
             lifecycle.set("worker", State.STOPPING)
@@ -508,7 +500,6 @@ class BrowserWorker:
                      "dev_watch", "weather_watch", "proactive_vision"):
             with lifecycle.operation(name, State.STOPPING, State.STOPPED):
                 getattr(self, name).stop()
-        browser.close()
         self.orchestrator.close()
         tts.remove_said_listener(self.state.record_spoken)
         tts.remove_interrupt_listener(self._on_interrupted)
@@ -544,15 +535,15 @@ class BrowserWorker:
             acknowledged=new.acknowledged,
         )
 
-    def _run_job(self, browser: LazyBrowser, kind: str, rest: list) -> None:
+    def _run_job(self, kind: str, rest: list) -> None:
         tts.clear_interrupt()
         trace = self.orchestrator.trace
         trace.begin(kind)
         try:
             if kind == "tap":
-                self._listen_and_respond(browser)
+                self._listen_and_respond()
             elif kind == "tick":
-                self._browser_tick(browser)
+                self._meeting_tick()
             elif kind == "command":
                 is_typed = rest[1:2] == ["typed"]
                 ticket = rest[2] if len(rest) > 2 else None
@@ -564,14 +555,14 @@ class BrowserWorker:
                 self._current_command_typed = is_typed
                 try:
                     if ticket is None:
-                        self._run_command(browser, rest[0])
+                        self._run_command(rest[0])
                     elif self.state.muted and (reminder := muted_reply(rest[0])):
                         ticket.lines.append(reminder)
                     else:
                         from nikki.agent import approvals
 
                         with tts.capture_lines(ticket.lines), approvals.answers_from("api"):
-                            self._run_command(browser, rest[0])
+                            self._run_command(rest[0])
                 except Exception:
                     if ticket is not None:
                         ticket.failed = True
@@ -582,13 +573,9 @@ class BrowserWorker:
                         ticket.muted = bool(self.state.muted)
                         ticket.done.set()
             elif kind == "answer":
-                self._listen_for_answer(browser)
+                self._listen_for_answer()
             elif kind == "answer_question":
-                self._listen_for_question(browser, *rest)
-        except BrowserUnavailable as exc:
-            trace.failed(exc)
-            print(f"Nikki: couldn't start the browser ({exc})", flush=True)
-            self.orchestrator.say("Sorry, I couldn't open the browser for that one.")
+                self._listen_for_question(*rest)
         except Exception as exc:
             trace.failed(exc)
             print(f"Nikki: that one didn't work ({type(exc).__name__}: {exc})", flush=True)
@@ -665,7 +652,7 @@ class BrowserWorker:
         self.orchestrator.perform(f"Welcome back, {name}.", "happy")
         return True
 
-    def _listen_and_respond(self, browser: Browser) -> None:
+    def _listen_and_respond(self) -> None:
         _unmute_for_user(self.state)
         if not stt.ready():
             self.orchestrator.trace.expect_reason(_STILL_LOADING_LINE, "I said that because you tapped me while the speech model was still loading.", "tap")
@@ -712,7 +699,7 @@ class BrowserWorker:
                     self.orchestrator.trace.expect_reason(line, "I said that because you tapped me to talk and I didn't catch clear speech.", "tap")
                     self.orchestrator.say(line)
                 return
-            self._converse(spoken, browser)
+            self._converse(spoken)
         finally:
             self._in_conversation = False
             self._barge_in_pending = False
@@ -763,14 +750,14 @@ class BrowserWorker:
         if len(suppressed) > 8:
             del suppressed[:-8]
 
-    def _converse(self, spoken: str, browser: Browser) -> None:
+    def _converse(self, spoken: str) -> None:
         """Answer, then keep the conversation going (follow_up.py): the mic
         stays open for the next sentence -- especially whenever she asks a question
         or the user barged in with their voice -- so one tap carries a natural
         back-and-forth. Silence ends it quietly."""
         self._question_pending = False
         self._barge_in_pending = False
-        self._respond(spoken, browser)
+        self._respond(spoken)
         turns = 0
         while True:
             barge_in = getattr(self, "_barge_in_pending", False)
@@ -797,7 +784,7 @@ class BrowserWorker:
                 self.orchestrator.trace.expect_reason("Okay.", "I said okay because you wrapped up the conversation.", "tap")
                 self.orchestrator.say("Okay.")
                 return
-            self._respond(spoken, browser)
+            self._respond(spoken)
 
     def _on_thread_opened(self, **_payload) -> None:
         """Bus listener (any thread): she just asked you something. Inside a
@@ -834,7 +821,7 @@ class BrowserWorker:
         if not in_conv and not getattr(self, "_listening", False):
             self._jobs.put(("answer_question", text))
 
-    def _listen_for_question(self, browser: Browser, asked_text: str = "") -> None:
+    def _listen_for_question(self, asked_text: str = "") -> None:
         """Hands-free listening job triggered whenever Nikki asks the user any question.
         Waits until her question finishes playing, then opens the microphone
         for their answer."""
@@ -869,14 +856,14 @@ class BrowserWorker:
             if speech_choices.is_closer(spoken, self.state):
                 self.orchestrator.say("Okay.")
                 return
-            self._converse(spoken, browser)
+            self._converse(spoken)
         finally:
             self._in_conversation = False
             self._barge_in_pending = False
             if listened:
                 self.bus.publish("state_changed", status="idle")
 
-    def _listen_for_answer(self, browser: Browser) -> None:
+    def _listen_for_answer(self) -> None:
         """The "answer" job: once she has finished asking, listen for the
         reply. Silence closes it quietly -- the question stays open for a
         later tap until it expires. Never for an unverified user (face
@@ -905,7 +892,7 @@ class BrowserWorker:
                 self.orchestrator.trace.expect_reason("Okay.", "I said okay because you wrapped up the conversation.", "tap")
                 self.orchestrator.say("Okay.")
                 return
-            self._converse(spoken, browser)
+            self._converse(spoken)
         finally:
             self._in_conversation = False
             self._barge_in_pending = False
@@ -974,7 +961,7 @@ class BrowserWorker:
         self.orchestrator.trace.heard(spoken, "unclear" if self._speech_question else stt.last_status)
         return spoken
 
-    def _respond(self, spoken: str, browser: Browser) -> None:
+    def _respond(self, spoken: str) -> None:
         if getattr(self, "_current_command_typed", False):
             try:
                 sig = inspect.signature(handle)
@@ -984,16 +971,16 @@ class BrowserWorker:
             except (TypeError, ValueError):
                 accepts_source = False
             if accepts_source:
-                handle(spoken, browser, self.state, source="typed")
+                handle(spoken, None, self.state, source="typed")
             else:
-                handle(spoken, browser, self.state)
+                handle(spoken, None, self.state)
         else:
-            handle(spoken, browser, self.state)
+            handle(spoken, None, self.state)
         self._last_exchange_at = time.monotonic()
         self.state.affection.record("conversation")
         self.state.relationship_memory.note_conversation()
 
-    def _run_command(self, browser: Browser, phrase: str) -> None:
+    def _run_command(self, phrase: str) -> None:
         """Menu-triggered command or typed chat input (see submit_command).
         Voice/menu responses that ask a question automatically open the mic;
         typed chat inputs keep control with the chat bar."""
@@ -1011,7 +998,7 @@ class BrowserWorker:
         self._question_pending = False
         self._barge_in_pending = False
         try:
-            self._respond(phrase, browser)
+            self._respond(phrase)
             barge_in = getattr(self, "_barge_in_pending", False)
             ask_follow = not typed and getattr(self, "_question_pending", False)
             if (barge_in or ask_follow) and not self.state.muted and not self._typed_pending():
@@ -1030,7 +1017,7 @@ class BrowserWorker:
                         spoken = self._clarify_and_retry(timeout=wait_s)
                     self.bus.publish("state_changed", status="thinking")
                     if spoken and not speech_choices.is_closer(spoken, self.state):
-                        self._converse(spoken, browser)
+                        self._converse(spoken)
             else:
                 self._question_pending = False
         finally:
@@ -1143,7 +1130,7 @@ class BrowserWorker:
             if rem_store is not None and hasattr(rem_store, "recover_on_startup"):
                 with lifecycle.operation("startup_recovery", State.RECOVERING):
                     report = rem_store.recover_on_startup()
-                _background_step("restore_ack", BrowserWorker._restore_reminder_ack, self, report, startup=True)
+                _background_step("restore_ack", CommandWorker._restore_reminder_ack, self, report, startup=True)
                 if report.missed:
                     _background_step("startup_missed", self._propose_missed_reminders, report.missed)
                 for item in report.to_deliver:
@@ -1186,7 +1173,7 @@ class BrowserWorker:
             if report and report.missed:
                 _background_step("missed", self._propose_missed_reminders, report.missed)
             if report and (report.uncertain or getattr(self, "_pending_reminder_review", None)):
-                _background_step("restore_ack", BrowserWorker._restore_reminder_ack, self, report)
+                _background_step("restore_ack", CommandWorker._restore_reminder_ack, self, report)
         if hasattr(store, "poll_due"):
             items = _background_step("due", store.poll_due, maintenance=maintenance) or []
         elif hasattr(store, "due_items"):
@@ -1208,12 +1195,12 @@ class BrowserWorker:
                              reminder_id=item.get("id"))
 
     def _lightweight_tick(self) -> None:
-        """The part of the 60 s tick that needs no browser, so it runs off the
+        """The part of the 60 s tick that joins no meeting, so it runs off the
         worker thread (see submit_tick). It must never speak directly: it can
         now fire mid-conversation, so lines go through the agenda, which
         waits for a lull."""
         if not hasattr(self, "_reminder_scheduler"):
-            BrowserWorker._reminder_tick(self)
+            CommandWorker._reminder_tick(self)
         self.bus.publish("background_tick")
         before = self.state.affection.last_seen
         self.state.affection.decay_if_ignored()
@@ -1268,15 +1255,8 @@ class BrowserWorker:
             self.state.daily_announcer.check()
         self.state.uptime_watcher.check()
 
-    def _browser_tick(self, browser: Browser) -> None:
-        """The part of the tick that touches Playwright, which is bound to the
-        worker thread -- so it stays a queued job."""
-        self._track_meeting(check_and_join_due(browser))
-        if self.context.music_playing:
-            if web_actions.poll_song_change(browser):
-                self.bus.publish("long_listening")
-        else:
-            web_actions.reset_music_session()
+    def _meeting_tick(self) -> None:
+        self._track_meeting(check_and_join_due())
 
 
 class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, ReactionsMixin, EmotionMixin, AgendaMixin, MenuMixin, HandPlayMixin, Avatar3DMixin, DirectorMixin, QWidget):
@@ -1380,7 +1360,7 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         else:
             self.__dict__["_mood_fallback"] = value
 
-    def __init__(self, worker: BrowserWorker) -> None:
+    def __init__(self, worker: CommandWorker) -> None:
         super().__init__()
         self.worker = worker
         self.status = "idle"
@@ -2181,7 +2161,7 @@ def _run_application() -> None:
     ui_material.install(app)
 
     bus = EventBus()
-    worker = BrowserWorker(bus)
+    worker = CommandWorker(bus)
     sprites.set_skin(worker.state.appearance.skin_name)
 
     from nikki.ui import ui_splash, ui_toast

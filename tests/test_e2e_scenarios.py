@@ -168,15 +168,19 @@ def test_unmatched_phrase_with_llm_unavailable_falls_back_gracefully(monkeypatch
     assert said
 
 
-def test_open_missing_app_completes_with_a_clear_spoken_failure(monkeypatch):
+def test_opening_an_app_that_is_not_allowed_or_missing_is_said_clearly(monkeypatch, engine):
+    from nikki.agent.agent_common import AgentError
+
     monkeypatch.setattr(commands.history, "record", lambda *_a, **_k: None)
     said = []
     monkeypatch.setattr(commands.tts, "say", lambda text, **_kw: said.append(text))
     monkeypatch.setattr(commands.app_launcher, "open_common_folder", lambda name: False)
-    monkeypatch.setattr(commands.app_launcher, "open_app", lambda name: False)
+    engine.fail["open_app"] = AgentError("target_not_found", "no matching app")
 
     state = _state()
     commands.handle("open some totally fictional application", None, state)
 
-    assert said
+    assert "isn't on the list of apps" in said[-1]
+    assert engine.calls == []
+    commands.handle("open notepad", None, state)
     assert "couldn't find" in said[-1].lower()

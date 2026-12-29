@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import hashlib
 import http.client
-import subprocess
 import threading
 import time
 from datetime import datetime
@@ -11,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from nikki.ai import local_llm_server as srv
-from nikki.ai import ollama_manager as om
+from nikki.ai import ollama_client as om
 from nikki.ai import threads
 from nikki.ai.agenda import Agenda
 from nikki.companion.daily import LaptopUptimeWatcher, SessionTracker
@@ -191,62 +189,6 @@ def test_def12_the_router_and_chat_calls_are_remembered(monkeypatch, used):
     assert om._used_models == {"router-model", "chat-model"}
 
 
-BODY = b"installer"
-SUM = hashlib.sha256(BODY).hexdigest()
-
-
-@pytest.fixture
-def install(monkeypatch, tmp_path):
-    import nikki.core.config as config
-
-    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
-    monkeypatch.setattr(om.sys, "platform", "win32")
-    monkeypatch.setattr(om, "is_installed", lambda: False)
-    ran = []
-    monkeypatch.setattr(om.subprocess, "run", lambda cmd, **k: ran.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", ""))
-
-    def go(sums, signed=(True, "")):
-        def get(url, **_k):
-            if url != om.OLLAMA_SUMS_URL:
-                return _Reply(BODY)
-            if isinstance(sums, Exception):
-                raise sums
-            return sums if isinstance(sums, _Reply) else _Reply(sums.encode())
-
-        monkeypatch.setattr(om.requests, "get", get)
-        monkeypatch.setattr(om, "windows_signature", lambda path: signed)
-        ok, message = om.install_ollama()
-        return ok, message, ran, list((tmp_path / "downloads").glob("*")) if (tmp_path / "downloads").exists() else []
-
-    return go
-
-
-def test_def12_a_matching_signed_installer_runs(install):
-    _ok, message, ran, left = install(f"{'0' * 64}  ./other.zip\n{SUM}  ./OllamaSetup.exe\n")
-    assert len(ran) == 1 and left == [] and "wasn't found" in message
-
-
-@pytest.mark.parametrize("sums", [
-    f"{'0' * 64}  ./OllamaSetup.exe\n", f"{SUM}  ./Ollama-darwin.zip\n", "", "junk  ./OllamaSetup.exe\n",
-    _Reply(status=404), ConnectionError("offline"),
-])
-def test_def12_an_installer_that_cannot_be_checked_never_runs(install, sums):
-    ok, _message, ran, left = install(sums)
-    assert ok is False and ran == [] and left == []
-
-
-def test_def12_an_installer_from_another_signer_never_runs(install):
-    ok, message, ran, left = install(f"{SUM}  ./OllamaSetup.exe\n", (False, "it isn't signed by Ollama"))
-    assert ok is False and ran == [] and left == [] and "signed" in message
-
-
-@pytest.mark.parametrize("output,ok", [
-    ("Valid\nCN=Ollama Inc., O=Ollama Inc., C=US\n", True), ("Valid\nCN=Ollama Inc., O=Someone, C=US\n", False),
-    ("NotSigned\n\n", False), ("HashMismatch\nCN=Ollama Inc., O=Ollama Inc.\n", False), ("", False),
-])
-def test_def12_the_signature_must_be_valid_and_ollamas(monkeypatch, tmp_path, output, ok):
-    monkeypatch.setattr(om.subprocess, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, output, ""))
-    assert om.windows_signature(tmp_path / "x.exe")[0] is ok
 
 
 @pytest.fixture
@@ -277,10 +219,3 @@ def test_def12_a_startup_warm_only_joins_a_loaded_model_when_two_are_allowed(mon
     monkeypatch.setattr(rr, "_seen_loaded", (time.monotonic(), ["gemma3:4b"]))
     monkeypatch.setattr(resources, "execution_profile", lambda *a, **k: SimpleNamespace(max_loaded_models=limit))
     assert rr._startup_warm_blocker("qwen2.5:7b-instruct") == blocked
-
-
-@pytest.mark.skipif(om.sys.platform != "win32", reason="Authenticode is Windows only")
-def test_def12_the_real_signature_check_refuses_an_unsigned_file(tmp_path):
-    fake = tmp_path / "OllamaSetup.exe"
-    fake.write_bytes(b"MZ not signed")
-    assert om.windows_signature(fake)[0] is False

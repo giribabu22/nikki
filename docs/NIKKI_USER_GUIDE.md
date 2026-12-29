@@ -27,7 +27,7 @@ This guide is for people using Nikki, not developing her. Every phrase in it is 
 
 ## 1. Install and first start
 
-**Windows installer.** Run the Nikki setup program. The slim installer is small. Camera, gesture and browser support download on first use, and Nikki asks before downloading camera and gesture support.
+**Windows installer.** Run the Nikki setup program. The slim installer is small. Camera and gesture support download on first use, and Nikki asks first.
 
 **From source.** In the project folder, run `start_nikki.bat`, or run `python main.py` inside the virtual environment.
 
@@ -198,7 +198,7 @@ Nikki will never shut down, restart or sign out of your PC.
 - "find the cheapest iphone on flipkart"
 - "look for backend engineer jobs in Bangalore over 20 lpa" (she ranks jobs against your profile and saves drafts; she never applies for you)
 
-Nikki uses her own browser window with its own profile, so your passwords and cookies are not shared with her.
+Nikki works in a new tab of the browser you have open (Windows only), so sites see you as signed in. She reads only the tab she opened, unless you say "in my browser" or "this tab".
 
 **Steering a running task:** "pause the task", "resume the task", "take control", "what are you doing", "redirect the current task to [goal]", "after that research [topic]", "stop the task".
 
@@ -309,7 +309,7 @@ Commonly changed **settings** (Hub › Settings): talk hotkey, wake word, conver
 | Weather or news fails | Turn on **Look things up online** |
 | Web task refused | Turn on **Do web tasks for me** |
 | Gestures don't start | Allow the camera, then let Nikki download gesture support |
-| Meeting join fails | Sign in to Google in the browser Nikki uses |
+| Meeting join fails | Sign in to Google in the browser you have open |
 | Something is missing or broken | Run the **System Doctor** from the app window, or `python -m nikki.core.deps_check --fix` |
 | Nikki crashed | She restarts by herself (up to 5 times in 30 minutes). Logs are in `data/nikki.log` |
 | She talks too much | "be quiet", the Quiet behaviour preset, or "stop all suggestions" |

@@ -7,27 +7,18 @@ import time
 
 import pytest
 
-from agent_harness import BASE, Harness
+from agent_harness import open_site
+from nikki.agent import open_browser
 from nikki.agent.adapters import BrowserAdapter, to_outcome
 from nikki.agent.approvals import ApprovalBroker
 from nikki.agent.policy_file import AgentPolicy
 from nikki.agent.skills.research import parse_plan, pick_urls, sites_the_user_named
 from nikki.agent.store import AgentStore
 from nikki.agent.task_runner import TaskRunner
-from nikki.core.mcp.servers import agent_browser_server as srv
 
 pytestmark = pytest.mark.usefixtures("web_task_permission", "network_lookup_permission")
 
 GOAL = "compare pricing of event platforms for a 300 guest meetup"
-
-
-class ServerAdapter(BrowserAdapter):
-    def __init__(self, harness):
-        self.h = harness
-
-    def call(self, action):
-        fn = getattr(srv, action.tool)
-        return to_outcome(json.loads(self.h.run(fn(**dict(action.args)))))
 
 
 class CountingLLM:
@@ -51,12 +42,8 @@ class CountingLLM:
 
 
 @pytest.fixture
-def h(tmp_path, monkeypatch):
-    harness = Harness(tmp_path)
-    harness.browser.search_url = f"{BASE}/search.html?q={{q}}"
-    monkeypatch.setattr(srv, "_browser", harness.browser)
-    yield harness
-    harness.close()
+def h(monkeypatch):
+    return open_site(monkeypatch)
 
 
 @pytest.fixture
@@ -66,7 +53,7 @@ def make(h, tmp_path):
 
     def build(llm, policy=None):
         runner = TaskRunner(
-            step_model=lambda m, t: None, text_model=llm, adapters={"browser": ServerAdapter(h)}, store=store,
+            step_model=lambda m, t: None, text_model=llm, adapters={"browser": BrowserAdapter()}, store=store,
             broker=ApprovalBroker(store), policy_loader=lambda: policy or AgentPolicy(), max_steps=8,
         )
         made.append(runner)
@@ -158,14 +145,14 @@ def test_pick_urls_keeps_one_page_per_public_site():
 
 
 def test_a_search_page_that_wants_a_human_is_handed_over_then_retried(h, make):
-    h.browser.search_url = f"{BASE}/challenge.html?q={{q}}"
+    h.search_at("challenge.html")
     runner = make(CountingLLM())
     seen = []
 
     def on_event(event):
         if event["type"] == "takeover":
             seen.append(event["reason"])
-            h.browser.search_url = f"{BASE}/search.html?q={{q}}"
+            h.search_at("search.html")
             threading.Thread(target=lambda: (time.sleep(0.2), runner.resume()), daemon=True).start()
 
     runner.add_listener(on_event)
@@ -175,19 +162,10 @@ def test_a_search_page_that_wants_a_human_is_handed_over_then_retried(h, make):
     assert [s["tool"] for s in view["steps"]][:2] == ["browser_search", "browser_search"]
 
 
-def test_a_search_site_that_turns_the_browser_away_is_reported_as_that(h, make):
-    h.browser.search_url = f"{BASE}/no-search-here?q={{q}}"
-    out = json.loads(h.run(srv.browser_search(query="headphones")))
-    assert not out["ok"] and out["error"] == "search_refused"
-    view = _run(make(CountingLLM()))
-    assert view["status"] == "failed"
-    assert "turned my browser away (HTTP 404)" in view["reason"]
-
-
 def test_search_reports_a_human_check_instead_of_no_results(h):
-    h.browser.search_url = f"{BASE}/challenge.html?q={{q}}"
-    out = json.loads(h.run(srv.browser_search(query="headphones")))
-    assert not out["ok"] and out["error"] == "human_check"
+    h.search_at("challenge.html")
+    out = open_browser.agent_tool("browser_search", {"query": "headphones"})
+    assert not out.ok and out.error == "human_check"
 
 
 
@@ -224,9 +202,9 @@ def test_search_api_results_skip_the_search_page(h, make, monkeypatch):
     asked = []
     monkeypatch.setattr(web_search, "load_config", lambda path=None: web_search.SearchConfig("brave"))
     monkeypatch.setattr(web_search, "api_search", lambda q, cfg=None, **kw: asked.append(q) or list(API_RESULTS))
-    h.browser.search_url = f"{BASE}/challenge.html?q={{q}}"
-    out = json.loads(h.run(srv.browser_search(query="headphones")))
-    assert out["ok"] and [r["url"] for r in out["results"]] == [r["url"] for r in API_RESULTS]
+    h.search_at("challenge.html")
+    out = open_browser.agent_tool("browser_search", {"query": "headphones"})
+    assert out.ok and [r["url"] for r in out.data["results"]] == [r["url"] for r in API_RESULTS]
     view = _run(make(CountingLLM()))
     assert view["status"] == "completed" and view["verdict"] == "verified", view["reason"]
     assert asked == ["headphones", "event platform pricing"]
@@ -240,8 +218,8 @@ def test_search_api_failure_is_reported_in_its_own_words(h, make, monkeypatch):
 
     monkeypatch.setattr(web_search, "load_config", lambda path=None: web_search.SearchConfig("brave"))
     monkeypatch.setattr(web_search, "api_search", broken)
-    out = json.loads(h.run(srv.browser_search(query="headphones")))
-    assert not out["ok"] and out["error"] == "no_key"
+    out = open_browser.agent_tool("browser_search", {"query": "headphones"})
+    assert not out.ok and out.error == "no_key"
     view = _run(make(CountingLLM()))
     assert view["status"] == "failed" and "needs an API key" in view["reason"]
 
@@ -380,5 +358,3 @@ def test_research_accepts_upfront_steer_for_query_refinement_and_view_state(h, m
     report_call_user = llm.calls[-1][-1]["content"]
     assert "Steering focus:" in report_call_user
     assert research.refine_query_with_steer("event pricing", ["search for meetup alternatives instead"]) == "meetup alternatives"
-
-

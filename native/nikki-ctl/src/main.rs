@@ -11,8 +11,10 @@
 //!   - Stdout is strictly one serialized JSON response envelope per line.
 
 mod native_actions;
+mod ocr;
 mod window_capture;
 mod protocol;
+mod system_state;
 mod tabs;
 
 use anyhow::Result;
@@ -326,93 +328,6 @@ fn evaluate_screenshot_guard(
     Ok(())
 }
 
-#[cfg(windows)]
-fn window_has_password_or_secret_control(hwnd: isize) -> Result<bool> {
-    use windows::core::VARIANT;
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
-        COINIT_MULTITHREADED,
-    };
-    use windows::Win32::UI::Accessibility::{
-        CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_ControlTypePropertyId,
-        UIA_EditControlTypeId, UIA_IsPasswordPropertyId,
-    };
-
-    const MAX_EDIT_SCAN: i32 = 2000;
-    struct ComGuard(bool);
-    impl Drop for ComGuard {
-        fn drop(&mut self) {
-            if self.0 {
-                unsafe { CoUninitialize() };
-            }
-        }
-    }
-
-    let h = HWND(hwnd as *mut core::ffi::c_void);
-    if h.0.is_null() || !is_valid_window(hwnd) {
-        return Err(anyhow::anyhow!("stale_target:Window handle is invalid."));
-    }
-    unsafe {
-        let hr = CoInitializeEx(None, COINIT_MULTITHREADED);
-        // S_OK (0) or S_FALSE (1) require CoUninitialize; RPC_E_CHANGED_MODE means already initialized.
-        let need_uninit = hr.is_ok();
-        if hr.is_err() && hr.0 != -2147417850_i32 {
-            return Err(anyhow::anyhow!("COM initialization failed: {:?}", hr));
-        }
-        let _com = ComGuard(need_uninit);
-        let automation: IUIAutomation =
-            CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
-        let root = automation.ElementFromHandle(h)?;
-
-        // 1. Direct password-property search across all descendants (never capped at 2400 nodes).
-        // Use FindAll + Length so "not found" (length 0) is cleanly distinguished from COM errors.
-        let pwd_var = VARIANT::from(true);
-        let pwd_cond = automation.CreatePropertyCondition(UIA_IsPasswordPropertyId, &pwd_var)?;
-        let pwd_matches = root.FindAll(TreeScope_Descendants, &pwd_cond)?;
-        if pwd_matches.Length()? > 0 {
-            return Ok(true);
-        }
-
-        // 2. Bounded scan of Edit controls for secret-token names/automation_ids.
-        let edit_var = VARIANT::from(UIA_EditControlTypeId.0);
-        let edit_cond = automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &edit_var)?;
-        let edits = root.FindAll(TreeScope_Descendants, &edit_cond)?;
-        let len = edits.Length()?;
-        if len > MAX_EDIT_SCAN {
-            return Ok(true);
-        }
-        for i in 0..len {
-            let elem = edits.GetElement(i)?;
-            let is_pwd = elem
-                .GetCurrentPropertyValue(UIA_IsPasswordPropertyId)
-                .ok()
-                .and_then(|v| bool::try_from(&v).ok())
-                .unwrap_or(false);
-            if is_pwd {
-                return Ok(true);
-            }
-            let name = elem
-                .CurrentName()
-                .map(|b| b.to_string())
-                .unwrap_or_default();
-            let auto_id = elem
-                .CurrentAutomationId()
-                .map(|b| b.to_string())
-                .unwrap_or_default();
-            if is_secret_token(&name) || is_secret_token(&auto_id) {
-                return Ok(true);
-            }
-        }
-    }
-    Ok(false)
-}
-
-#[cfg(not(windows))]
-fn window_has_password_or_secret_control(_hwnd: isize) -> Result<bool> {
-    Err(anyhow::anyhow!("not_supported:UIA verification requires Windows."))
-}
-
 fn evaluate_cv_guard(
     cancelled: bool,
     is_valid: bool,
@@ -446,6 +361,13 @@ fn map_op_error(id: String, msg: String) -> ResponseEnvelope {
         ("pattern_unavailable:", "pattern_unavailable"),
         ("cv_error:", "cv_error"),
         ("cancelled:", "cancelled"),
+        ("failsafe:", "failsafe"),
+        ("uipi_blocked:", "uipi_blocked"),
+        ("ocr_error:", "ocr_error"),
+        ("capture_failed:", "capture_failed"),
+        ("invalid_args:", "invalid_args"),
+        ("not_supported:", "not_supported"),
+        ("response_too_large:", "response_too_large"),
     ];
     if let Some(reason) = msg.strip_prefix("blocked_window:") {
         return ResponseEnvelope::err(
@@ -531,6 +453,309 @@ fn format_verified_pattern_result(
         "verified": true,
         "message": message,
         "center": action_res.center.map(|(x, y)| [x, y]),
+    }))
+}
+
+async fn bring_forward(hwnd: isize, pid: u32) -> Result<(), anyhow::Error> {
+    if foreground_hwnd() == hwnd {
+        return Ok(());
+    }
+    if !is_valid_window(hwnd) || hwnd_pid(hwnd) != Some(pid) {
+        return Err(anyhow::anyhow!("stale_target:Window identity changed."));
+    }
+    let focused = tokio::task::spawn_blocking(move || nikki_desktop::focus_window_by_hwnd(hwnd)).await?;
+    for _ in 0..10 {
+        if foreground_hwnd() == hwnd {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+    focused?;
+    Err(anyhow::anyhow!("stale_target:The window could not be brought to the front."))
+}
+
+#[cfg(windows)]
+fn use_physical_pixels() {
+    use windows::Win32::UI::HiDpi::{
+        SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    };
+    if let Err(e) = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) } {
+        eprintln!("nikki-ctl could not use physical pixels: {e}");
+    }
+}
+
+#[cfg(not(windows))]
+fn use_physical_pixels() {}
+
+#[cfg(windows)]
+fn is_owned_by(popup: isize, owner: isize) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GA_ROOTOWNER};
+    let handle = windows::Win32::Foundation::HWND(popup as *mut core::ffi::c_void);
+    popup != 0 && unsafe { GetAncestor(handle, GA_ROOTOWNER) }.0 as isize == owner
+}
+
+#[cfg(not(windows))]
+fn is_owned_by(_popup: isize, _owner: isize) -> bool {
+    false
+}
+
+fn is_find_box(before: Option<&nikki_uia::UiNode>, now: &nikki_uia::UiNode, in_popup: bool) -> bool {
+    if !matches!(now.role.to_ascii_lowercase().as_str(), "edit" | "combobox" | "combo box") || sanitize_node(now).is_protected {
+        return false;
+    }
+    let label = format!("{} {}", now.name, now.automation_id).to_ascii_lowercase();
+    let moved = before.is_some_and(|b| b.rect != now.rect || b.role != now.role);
+    in_popup || moved || label.contains("find") || label.contains("search")
+}
+
+fn is_address_bar(node: &nikki_uia::UiNode, window: nikki_uia::Rect, page_top: Option<i32>) -> bool {
+    if node.role != "edit" || sanitize_node(node).is_protected || node.rect.is_empty() {
+        return false;
+    }
+    let limit = page_top.unwrap_or(window.top + (window.bottom - window.top) / 4);
+    node.rect.top >= window.top && (node.rect.top + node.rect.bottom) / 2 <= limit
+}
+
+async fn ready_address_bar(state: &SidecarState, hwnd: isize, pid: u32) -> Result<(), anyhow::Error> {
+    let mut steady = 0;
+    for _ in 0..16 {
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        let (fg, fg_pid) = resolve_target_window(state, 0).await?;
+        if fg.hwnd != hwnd || fg_pid != Some(pid) {
+            return Err(anyhow::anyhow!("stale_target:Foreground window does not match authorized target."));
+        }
+        let page_top = state.uia.read_page(hwnd, 1).await.ok().flatten().map(|p| p.rect.top);
+        let focused = state.uia.query_focused().await?;
+        steady = if focused.is_some_and(|n| is_address_bar(&n, fg.rect, page_top)) { steady + 1 } else { 0 };
+        if steady >= 3 {
+            return Ok(());
+        }
+    }
+    Err(anyhow::anyhow!("pattern_unavailable:The address bar didn't take the keyboard, so nothing was typed."))
+}
+
+async fn opened_find_box(
+    state: &SidecarState,
+    hwnd: isize,
+    pid: u32,
+    before: Option<&nikki_uia::UiNode>,
+) -> Result<isize, anyhow::Error> {
+    for _ in 0..6 {
+        let (fg, fg_pid) = resolve_target_window(state, 0).await?;
+        let in_popup = fg.hwnd != hwnd;
+        if fg_pid != Some(pid) || (in_popup && !is_owned_by(fg.hwnd, hwnd)) {
+            return Err(anyhow::anyhow!("stale_target:Foreground window does not match authorized target."));
+        }
+        if let Some(node) = state.uia.query_focused().await?
+            && is_find_box(before, &node, in_popup)
+        {
+            return Ok(fg.hwnd);
+        }
+        tokio::time::sleep(Duration::from_millis(120)).await;
+    }
+    Err(anyhow::anyhow!("pattern_unavailable:No find box opened, so nothing was typed."))
+}
+
+fn page_node(node: &nikki_uia::UiNode) -> Value {
+    let mut out = serde_json::to_value(sanitize_node(node)).unwrap_or_default();
+    if node.role == "link"
+        && let Some(target) = node.value.as_deref().filter(|v| v.starts_with("http://") || v.starts_with("https://"))
+        && let Some(map) = out.as_object_mut()
+    {
+        map.insert("href".into(), json!(target.chars().take(500).collect::<String>()));
+    }
+    out
+}
+
+fn shows_text(shown: Option<&str>, wanted: &str, choosing: bool) -> bool {
+    let squash = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let (shown, wanted) = (squash(shown.unwrap_or_default()), squash(wanted));
+    if choosing { !wanted.is_empty() && shown.starts_with(&wanted) } else { shown == wanted }
+}
+
+fn is_same_field(node: &nikki_uia::UiNode, role: &str, name: &str, rect: [i32; 4]) -> bool {
+    if sanitize_node(node).is_protected {
+        return false;
+    }
+    let (x, y) = ((node.rect.left + node.rect.right) / 2, (node.rect.top + node.rect.bottom) / 2);
+    let inside = x >= rect[0] && x <= rect[2] && y >= rect[1] && y <= rect[3];
+    inside || (node.role == role && !name.is_empty() && node.name == name)
+}
+
+fn is_main_browser_window(stem: &str, title: &str) -> bool {
+    let brand = match stem {
+        "msedge" => "edge",
+        "chrome" | "opera" | "brave" | "vivaldi" | "firefox" | "chromium" => stem,
+        _ => return !title.trim().is_empty(),
+    };
+    title
+        .rsplit(['-', '\u{2013}', '\u{2014}'])
+        .take(3)
+        .any(|part| part.to_lowercase().contains(brand))
+        && title.contains(['-', '\u{2013}', '\u{2014}'])
+}
+
+fn pick_browser<'a>(
+    windows: &'a [WindowInfo],
+    browser: &str,
+    exclude_pids: &HashSet<u32>,
+    pid_of: impl Fn(isize) -> Option<u32>,
+    is_popup: impl Fn(isize) -> bool,
+    is_automated: impl Fn(u32) -> bool,
+) -> Option<(&'a WindowInfo, u32)> {
+    let usable = |minimized: bool| {
+        windows.iter().filter(move |w| w.is_minimized == minimized).find_map(|w| {
+            let pid = pid_of(w.hwnd)?;
+            let stem = process_stem(&w.process_name);
+            let wanted = browser.is_empty() || stem == browser || (browser == "edge" && stem == "msedge");
+            (wanted
+                && is_browser_process_exact(&w.process_name)
+                && is_main_browser_window(&stem, &w.title)
+                && is_blocked_window(w, Some(pid), exclude_pids).is_none()
+                && !is_popup(w.hwnd)
+                && !is_automated(pid))
+            .then_some((w, pid))
+        })
+    };
+    usable(false).or_else(|| usable(true))
+}
+
+#[cfg(windows)]
+fn is_popup(hwnd: isize) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindow, GW_OWNER};
+    let handle = windows::Win32::Foundation::HWND(hwnd as *mut core::ffi::c_void);
+    unsafe { GetWindow(handle, GW_OWNER) }.is_ok_and(|owner| !owner.0.is_null())
+}
+
+#[cfg(not(windows))]
+fn is_popup(_hwnd: isize) -> bool {
+    false
+}
+
+fn is_automation_command_line(command_line: &str) -> bool {
+    let low = command_line.to_ascii_lowercase();
+    ["--remote-debugging-p", "--enable-automation", ".browser_profile", "--headless"].iter().any(|flag| low.contains(flag))
+}
+
+#[cfg(windows)]
+fn is_automated(pid: u32) -> bool {
+    use windows::Wdk::System::Threading::{NtQueryInformationProcess, PROCESSINFOCLASS};
+    use windows::Win32::Foundation::{CloseHandle, UNICODE_STRING};
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    const COMMAND_LINE_INFORMATION: PROCESSINFOCLASS = PROCESSINFOCLASS(60);
+    let Ok(process) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }) else {
+        return true;
+    };
+    let mut buffer = vec![0u64; 8_400];
+    let bytes = (buffer.len() * 8) as u32;
+    let mut used = 0u32;
+    let status = unsafe {
+        NtQueryInformationProcess(process, COMMAND_LINE_INFORMATION, buffer.as_mut_ptr().cast(), bytes, &mut used)
+    };
+    let _ = unsafe { CloseHandle(process) };
+    if status.is_err() {
+        return true;
+    }
+    let text = unsafe { &*buffer.as_ptr().cast::<UNICODE_STRING>() };
+    if text.Buffer.is_null() {
+        return true;
+    }
+    let units = unsafe { std::slice::from_raw_parts(text.Buffer.0, usize::from(text.Length) / 2) };
+    is_automation_command_line(&String::from_utf16_lossy(units))
+}
+
+#[cfg(not(windows))]
+fn is_automated(_pid: u32) -> bool {
+    false
+}
+
+async fn ensure_keyboard_target(
+    state: &SidecarState,
+    hwnd: isize,
+    pid: u32,
+    attempts: u32,
+) -> Result<(), anyhow::Error> {
+    for attempt in 1..=attempts {
+        let (fg, fg_pid) = resolve_target_window(state, 0).await?;
+        if fg.hwnd != hwnd || fg_pid != Some(pid) {
+            return Err(anyhow::anyhow!("stale_target:Foreground window does not match authorized target."));
+        }
+        match state.uia.query_focused().await? {
+            Some(node) if !sanitize_node(&node).is_protected => return Ok(()),
+            None if attempt < attempts => tokio::time::sleep(Duration::from_millis(120)).await,
+            _ => break,
+        }
+    }
+    Err(anyhow::anyhow!("protected_field:Focused control is protected or unavailable."))
+}
+
+async fn run_staged(
+    state: &SidecarState,
+    request: native_actions::NativeRequest,
+    window: WindowInfo,
+    start_gen: u64,
+    mut operation_guard: tokio::sync::OwnedMutexGuard<()>,
+) -> Result<Value, anyhow::Error> {
+    let (hwnd, pid) = (request.hwnd, request.pid);
+    let command = match &request.action {
+        native_actions::NativeAction::Browser { command, .. } => {
+            ensure_browser_window(&window)?;
+            command.clone()
+        }
+        _ => "find".to_string(),
+    };
+    let cancel_flag = state.register_cancel_flag(start_gen);
+    let _cancel_guard = CancelGuard { flag: cancel_flag.clone() };
+    let list = || state.tabs.list_browser_tabs(hwnd, window.process_name.clone(), window.class_name.clone());
+    let before = if native_actions::changes_tabs(&command) { list().await.ok() } else { None };
+
+    bring_forward(hwnd, pid).await?;
+    let focused_before = if command == "find" { state.uia.query_focused().await? } else { None };
+    for (index, action) in native_actions::stages(&request.action).into_iter().enumerate() {
+        let keyboard_hwnd = if command == "find" && index > 0 {
+            opened_find_box(state, hwnd, pid, focused_before.as_ref()).await?
+        } else if index > 0 {
+            ready_address_bar(state, hwnd, pid).await?;
+            hwnd
+        } else {
+            ensure_keyboard_target(state, hwnd, pid, 5).await?;
+            hwnd
+        };
+        let step = native_actions::NativeRequest { hwnd: keyboard_hwnd, pid, activate: false, action };
+        let flag = cancel_flag.clone();
+        let (guard, sent) = tokio::task::spawn_blocking(move || {
+            let sent = native_actions::execute(step, &flag);
+            (operation_guard, sent)
+        })
+        .await?;
+        operation_guard = guard;
+        sent?;
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+
+    let mut verified = false;
+    if let Some(before) = before {
+        for _ in 0..6 {
+            if command == "close_tab" && !is_valid_window(hwnd) {
+                verified = true;
+            } else if let Ok(after) = list().await {
+                verified = native_actions::tab_change_confirmed(&command, &before, &after);
+            }
+            if verified || cancel_flag.load(Ordering::Acquire) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+    }
+    drop(operation_guard);
+    Ok(json!({
+        "hwnd": hwnd,
+        "command": command,
+        "sent": true,
+        "verified": verified,
+        "message": if verified { "Browser tabs changed as asked." } else { "Input sent; the result was not confirmed." },
     }))
 }
 
@@ -953,6 +1178,141 @@ async fn execute_uia_op(
                 })?;
                 Ok(serde_json::to_value(sanitize_cv_report(&report))?)
             }
+            Operation::FindBrowser { browser } => {
+                let wins = state.uia.list_windows().await?;
+                let (window, pid) = pick_browser(&wins, &browser, &state.exclude_pids, hwnd_pid, is_popup, is_automated)
+                    .ok_or_else(|| anyhow::anyhow!("target_not_found:No browser window is open."))?;
+                Ok(json!({ "window": sanitize_window(window, Some(pid)) }))
+            }
+            Operation::ReadPage { hwnd, max_nodes } => {
+                state.set_last_observed_window(None);
+                let (target_info, target_pid) = resolve_target_window(&state, hwnd).await?;
+                ensure_browser_window(&target_info)?;
+                let _ = state
+                    .tabs
+                    .list_browser_tabs(target_info.hwnd, target_info.process_name.clone(), target_info.class_name.clone())
+                    .await;
+                let page = state
+                    .uia
+                    .read_page(target_info.hwnd, max_nodes)
+                    .await?
+                    .ok_or_else(|| anyhow::anyhow!("pattern_unavailable:The browser shows no readable page."))?;
+                if protocol::is_sensitive_tab_title(&page.title) {
+                    return Err(anyhow::anyhow!("blocked_window:blocked_private_window"));
+                }
+                state.set_last_observed_window(Some((target_info.hwnd, target_pid)));
+                let url: String = page.url.chars().take(2_000).collect();
+                Ok(json!({
+                    "window": sanitize_window(&target_info, target_pid),
+                    "url": url,
+                    "title": page.title.chars().take(200).collect::<String>(),
+                    "rect": [page.rect.left, page.rect.top, page.rect.right, page.rect.bottom],
+                    "nodes": page.nodes.iter().map(page_node).collect::<Vec<_>>(),
+                    "truncated": page.truncated,
+                }))
+            }
+            Operation::PageInput { element_id, event, text, submit, expected_role, expected_name, expected_rect } => {
+                verify_observed_window(&state).await?;
+                let (hwnd, pid) = require_observed_window(state.get_last_observed_window())?;
+                let pid = pid.ok_or_else(|| anyhow::anyhow!("blocked_window:unverified_window"))?;
+                bring_forward(hwnd, pid).await?;
+                verify_target_before_action(&state, &element_id, Some(&expected_role), Some(&expected_name), Some(expected_rect)).await?;
+                let center = match state
+                    .uia
+                    .verify_target(&element_id, &expected_role, &expected_name, array_to_rect(expected_rect))
+                    .await?
+                {
+                    TargetVerification::Matched { center } => center,
+                    _ => return Err(anyhow::anyhow!("stale_target:The control moved.")),
+                };
+                let cancel_flag = state.register_cancel_flag(start_gen);
+                let _cancel_guard = CancelGuard { flag: cancel_flag.clone() };
+                let (x, y) = center;
+                let pointer = match event.as_str() {
+                    "hover" => native_actions::NativeAction::Move {
+                        x,
+                        y,
+                        modifiers: Vec::new(),
+                        relative: false,
+                    },
+                    "right_click" => native_actions::NativeAction::Click {
+                        x,
+                        y,
+                        button: "right".into(),
+                        clicks: 1,
+                        modifiers: Vec::new(),
+                        restore_cursor: true,
+                    },
+                    "double_click" => native_actions::NativeAction::Click {
+                        x,
+                        y,
+                        button: "left".into(),
+                        clicks: 2,
+                        modifiers: Vec::new(),
+                        restore_cursor: true,
+                    },
+                    _ => native_actions::NativeAction::Click {
+                        x,
+                        y,
+                        button: "left".into(),
+                        clicks: 1,
+                        modifiers: Vec::new(),
+                        restore_cursor: true,
+                    },
+                };
+                let mut steps = vec![pointer];
+                let types = matches!(event.as_str(), "type" | "choose");
+                if event == "type" {
+                    steps.push(native_actions::NativeAction::Hotkey { keys: "ctrl+a".into() });
+                    if text.is_empty() {
+                        steps.push(native_actions::NativeAction::Hotkey { keys: "backspace".into() });
+                    }
+                }
+                if !text.is_empty() {
+                    steps.push(native_actions::NativeAction::Type { text: text.clone(), press_enter: false, delay_ms: None });
+                }
+                let mut operation_guard = operation_guard;
+                for (index, action) in steps.into_iter().enumerate() {
+                    if index > 0 {
+                        let node = state.uia.query_focused().await?;
+                        if !node.as_ref().is_some_and(|n| is_same_field(n, &expected_role, &expected_name, expected_rect)) {
+                            return Err(anyhow::anyhow!("stale_target:The field didn't take the keyboard, so nothing was typed."));
+                        }
+                    }
+                    let step = native_actions::NativeRequest { hwnd, pid, activate: false, action };
+                    let flag = cancel_flag.clone();
+                    let (guard, sent) = tokio::task::spawn_blocking(move || {
+                        let sent = native_actions::execute(step, &flag);
+                        (operation_guard, sent)
+                    })
+                    .await?;
+                    operation_guard = guard;
+                    sent?;
+                    tokio::time::sleep(Duration::from_millis(120)).await;
+                }
+                let verified = if types {
+                    let mut shown = false;
+                    for _ in 0..8 {
+                        shown = state.uia.query_focused().await?.is_some_and(|n| {
+                            is_same_field(&n, &expected_role, &expected_name, expected_rect) && shows_text(n.value.as_deref(), &text, event == "choose")
+                        });
+                        if shown {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(120)).await;
+                    }
+                    Some(shown)
+                } else {
+                    None
+                };
+                if submit && verified == Some(true) {
+                    let step = native_actions::NativeRequest { hwnd, pid, activate: false, action: native_actions::NativeAction::Hotkey { keys: "enter".into() } };
+                    let flag = cancel_flag.clone();
+                    tokio::task::spawn_blocking(move || native_actions::execute(step, &flag)).await??;
+                }
+                drop(operation_guard);
+                Ok(json!({ "sent": true, "verified": verified, "submitted": submit && verified == Some(true), "center": [x, y] }))
+            }
             Operation::NativeAction(request) => {
                 let needs_target = native_actions::action_requires_target_window(&request.action);
                 let has_target = request.hwnd > 0;
@@ -962,7 +1322,13 @@ async fn execute_uia_op(
                     if pid != Some(request.pid) || window.hwnd != request.hwnd {
                         return Err(anyhow::anyhow!("stale_target:Window identity changed."));
                     }
+                    if !native_actions::stages(&request.action).is_empty() {
+                        return run_staged(&state, request, window, start_gen, operation_guard).await;
+                    }
                     post_check_window = Some((window.hwnd, pid, window.title, window.process_name));
+                }
+                if request.activate && native_actions::action_requires_foreground(&request.action) {
+                    bring_forward(request.hwnd, request.pid).await?;
                 }
                 let mut expected_clipboard_owner: Option<isize> = None;
                 if matches!(request.action, native_actions::NativeAction::ClipboardRead {}) {
@@ -980,80 +1346,141 @@ async fn execute_uia_op(
                         post_check_window = Some((owner_hwnd, owner_pid, owner_win.title, owner_win.process_name));
                     }
                 }
-                if matches!(request.action, native_actions::NativeAction::Screenshot {}) {
-                    let snapshot = state.uia.snapshot_window(request.hwnd, protocol::MAX_NODES_CAP).await?;
-                    let snap_pid = hwnd_pid(snapshot.window.hwnd);
-                    if snapshot.window.hwnd != request.hwnd
-                        || snap_pid != Some(request.pid)
-                        || is_blocked_window(&snapshot.window, snap_pid, &state.exclude_pids).is_some()
-                    {
-                        return Err(anyhow::anyhow!("blocked_window:Target window changed or is protected."));
-                    }
-                    let snapshot_ok = !snapshot.is_sparse
-                        && snapshot.nodes.len() < protocol::MAX_NODES_CAP
-                        && !snapshot.nodes.iter().any(|node| sanitize_node(node).is_protected);
-                    let target_hwnd_pre = request.hwnd;
-                    let pre_has_secret = tokio::task::spawn_blocking(move || {
-                        window_has_password_or_secret_control(target_hwnd_pre)
-                    })
-                    .await
-                    .map_err(|e| anyhow::anyhow!("protected_field:Secret scan task failed: {e}"))?;
+                let is_visual_capture = matches!(
+                    request.action,
+                    native_actions::NativeAction::Screenshot { .. }
+                        | native_actions::NativeAction::OcrWindow { .. }
+                        | native_actions::NativeAction::FindTextOnWindow { .. }
+                );
+                let mut screenshot_guard_mode: Option<&'static str> = None;
+                if is_visual_capture {
+                    // Routed through the persistent nikki-uia COM worker using a single
+                    // combined FindAllBuildCache(IsPassword=true OR ControlType=Edit) scan.
+                    // Always fails closed on COM error, password field, secret token, or cap hit.
+                    screenshot_guard_mode = Some("unbounded_secret_scan");
+                    let pre_has_secret = state.uia.has_secret_control(request.hwnd).await;
                     if let Err(msg) = evaluate_screenshot_guard(
-                        snapshot_ok,
+                        true,
                         pre_has_secret.map_err(|_| "uia_error"),
                         None,
                     ) {
                         return Err(anyhow::anyhow!("{msg}"));
                     }
                 }
-                if matches!(request.action, native_actions::NativeAction::Type { .. } | native_actions::NativeAction::Hotkey { .. }) {
-                    let (fg, fg_pid) = resolve_target_window(&state, 0).await?;
-                    if fg.hwnd != request.hwnd || fg_pid != Some(request.pid) {
-                        return Err(anyhow::anyhow!("stale_target:Foreground window does not match authorized target."));
-                    }
-                    let node = state.uia.query_focused().await?;
-                    if node.as_ref().map(|n| sanitize_node(n).is_protected).unwrap_or(true) {
-                        return Err(anyhow::anyhow!("protected_field:Focused control is protected or unavailable."));
+                let paste_secret_verified = native_actions::action_uses_paste_text(&request.action);
+                if paste_secret_verified {
+                    let pre_has_secret = state.uia.has_secret_control(request.hwnd).await;
+                    match pre_has_secret {
+                        Ok(false) => {}
+                        Ok(true) => {
+                            return Err(anyhow::anyhow!(
+                                "protected_field:Detected password or secret control before paste."
+                            ));
+                        }
+                        Err(_) => {
+                            return Err(anyhow::anyhow!(
+                                "protected_field:Unable to verify window is free of password or secret controls."
+                            ));
+                        }
                     }
                 }
+                if matches!(
+                    request.action,
+                    native_actions::NativeAction::Type { .. }
+                        | native_actions::NativeAction::Hotkey { .. }
+                        | native_actions::NativeAction::PasteText { .. }
+                ) {
+                    ensure_keyboard_target(&state, request.hwnd, request.pid, 1).await?;
+                }
+                let type_verify_text = match &request.action {
+                    native_actions::NativeAction::Type { text, press_enter: false, .. } if !text.is_empty() => {
+                        Some(text.clone())
+                    }
+                    _ => None,
+                };
                 let cancel_flag = state.register_cancel_flag(start_gen);
                 let _cancel_guard = CancelGuard { flag: cancel_flag.clone() };
                 let target_hwnd = request.hwnd;
-                let is_screenshot = matches!(request.action, native_actions::NativeAction::Screenshot {});
+                let is_screenshot = is_visual_capture;
                 let private_result = is_screenshot || matches!(request.action, native_actions::NativeAction::ClipboardRead {});
-                let result = tokio::task::spawn_blocking(move || {
+                let exclude_pids = state.exclude_pids.clone();
+                let guard_state = state.clone();
+                let guard_pid = request.pid;
+                let runtime = tokio::runtime::Handle::current();
+                let mut result = tokio::task::spawn_blocking(move || {
                     let _operation_guard = operation_guard;
-                    native_actions::execute_with_clipboard_owner(request, &cancel_flag, expected_clipboard_owner)
+                    let keyboard_guard = || runtime.block_on(ensure_keyboard_target(&guard_state, target_hwnd, guard_pid, 3));
+                    native_actions::execute_with_context_and_guards(
+                        request,
+                        &cancel_flag,
+                        expected_clipboard_owner,
+                        &exclude_pids,
+                        paste_secret_verified,
+                        Some(&keyboard_guard),
+                    )
                 }).await??;
+                if let Some(expected_text) = type_verify_text {
+                    let needle = expected_text.trim().to_lowercase();
+                    if !needle.is_empty()
+                        && let Ok(Some(node)) = state.uia.query_focused().await
+                        && !sanitize_node(&node).is_protected
+                        && let Some(val) = node.value.as_deref()
+                    {
+                        let matched = val.to_lowercase().contains(&needle);
+                        if matched && let Some(obj) = result.as_object_mut() {
+                            obj.insert("verified".to_string(), json!(true));
+                            obj.insert("message".to_string(), json!("Typed text verified in focused control."));
+                        }
+                    }
+                }
                 if private_result {
-                    let (check_hwnd, check_pid, check_title, check_proc) = post_check_window
-                        .ok_or_else(|| anyhow::anyhow!("stale_target:Observation target was not verified."))?;
-                    let (current, pid) = if is_screenshot {
-                        resolve_target_window(&state, check_hwnd).await?
+                    let remove_orphan_file = |res: &Value| {
+                        if is_screenshot
+                            && let Some(p) = res.get("path").and_then(|v| v.as_str())
+                        {
+                            let _ = std::fs::remove_file(p);
+                        }
+                    };
+                    let (check_hwnd, check_pid, check_title, check_proc) = match post_check_window {
+                        Some(info) => info,
+                        None => {
+                            remove_orphan_file(&result);
+                            return Err(anyhow::anyhow!("stale_target:Observation target was not verified."));
+                        }
+                    };
+                    let (current, pid) = match if is_screenshot {
+                        resolve_target_window(&state, check_hwnd).await
                     } else {
-                        resolve_clipboard_owner_window(&state, check_hwnd).await?
+                        resolve_clipboard_owner_window(&state, check_hwnd).await
+                    } {
+                        Ok(pair) => pair,
+                        Err(err) => {
+                            remove_orphan_file(&result);
+                            return Err(err);
+                        }
                     };
                     if pid != check_pid || current.title != check_title || current.process_name != check_proc {
+                        remove_orphan_file(&result);
                         return Err(anyhow::anyhow!("stale_target:Window changed during observation."));
                     }
                     if is_screenshot {
-                        let post_has_secret = tokio::task::spawn_blocking(move || {
-                            window_has_password_or_secret_control(target_hwnd)
-                        })
-                        .await
-                        .map_err(|e| anyhow::anyhow!("protected_field:Post-capture secret scan failed: {e}"))?;
+                        let post_has_secret = state.uia.has_secret_control(target_hwnd).await;
                         if let Err(msg) = evaluate_screenshot_guard(
                             true,
                             Ok(false),
                             Some(post_has_secret.map_err(|_| "uia_error")),
                         ) {
+                            remove_orphan_file(&result);
                             return Err(anyhow::anyhow!("{msg}"));
+                        }
+                        if let (Some(mode), Some(obj)) = (screenshot_guard_mode, result.as_object_mut()) {
+                            obj.insert("guard_mode".to_string(), json!(mode));
                         }
                     }
                 }
                 Ok(result)
             }
-            Operation::Ping | Operation::StopReleaseInputs | Operation::Shutdown => {
+            Operation::Ping | Operation::Pointer { .. } | Operation::StopReleaseInputs | Operation::Shutdown => {
                 unreachable!("fast-path ops handled before UIA dispatch")
             }
         }
@@ -1172,6 +1599,7 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
+    use_physical_pixels();
     let uia = UiaEngine::start()?;
     let tabs = TabDiscoveryEngine::start()?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -1249,6 +1677,13 @@ fn main() -> Result<()> {
                         "held_buttons": held_buttons,
                     }),
                 ));
+            }
+            Operation::Pointer { event, x, y } => {
+                let resp = match native_actions::pointer(&event, x, y) {
+                    Ok(at) => ResponseEnvelope::ok(req.id, at),
+                    Err(e) => map_op_error(req.id, format!("{e}")),
+                };
+                state.write_response(&resp);
             }
             Operation::StopReleaseInputs => {
                 let res = state.release_and_cancel();
@@ -1399,6 +1834,76 @@ mod tests {
         let msg = format!("{err}");
         assert!(msg.starts_with("pattern_unavailable:"));
         assert!(!msg.contains("secret-999"));
+    }
+
+    #[test]
+    fn the_browser_in_use_is_picked_over_popups_private_and_automated_ones() {
+        let win = |hwnd: isize, title: &str, process: &str, min: bool| WindowInfo { hwnd, title: title.into(), process_name: process.into(), is_minimized: min, ..Default::default() };
+        let wins = vec![
+            win(1, "Notes", "notepad.exe", false),
+            win(7, "Picture in picture", "opera.exe", false),
+            win(2, "Restore pages?", "chrome.exe", false),
+            win(3, "Secret - InPrivate", "msedge.exe", false),
+            win(4, "Robot - Chrome", "chrome.exe", false),
+            win(5, "Mail - Edge", "msedge.exe", true),
+            win(6, "Docs - Google Chrome", "chrome.exe", false),
+        ];
+        let none = HashSet::new();
+        let pick = |browser: &str| pick_browser(&wins, browser, &none, |h| Some(h as u32), |h| h == 2, |p| p == 4).map(|(w, _)| w.hwnd);
+        assert_eq!(pick(""), Some(6));
+        assert_eq!(pick("edge"), Some(5));
+        assert_eq!(pick("firefox"), None);
+        assert_eq!(pick("opera"), None);
+        assert!(is_main_browser_window("msedge", "Mail and 1 more page - Personal - Microsoft\u{200b} Edge"));
+        assert!(is_main_browser_window("firefox", "Docs \u{2014} Mozilla Firefox"));
+        assert!(!is_main_browser_window("chrome", "Restore pages?"));
+        assert!(is_automation_command_line("chrome.exe --user-data-dir=C:\\x\\.browser_profile-chrome"));
+        assert!(is_automation_command_line("chrome.exe --remote-debugging-pipe"));
+        assert!(!is_automation_command_line("chrome.exe --profile-directory=Default"));
+    }
+
+    #[test]
+    fn only_links_reveal_their_value() {
+        let node = |role: &str, value: &str| nikki_uia::UiNode { role: role.into(), name: "A".into(), value: Some(value.into()), ..Default::default() };
+        assert_eq!(page_node(&node("link", "https://a.test/x"))["href"], "https://a.test/x");
+        assert!(page_node(&node("link", "javascript:x")).get("href").is_none());
+        let field = page_node(&node("edit", "https://private.test"));
+        assert!(field.get("href").is_none() && !field.to_string().contains("private"));
+    }
+
+    #[test]
+    fn typed_text_must_land_in_the_chosen_field() {
+        let field = nikki_uia::UiNode { role: "edit".into(), name: "Search".into(), rect: nikki_uia::Rect { left: 10, top: 10, right: 110, bottom: 30 }, ..Default::default() };
+        assert!(is_same_field(&field, "edit", "Search", [0, 0, 200, 50]));
+        assert!(!is_same_field(&field, "edit", "Message", [300, 300, 400, 330]));
+        let secret = nikki_uia::UiNode { is_protected: true, ..field.clone() };
+        assert!(!is_same_field(&secret, "edit", "Search", [0, 0, 200, 50]));
+        assert!(shows_text(Some("ada  lovelace"), "Ada Lovelace", false));
+        assert!(!shows_text(Some("ada"), "Ada Lovelace", false));
+        assert!(shows_text(Some("India (+91)"), "india", true));
+        assert!(!shows_text(None, "x", true));
+    }
+
+    #[test]
+    fn an_address_is_only_typed_into_the_address_bar() {
+        let rect = |left, top, right, bottom| nikki_uia::Rect { left, top, right, bottom };
+        let window = rect(0, 0, 1920, 1040);
+        let node = |role: &str, r| nikki_uia::UiNode { role: role.into(), name: "x".into(), rect: r, ..Default::default() };
+        assert!(is_address_bar(&node("edit", rect(200, 50, 1200, 80)), window, Some(100)));
+        assert!(!is_address_bar(&node("edit", rect(200, 400, 1200, 430)), window, Some(100)));
+        assert!(!is_address_bar(&node("doc", rect(0, 0, 1920, 90)), window, Some(100)));
+        assert!(!is_address_bar(&node("edit", rect(200, 400, 1200, 430)), window, None));
+    }
+
+    #[test]
+    fn find_text_is_only_typed_into_a_find_box() {
+        let node = |name: &str, role: &str, rect| nikki_uia::UiNode { name: name.into(), role: role.into(), rect, ..Default::default() };
+        let message = node("Type a message", "edit", Default::default());
+        assert!(!is_find_box(Some(&message), &message, false));
+        assert!(!is_find_box(None, &message, false));
+        assert!(is_find_box(Some(&message), &node("Find on page", "edit", Default::default()), false));
+        assert!(is_find_box(None, &node("", "edit", Default::default()), true));
+        assert!(!is_find_box(None, &node("Find", "button", Default::default()), true));
     }
 
     #[test]

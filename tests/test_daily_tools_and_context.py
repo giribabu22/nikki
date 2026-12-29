@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from nikki.agent import apps
 from nikki.agent.adapters import WindowsAdapter
 from nikki.agent.policy import classify
 from nikki.agent.policy_file import AgentPolicy
@@ -9,34 +8,23 @@ from nikki.automation import active_context
 from nikki.core.intents import REGISTRY
 
 
-def test_clipboard_tools_read_and_write(monkeypatch):
-    import os
-    import pyperclip
-    from nikki.perception.win32_windows import WindowInfo
+def test_clipboard_tools_read_and_write():
+    from types import SimpleNamespace
 
-    buf = {"text": "initial", "seq": 42}
-    monkeypatch.setattr(pyperclip, "paste", lambda: buf["text"])
+    from nikki.agent import drivers
 
-    def _copy(s):
-        buf["text"] = s
-        buf["seq"] += 1
+    buf = {"text": "initial"}
 
-    monkeypatch.setattr(pyperclip, "copy", _copy)
-    monkeypatch.setattr(apps, "_clipboard_sequence_number", lambda: buf["seq"])
-    monkeypatch.setattr(
-        apps,
-        "_clipboard_owner_window",
-        lambda: WindowInfo(101, "notes.txt - Notepad", "notepad.exe", 9999, "Notepad", False),
-    )
+    def write(text):
+        buf["text"] = text
+        return {"length": len(text), "verified": True}
+
+    drivers.set_driver(SimpleNamespace(
+        name="rust", platform="Windows", available=True, client=SimpleNamespace(restart_epoch=0),
+        clipboard_read=lambda: {"text": buf["text"], "length": len(buf["text"]), "verified": True}, clipboard_write=write))
 
     r = WindowsAdapter().call(AgentAction("windows", "clipboard_read", {}))
     assert r.ok and r.data["text"] == "initial" and r.data["verified"]
-
-    monkeypatch.setattr(
-        apps,
-        "_clipboard_owner_window",
-        lambda: WindowInfo(102, "Nikki", "python.exe", os.getpid(), "Static", False),
-    )
     w = WindowsAdapter().call(AgentAction("windows", "clipboard_write", {"text": "copied text"}))
     assert w.ok and w.data["verified"] and buf["text"] == "copied text"
 

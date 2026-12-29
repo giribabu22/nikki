@@ -1,16 +1,15 @@
 from __future__ import annotations
 
-import threading
 import time
 from types import SimpleNamespace
 
 import pytest
 
 from nikki.agent import computer_use_agent as cua
-from nikki.agent import browser_undo, control, gateway, nuace, user_browser as ub, window_guard
+from nikki.agent import browser_undo, control, gateway, nuace, window_guard
 from nikki.agent.adapters import WindowsAdapter
 from nikki.agent.approvals import ApprovalBroker
-from nikki.agent.schemas import ActionClass, AgentAction, ToolOutcome, Verdict
+from nikki.agent.schemas import ToolOutcome, Verdict
 from nikki.agent.store import AgentStore
 from nikki.agent.task_runner import StepChoice, UndoEntry
 from nikki.agent.verifier import Verifier
@@ -34,6 +33,9 @@ class FakeWindows(WindowsAdapter):
     def snapshot(self, window=""):
         return ToolOutcome(True, "", {})
 
+    def verify_control_target(self, action, element=None):
+        return {"status": "matched"}
+
     def inspect(self, ref):
         return {"hwnd": 5, "title": "Calculator", "process": "calc.exe"}, ToolOutcome(True, "")
 
@@ -47,7 +49,7 @@ DONE = StepChoice(final="All done.", success=True)
 
 
 @pytest.fixture
-def agent(tmp_path, monkeypatch):
+def agent(tmp_path, monkeypatch, engine):
     monkeypatch.setattr(permissions, "is_granted", lambda _p: True)
     monkeypatch.setattr(window_guard, "foreground_window", lambda: None, raising=False)
     monkeypatch.setattr(cua.ComputerUseAgent, "_capture_desktop", lambda self: ("", {}))
@@ -386,81 +388,6 @@ def test_def05_element_count_and_ordinary_names_are_kept():
 def test_def05_a_scene_without_a_window_still_serializes():
     scene = desktop_scene.DesktopScene("f", 1.0, (0, 0, 1, 1), ocr_text="hello")
     assert scene.for_model()["active_window"] is None and scene.for_model()["ocr_text"] == "hello"
-
-
-def _page(field):
-    return f"- Page URL: https://x.test/\n```yaml\n- generic [ref=e1]:\n{field}\n  - button \"Go\" [ref=e9]\n```"
-
-
-class Link:
-    status = "connected"
-
-    def __init__(self, after, reply=None):
-        self.after, self.reply, self.calls = after, reply, []
-        self.acted = False
-
-    def call(self, tool, arguments, timeout_s=60.0):
-        self.calls.append(tool)
-        if tool == "browser_snapshot":
-            page = self.after if self.acted else _page('  - textbox "Email" [ref=e5]\n  - combobox "Size" [ref=e6]')
-            return {"ok": page is not None, "for_model": page or "gone"}
-        self.acted = True
-        return {"ok": True, "for_model": self.reply if self.reply is not None else self.after or "ok"}
-
-
-def _act(link, tool, **args):
-    adapter = ub.UserBrowserAdapter(link)
-    adapter.snapshot()
-    action = AgentAction("user_browser", tool, args)
-    out = adapter.call(action)
-    return out, Verifier().step(action, out, ActionClass.INPUT).verdict
-
-
-@pytest.mark.parametrize("field,verdict", [
-    ('  - textbox "Email" [active] [ref=e5]: me@x.test', Verdict.VERIFIED),
-    ('  - textbox "Email" [ref=e5] [cursor=pointer]: "me@x.test"', Verdict.VERIFIED),
-    ('  - textbox "Email" [ref=e5]:\n    - /placeholder: you@x.test\n    - text: me@x.test', Verdict.VERIFIED),
-    ("  - 'textbox \"Don''t: x\" [ref=e5]': me@x.test", Verdict.VERIFIED),
-    ('  - textbox "Email" [ref=e5]: someone@else.test', Verdict.FAILED),
-    ('  - textbox "Email" [ref=e5]', Verdict.UNCERTAIN),
-    ('  - textbox "Other" [ref=e7]: me@x.test', Verdict.UNCERTAIN),
-])
-def test_def11_typing_is_verified_only_by_reading_the_field(field, verdict):
-    out, got = _act(Link(_page(field)), "mybrowser_type", ref="e5", text="me@x.test")
-    assert out.ok and got == verdict
-
-
-def test_def11_a_reply_without_the_page_triggers_one_fresh_read():
-    link = Link(_page('  - textbox "Email" [ref=e5]: hi'), reply="Typed.")
-    assert _act(link, "mybrowser_type", ref="e5", text="hi")[1] == Verdict.VERIFIED
-    assert link.calls == ["browser_snapshot", "browser_type", "browser_snapshot"]
-
-
-def test_def11_an_unreadable_page_is_uncertain_not_done():
-    out, verdict = _act(Link(None, reply="Typed."), "mybrowser_type", ref="e5", text="hi")
-    assert "verified" not in out.data and verdict == Verdict.UNCERTAIN
-
-
-def test_def11_a_reformatted_number_is_uncertain_not_wrong():
-    link = Link(_page('  - textbox "Phone" [ref=e5]: (987) 654-3210'))
-    assert _act(link, "mybrowser_type", ref="e5", text="9876543210")[1] == Verdict.UNCERTAIN
-
-
-@pytest.mark.parametrize("options,verdict", [
-    ('    - option "Small"\n    - option "Large" [selected]', Verdict.VERIFIED),
-    ('    - option "Small" [selected]\n    - option "Large"', Verdict.UNCERTAIN),
-    ('    - option "Small"\n    - option "Large"', Verdict.UNCERTAIN),
-])
-def test_def11_a_choice_is_verified_only_when_the_page_shows_it(options, verdict):
-    link = Link(_page(f'  - combobox "Size" [ref=e6]:\n{options}'))
-    assert _act(link, "mybrowser_select", ref="e6", option="Large")[1] == verdict
-
-
-def test_def11_a_wait_that_checked_nothing_is_not_a_match():
-    timed, verdict = _act(Link(_page("")), "mybrowser_wait", timeout_ms=1500)
-    assert "matched" not in timed.data and verdict == Verdict.VERIFIED
-    assert _act(Link(_page("")), "mybrowser_wait", selector="#late")[1] == Verdict.UNCERTAIN
-    assert _act(Link(_page("")), "mybrowser_wait", text="Ready")[0].data["matched"] is True
 
 
 def _adaptive(answer):

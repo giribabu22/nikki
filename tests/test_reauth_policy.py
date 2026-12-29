@@ -9,7 +9,7 @@ from nikki.ui import bubble as ui
 
 def _worker(monkeypatch, last_auth_ago: float, away: bool):
     monkeypatch.setattr(ui, "AUTH_REQUIRED", True)
-    w = ui.BrowserWorker.__new__(ui.BrowserWorker)
+    w = ui.CommandWorker.__new__(ui.CommandWorker)
     w._last_auth_time = time.monotonic() - last_auth_ago
     w._away_since_auth = away
     return w

@@ -1,5 +1,5 @@
-"""P0-T4: the 60 s tick is split. The browser steps stay a queued worker job
-(Playwright is bound to that thread); everything else runs on its own thread
+"""P0-T4: the 60 s tick is split. Joining a meeting stays a queued
+worker job; everything else runs on its own thread
 so a long conversation, game or interview can't hold reminders, and it speaks
 only through the agenda because it can now fire mid-conversation."""
 import queue
@@ -47,7 +47,7 @@ def _wait_idle(worker, timeout=5.0):
 
 
 def _worker(state=None):
-    worker = bubble.BrowserWorker.__new__(bubble.BrowserWorker)
+    worker = bubble.CommandWorker.__new__(bubble.CommandWorker)
     worker._jobs = queue.Queue()
     worker._light_tick_lock = threading.Lock()
     worker.state = state or _tick_state()
@@ -108,16 +108,16 @@ def test_a_failing_tick_is_contained_and_the_next_one_still_runs(capsys):
     assert "background tick failed" in capsys.readouterr().out
 
 
-def test_the_queued_tick_job_is_only_the_browser_half(monkeypatch):
+def test_the_queued_tick_job_is_only_the_meeting_half(monkeypatch):
     worker = _worker()
     seen = []
-    worker._browser_tick = lambda browser: seen.append("browser")
+    worker._meeting_tick = lambda: seen.append("meeting")
     worker._lightweight_tick = lambda: seen.append("light")
     monkeypatch.setattr(bubble.tts, "clear_interrupt", _noop)
 
-    worker._run_job(None, "tick", [])
+    worker._run_job("tick", [])
 
-    assert seen == ["browser"]
+    assert seen == ["meeting"]
 
 
 def test_focus_expiry_goes_through_the_agenda_not_tts(monkeypatch):
@@ -153,10 +153,9 @@ def test_a_special_day_greeting_goes_through_the_agenda(monkeypatch, tmp_path):
 
 def test_the_lightweight_tick_never_touches_the_browser(monkeypatch):
     def touched(*_a, **_k):
-        raise AssertionError("the lightweight tick used Playwright")
+        raise AssertionError("the lightweight tick used the browser")
 
     monkeypatch.setattr(bubble, "check_and_join_due", touched)
-    monkeypatch.setattr(bubble.web_actions, "poll_song_change", touched)
     monkeypatch.setattr(special_days, "greet_if_special", lambda say=None: False)
     _worker()._lightweight_tick()
 
@@ -183,7 +182,7 @@ def test_the_real_state_survives_a_lightweight_tick_off_the_worker_thread(monkey
     QApplication.instance() or QApplication([])
     monkeypatch.setattr(special_days, "greet_if_special", lambda say=None: False)
     state = NikkiState()
-    worker = bubble.BrowserWorker.__new__(bubble.BrowserWorker)
+    worker = bubble.CommandWorker.__new__(bubble.CommandWorker)
     worker.state, worker.bus = state, EventBus()
     worker.context = SimpleNamespace(poll_battery=_noop)
     errors = []

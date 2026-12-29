@@ -26,7 +26,6 @@ from nikki.perception import hand_play
 from nikki.ai.planner import AIPlanner, PlanStep
 from nikki.agent import everyday
 from nikki.ai import request_router, dialogue_classifier_shadow
-from nikki.automation.browser import Browser
 from nikki.core.config import AI_TOOLS, PROJECTS_DIR, OWNER_NAME
 
 _INITIAL_AI_TOOLS = AI_TOOLS
@@ -80,7 +79,6 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
     ]),
     ("Inside Apps (Notepad, Explorer, VS Code)", [
         "what can I click in notepad",
-        "read the address bar in explorer",
         "click save in notepad",
         "type hello into notepad",
         "replace the text in notepad with hello",
@@ -138,7 +136,7 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "turn the volume down and play some jazz",
     ]),
 
-    ("Web Tasks (my own browser)", [
+    ("Web Tasks (in your open browser)", [
         "research <topic> / compare <this> and <that>",
         "go to <site> and <do something> / start a task: <goal>",
         "open the second link / read the other results",
@@ -842,7 +840,7 @@ def _say(state: NikkiState, text: str, emotion: str | None = None, *, reason: st
     """Speak a line. Recording it in the conversation history happens at
     the voice layer (NikkiState.record_spoken), like every other line.
     Through the Orchestrator's speech gateway when state carries one
-    (BrowserWorker wires this); plain tts otherwise, exactly as before."""
+    (CommandWorker wires this); plain tts otherwise, exactly as before."""
     traits = _traits(state)
     orchestrator = getattr(state, "orchestrator", None)
     if orchestrator is not None:
@@ -1879,7 +1877,7 @@ def _plan_with_tools(
     state: NikkiState,
     prompt: str,
     history_msgs: list[dict],
-    browser: Browser | None = None,
+    browser: Any | None = None,
 ) -> bool:
     """M6: lets the AI act -- play music, set a reminder, open an app, search the web,
     start an interview -- through the intent registry's safety tiers (ai/planner.py)
@@ -2361,7 +2359,7 @@ def _report_offline(state: NikkiState, spoken_text: str | None = None) -> None:
     _say(state, line, reason=reason)
 
 
-def _ai_reply(state: NikkiState, spoken_text: str, conv, tools: bool = True, browser: Browser | None = None) -> bool:
+def _ai_reply(state: NikkiState, spoken_text: str, conv, tools: bool = True, browser: Any | None = None) -> bool:
     """Answer through the model -- acting through safe tools when that's
     what's asked, else just talking -- then let the reflector learn from
     the exchange. False if the model couldn't be reached."""
@@ -2429,7 +2427,7 @@ def _refresh_topic_hint(conv: Any) -> None:
         debug_log.log("stt", action="topic_hint", status="error")
 
 
-def _dispatch_intent(state: NikkiState, spoken_text: str, browser: Browser | None, source: str,
+def _dispatch_intent(state: NikkiState, spoken_text: str, browser: Any | None, source: str,
                      require_confirmation: bool = False):
     if require_confirmation:
         if everyday.enabled():
@@ -2515,7 +2513,7 @@ def _mentions_memory_deletion(text: str) -> bool:
 
 def handle(
     spoken_text: str | None,
-    browser: Browser,
+    browser: Any,
     state: NikkiState,
     source: str = "voice",
     *,

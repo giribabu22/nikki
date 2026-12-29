@@ -45,7 +45,7 @@ Heavy features are opt-in extras defined in [pyproject.toml](pyproject.toml):
 - `pip install -e .[local-brain]` — On-device LLM (`litert-lm-api`)
 - `pip install -e .[full]` — All optional extras
 
-> **Note:** On Linux or when using `NIKKI_BROWSER_CHANNEL=chromium`, run `playwright install chromium` once for browser-based features.
+> **Note:** On Windows, desktop and browser control needs the Rust engine: run `cargo build --release -p nikki-ctl` in `native/`. On macOS and Linux those features are off.
 
 ---
 

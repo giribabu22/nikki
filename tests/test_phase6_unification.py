@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from PySide6.QtWidgets import QApplication
 
 from nikki.agent import drivers
-from nikki.agent.browser_session import AgentError
+from nikki.agent.agent_common import AgentError
 from nikki.automation import ui_automation, ui_intents, web_actions, window_controller
 from nikki.perception import win32_windows
 from nikki.perception.win32_windows import WindowInfo
@@ -37,6 +37,22 @@ class _FakeRustDriver:
     def close_app(self, app):
         self._hit("close_app", app)
         return {"app": app}
+
+    def find_browser(self, browser=""):
+        return {"hwnd": 101, "pid": 555, "title": "Docs - Google Chrome", "process_name": "chrome.exe", "is_minimized": False}
+
+    def scroll(self, x, y, clicks, window="", **pin):
+        self._hit("scroll", window, clicks)
+        return {"sent": True}
+
+    def read_page(self, window):
+        return {"url": "https://docs.example.test/", "title": "Docs", "rect": [0, 0, 100, 100], "nodes": []}
+
+    def browser_command(self, window, command, text="", **pin):
+        if self.fail:
+            raise self.fail
+        self.calls.append(("browser", window, command, text))
+        return {"sent": True, "verified": False}
 
     def hotkey(self, win, keys):
         self._hit("hotkey", win, keys)
@@ -109,14 +125,14 @@ def test_window_controller_routes_all_ops_through_rust_without_pyautogui_fallbac
         assert "list_browser_tabs" in ops
         assert "manage_window" in ops
         assert "close_app" in ops
-        assert ("hotkey", "101", "alt+left") in fake.calls
-        assert ("hotkey", "101", "alt+right") in fake.calls
-        assert ("hotkey", "101", "ctrl+r") in fake.calls
-        assert ("hotkey", "101", "ctrl+w") in fake.calls
+        assert ("browser", "101", "back", "") in fake.calls
+        assert ("browser", "101", "forward", "") in fake.calls
+        assert ("browser", "101", "reload", "") in fake.calls
+        assert ("browser", "101", "close_tab", "") in fake.calls
 
         # Private/incognito browser window must be blocked before calling Rust driver.
         priv = WindowInfo(102, "Secret - InPrivate - Microsoft Edge", "msedge.exe", 556, "Chrome_WidgetWin_1", False)
-        monkeypatch.setattr(win32_windows, "find_windows", lambda _q: [priv])
+        fake.find_browser = lambda _b="": {"hwnd": 102, "pid": 556, "title": priv.title, "process_name": "msedge.exe", "is_minimized": False}
         fake.calls.clear()
         ok, msg = window_controller.close_browser_tab()
         assert ok is False and fake.calls == []
@@ -132,24 +148,20 @@ def test_window_controller_routes_all_ops_through_rust_without_pyautogui_fallbac
         drivers.set_driver(None)
 
 
-def test_web_actions_browse_scroll_uses_rust_driver_when_native(monkeypatch):
-    win = WindowInfo(201, "Docs - Google Chrome", "chrome.exe", 777, "Chrome_WidgetWin_1", False)
+def test_scrolling_a_page_goes_to_the_open_browser_through_rust(monkeypatch):
+    from nikki.agent import open_browser
+
     fake = _FakeRustDriver()
     drivers.set_driver(fake)
+    monkeypatch.setattr(open_browser, "_shared", open_browser.OpenBrowser(fake, sleep=lambda _s: None))
+    monkeypatch.setattr(open_browser, "active", lambda: True)
     try:
-        from nikki.agent import window_guard
+        assert web_actions.browse_scroll("down") is True
+        assert [c[:2] for c in fake.calls if c[0] == "scroll"] == [("scroll", "101")]
 
-        monkeypatch.setattr(web_actions, "active_browse_page", lambda *_a, **_kw: None)
-        monkeypatch.setattr(window_guard, "foreground_window", lambda: win)
-        assert web_actions.browse_scroll(None, "down") is True
-        assert ("hotkey", "201", "pagedown") in fake.calls
-
-        # Blocked foreground window must refuse scrolling.
-        priv = WindowInfo(202, "1Password", "1password.exe", 778, "Chrome_WidgetWin_1", False)
-        monkeypatch.setattr(window_guard, "foreground_window", lambda: priv)
         fake.calls.clear()
-        assert web_actions.browse_scroll(None, "down") is False
-        assert fake.calls == []
+        fake.fail = AgentError("sidecar_stopped", "bridge down")
+        assert web_actions.browse_scroll("down") is False
     finally:
         drivers.set_driver(None)
 
@@ -166,8 +178,6 @@ def test_ui_intents_route_through_rust_driver_without_legacy_uia(monkeypatch):
         monkeypatch.setattr(ui_intents.ui_policy, "check", lambda *_a, **_kw: None)
         # Fail immediately if legacy ui_automation functions are called.
         monkeypatch.setattr(ui_automation, "list_controls", lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("legacy")))
-        monkeypatch.setattr(ui_automation, "click_control", lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("legacy")))
-        monkeypatch.setattr(ui_automation, "type_into_control", lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("legacy")))
         monkeypatch.setattr(ui_automation, "read_control", lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("legacy")))
 
         st = SimpleNamespace(journal=None)
@@ -181,30 +191,18 @@ def test_ui_intents_route_through_rust_driver_without_legacy_uia(monkeypatch):
         assert r_type.ok is True and ("type_into", "301", "", "hello", False) in fake.calls
 
         r_read = ui_intents._handle_read(st, "read text in notepad")
-        assert r_read.ok is False and "native Rust engine" in r_read.speech
+        assert r_read.ok is False and "stays private" in r_read.speech
     finally:
         drivers.set_driver(None)
 
 
-def test_hub_ui_exposes_and_saves_desktop_engine_and_user_browser_mode(monkeypatch, tmp_path):
+def test_hub_ui_reports_a_missing_rust_engine(monkeypatch, tmp_path):
     QApplication.instance() or QApplication([])
-    monkeypatch.setenv("NIKKI_COMPUTER_BACKEND", "python")
-    monkeypatch.setenv("NIKKI_USER_BROWSER", "off")
-    saved = []
     panel = AgentMCPSettings(
         config_path=tmp_path / "mcp_servers.json",
-        save_setting=lambda key, value: saved.append((key, value)) or True,
+        save_setting=lambda key, value: True,
     )
     try:
-        panel.desktop_backend_combo.setCurrentIndex(panel.desktop_backend_combo.findData("native"))
-        panel.user_browser_combo.setCurrentIndex(panel.user_browser_combo.findData("uia"))
-        save = next(b for b in panel.findChildren(type(panel.save_server_btn)) if b.text() == "Save agent settings")
-        save.click()
-
-        assert ("NIKKI_COMPUTER_BACKEND", "native") in saved
-        assert ("NIKKI_USER_BROWSER", "uia") in saved
-
-        # Probe missing binary fails honestly in UI label.
         from nikki.agent.drivers import rust_ctl
 
         monkeypatch.setattr(rust_ctl, "default_sidecar_path", lambda: tmp_path / "missing_nikki_ctl.exe")

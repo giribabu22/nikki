@@ -336,12 +336,43 @@ def test_phase1_mouse_tools_respect_desktop_approval_policy(tool, args):
 
 
 @pytest.mark.parametrize("tool,args", [
-    ("mouse_click", {"x": -1, "y": 50}),
+    ("mouse_click", {"x": -1920, "y": -200, "window": "Paint"}),
+    ("mouse_click", {"x": -100_000, "y": 100_000, "window": "Paint"}),
+    ("mouse_drag", {"x1": -1200, "y1": -300, "x2": -800, "y2": -100, "window": "Paint"}),
+    ("mouse_scroll", {"x": -500, "y": -50, "delta": -120, "window": "Paint"}),
+    ("draw_strokes", {"strokes": [{"points": [[-1920, -200], [-1500, -100], [-1200, -250]]}], "window": "Paint"}),
+    ("draw_strokes", {"strokes": [{"points": [[-100_000, -100_000], [100_000, 100_000]]}], "window": "Paint"}),
+])
+def test_multimon_negative_virtual_desktop_coords_allowed(tool, args):
+    lenient = AgentPolicy(desktop_needs_approval=False)
+    d_allow = decide(AgentAction("windows", tool, args), policy=lenient)
+    assert is_auto(d_allow) and d_allow.action_class == ActionClass.INPUT
+
+    strict = AgentPolicy(desktop_needs_approval=True)
+    d_ask = decide(AgentAction("windows", tool, args), policy=strict)
+    assert is_ask(d_ask) and d_ask.action_class == ActionClass.INPUT
+
+
+@pytest.mark.parametrize("tool,args", [
+    ("mouse_click", {"x": 100_001, "y": 50}),
+    ("mouse_click", {"x": -100_001, "y": 50}),
+    ("mouse_click", {"x": float("nan"), "y": 50}),
+    ("mouse_click", {"x": float("inf"), "y": 50}),
+    ("mouse_click", {"x": float("-inf"), "y": 50}),
+    ("mouse_click", {"x": "100", "y": 50}),
     ("mouse_click", {"x": 10}),
     ("mouse_click", {"x": True, "y": 10}),
     ("mouse_click", {"x": 10, "y": 10, "button": "back"}),
     ("mouse_double_click", {"x": "bad", "y": 10}),
-    ("mouse_drag", {"x1": 10, "y1": 20, "x2": -5, "y2": 50}),
+    ("mouse_drag", {"x1": 10, "y1": 20, "x2": 100_001, "y2": 50}),
+    ("mouse_drag", {"x1": -100_001, "y1": 20, "x2": 50, "y2": 50}),
+    ("mouse_drag", {"x1": 10, "y1": float("nan"), "x2": 50, "y2": 50}),
+    ("draw_strokes", {"strokes": [{"points": [[0, 0], [100_001, 10]]}]}),
+    ("draw_strokes", {"strokes": [{"points": [[0, 0], [-100_001, 10]]}]}),
+    ("draw_strokes", {"strokes": [{"points": [[0, 0], [float("nan"), 10]]}]}),
+    ("draw_strokes", {"strokes": [{"points": [[0, 0], [float("inf"), 10]]}]}),
+    ("draw_strokes", {"strokes": [{"points": [[0, 0], [True, 10]]}]}),
+    ("draw_strokes", {"strokes": [{"points": [[0, 0], ["10", 10]]}]}),
     ("mouse_scroll", {"x": 10, "y": 20}),
     ("mouse_scroll", {"x": 10, "y": 20, "delta": True}),
 ])
@@ -599,7 +630,8 @@ def test_overlay_tools_policy_and_validation():
     strict = AgentPolicy(fill_needs_approval=True, click_needs_approval=True, desktop_needs_approval=True)
     valid_calls = [
         ("overlay_circle", {"x": 100, "y": 200, "color": "#FF6B35"}),
-        ("overlay_arrow", {"x1": 10, "y1": 20, "x2": 300, "y2": 400, "color": "#0FA"}),
+        ("overlay_circle", {"x": -1920, "y": -100, "color": "#FF6B35"}),
+        ("overlay_arrow", {"x1": 10, "y1": 20, "x2": 10001, "y2": 400, "color": "#0FA"}),
         ("overlay_pointer", {"x": 50, "y": 80, "label": "Look here"}),
         ("overlay_checklist", {"items": ["Step 1", {"text": "Step 2", "done": True}], "bg_color": "#0F172AD9"}),
         ("overlay_text", {"text": "Click Continue", "text_color": "#FFFFFF", "bg_color": "#111827CC", "opacity": 0.9}),
@@ -612,8 +644,8 @@ def test_overlay_tools_policy_and_validation():
             assert is_auto(d) and d.action_class == ActionClass.READ, (adapter, tool, d)
 
     invalid_calls = [
-        ("overlay_circle", {"x": -1, "y": 10}),
-        ("overlay_circle", {"x": 10, "y": 10001}),
+        ("overlay_circle", {"x": -100_001, "y": 10}),
+        ("overlay_circle", {"x": 10, "y": 100_001}),
         ("overlay_circle", {"x": 10, "y": 20, "color": "red"}),
         ("overlay_arrow", {"x1": 0, "y1": 0, "x2": "bad", "y2": 10}),
         ("overlay_text", {"text": "hi", "text_color": "#12"}),

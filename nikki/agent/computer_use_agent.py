@@ -26,12 +26,11 @@ NIKKI_ROOT = Path(__file__).resolve().parents[2]
 if str(NIKKI_ROOT) not in sys.path:
     sys.path.insert(0, str(NIKKI_ROOT))
 
-from nikki.ai import local_brain, llm, ollama_manager
+from nikki.ai import local_brain
 from nikki.agent import apps, approvals, task_runner
 from nikki.agent.adapters import BrowserAdapter, WindowsAdapter
 from nikki.agent.approvals import ApprovalBroker
 from nikki.agent.gateway import Step
-from nikki.agent.mcp_link import AgentServerLink
 from nikki.agent.mouse_motion import MouseOverrideError
 from nikki.agent.overlay_tools import OverlayAdapter
 from nikki.agent.schemas import PlanStep, TaskStatus, Verdict
@@ -165,7 +164,7 @@ class ComputerUseAgent:
         if not local_brain.enabled():
             os.environ["NIKKI_LLM_BACKEND"] = "local"
         if not local_brain.ready():
-            log.info("Starting local brain (Ollama + model)...")
+            log.info("Starting the on-device brain...")
             local_brain.start()
             for _ in range(30):
                 if local_brain.ready():
@@ -198,13 +197,7 @@ class ComputerUseAgent:
         )
         adapters["windows"] = windows_adapter
 
-        # Browser adapter (MCP stdio server)
-        try:
-            link = AgentServerLink()
-            adapters["browser"] = BrowserAdapter(link)
-            log.info("Browser adapter connected")
-        except Exception as e:
-            log.warning(f"Browser adapter unavailable: {e}")
+        adapters["browser"] = BrowserAdapter()
 
         # Overlay adapter (visual hints)
         adapters["overlay"] = OverlayAdapter()

@@ -133,20 +133,16 @@ def test_skip_marks_onboarding_done(isolated):
 
 
 def test_brain_state_reports_basic_mode_when_nothing_is_connected(monkeypatch):
-    from nikki.ai import llm, local_brain, ollama_manager
+    from nikki.ai import llm, local_brain, ollama_client
 
     monkeypatch.setattr(local_brain, "enabled", lambda: False)
     monkeypatch.setenv("NIKKI_LLM_BASE_URL", "http://localhost:11434/v1")
-    monkeypatch.setattr(ollama_manager, "is_running", lambda *_a: False)
-    monkeypatch.setattr(ollama_manager, "is_installed", lambda: False)
+    monkeypatch.setattr(ollama_client, "is_running", lambda *_a: False)
     state, line = ui_onboarding.brain_state()
     assert state == ui_onboarding.BRAIN_NONE
     assert "basic mode" in line
 
-    monkeypatch.setattr(ollama_manager, "is_installed", lambda: True)
-    assert ui_onboarding.brain_state()[0] == ui_onboarding.BRAIN_INSTALLED_OFF
-
-    monkeypatch.setattr(ollama_manager, "is_running", lambda *_a: True)
+    monkeypatch.setattr(ollama_client, "is_running", lambda *_a: True)
     assert ui_onboarding.brain_state()[0] == ui_onboarding.BRAIN_READY
 
     monkeypatch.setenv("NIKKI_LLM_BASE_URL", "https://api.example.com/v1")

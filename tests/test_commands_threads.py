@@ -143,13 +143,11 @@ def test_the_plan_answer_is_recorded(env):
     assert {"intent": "plan_today", "detail": "the auth bug", "ok": True} in env.bus.named("action_done")
 
 
-def test_a_command_as_the_plan_answer_just_runs(env, monkeypatch):
+def test_a_command_as_the_plan_answer_just_runs(env, monkeypatch, engine):
     monkeypatch.setattr(commands.app_launcher, "open_common_folder", lambda _t: False)
-    opened = []
-    monkeypatch.setattr(commands.app_launcher, "open_app", lambda target: opened.append(target) or True)
     env.state.threads.open(threads.PLAN_TODAY, "What are we starting with?")
     commands.handle("open vs code", None, env.state)
-    assert opened == ["vs code"]
+    assert [c[1] for c in engine.calls if c[0] == "open_app"] == [("vs code",)]
 
 
 def test_a_due_reminder_is_proposed_with_its_ack_question(env):
@@ -194,7 +192,7 @@ def test_bye_drops_open_questions(env, monkeypatch):
     assert env.state.muted is True
 
 
-def test_confirm_with_router_remaining_steps_resumes_on_yes_and_clears_on_no(env, monkeypatch):
+def test_confirm_with_router_remaining_steps_resumes_on_yes_and_clears_on_no(env, monkeypatch, engine):
     from nikki.ai import request_router
 
     continued = []
@@ -205,7 +203,7 @@ def test_confirm_with_router_remaining_steps_resumes_on_yes_and_clears_on_no(env
     )
     opened = []
     monkeypatch.setattr(commands.app_launcher, "open_common_folder", lambda _t: False)
-    monkeypatch.setattr(commands.app_launcher, "open_app", lambda target: opened.append(target) or True)
+    engine.open_app = lambda target, **_kw: opened.append(target) or {"sent": True}
 
     remaining = [
         {"action": "run", "intent": "NOTE_ADD", "command": "note this down check logs", "tool": "add_note", "args": {"text": "check logs"}},

@@ -160,7 +160,7 @@ def run(args) -> int:
     clc = _load_live_check()
     clc._quiet_dotenv()
 
-    from nikki.ai import capabilities, llm, local_brain, smol_brain
+    from nikki.ai import capabilities, llm, local_brain
     from nikki.ai import request_router as rr
     from nikki.ai.conversation import ConversationContext
     from nikki.ai.threads import ThreadStore
@@ -180,7 +180,6 @@ def run(args) -> int:
     vram_idle = VramSampler.read()
     print(f"data folder (temporary): {data_dir}", flush=True)
     local_brain.start()
-    smol_status = smol_brain.ensure()
     deadline = time.monotonic() + 90
     while not local_brain.ready() and time.monotonic() < deadline:
         time.sleep(1)
@@ -191,7 +190,7 @@ def run(args) -> int:
         if event is not None:
             event.wait(180)
     setup = {"local_brain_ready": local_brain.ready(), "local_brain_model": local_brain.model_id(),
-             "smol": smol_status, "router_model": router_model, "chat_endpoints": [e.model for e in llm._endpoints()],
+             "router_model": router_model, "chat_endpoints": [e.model for e in llm._endpoints()],
              "stt": "not used (typed turns)", "data_dir": "temporary", "settings_copied": copied}
     print(json.dumps(setup, indent=1), flush=True)
 

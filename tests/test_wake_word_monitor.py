@@ -5,7 +5,7 @@ import time
 import queue
 
 from nikki.interaction import stt
-from nikki.ui.bubble import BrowserWorker
+from nikki.ui.bubble import CommandWorker
 
 
 def test_wake_word_monitor_is_opt_in(monkeypatch):
@@ -57,7 +57,7 @@ def test_wake_word_monitor_respects_runtime_pause(monkeypatch):
 
 
 def test_worker_routes_wake_phrase_through_normal_command_queue():
-    worker = BrowserWorker.__new__(BrowserWorker)
+    worker = CommandWorker.__new__(CommandWorker)
     worker._jobs = queue.Queue()
     worker._wake_idle = threading.Event()
     worker._wake_idle.set()

@@ -1,6 +1,6 @@
 """Safe Browser & Web Inspection MCP Server for Nikki.
 
-Provides Playwright-lock-free desktop browser tab discovery, SSRF-safe public
+Provides desktop browser tab discovery, SSRF-safe public
 webpage reading (title + clean text summary), and validated URL launching.
 """
 from __future__ import annotations

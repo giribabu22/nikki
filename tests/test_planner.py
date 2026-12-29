@@ -281,7 +281,7 @@ def test_confirm_required_speaks_through_the_orchestrator_when_state_has_one():
     assert len(calls) == 1 and ("notepad" in calls[0][0].lower() or "open" in calls[0][0].lower())
 
 
-def test_plan_and_run_pauses_on_confirm_preserves_remaining_steps_and_resumes_on_yes(monkeypatch, tmp_path):
+def test_plan_and_run_pauses_on_confirm_preserves_remaining_steps_and_resumes_on_yes(monkeypatch, tmp_path, engine):
     from nikki.companion.notes import NotesStore
 
     monkeypatch.setenv("NIKKI_LLM_API_KEY", "test-key")
@@ -291,7 +291,7 @@ def test_plan_and_run_pauses_on_confirm_preserves_remaining_steps_and_resumes_on
 
     opened_apps = []
     monkeypatch.setattr(commands.app_launcher, "open_common_folder", lambda _t: False)
-    monkeypatch.setattr(commands.app_launcher, "open_app", lambda target: opened_apps.append(target) or True)
+    engine.open_app = lambda target, **_kw: opened_apps.append(target) or {"sent": True}
 
     state = NikkiState()
     state.notes = NotesStore(path=tmp_path / "notes.json")
@@ -335,7 +335,7 @@ def test_plan_and_run_pauses_on_confirm_preserves_remaining_steps_and_resumes_on
     assert [t["text"] for t in state.notes.pending_todos()] == ["send summary"]
 
 
-def test_plan_and_run_cascades_multiple_confirmations_and_clears_on_decline(monkeypatch, tmp_path):
+def test_plan_and_run_cascades_multiple_confirmations_and_clears_on_decline(monkeypatch, tmp_path, engine):
     from nikki.companion.notes import NotesStore
 
     monkeypatch.setenv("NIKKI_LLM_API_KEY", "test-key")
@@ -345,7 +345,7 @@ def test_plan_and_run_cascades_multiple_confirmations_and_clears_on_decline(monk
 
     opened_apps = []
     monkeypatch.setattr(commands.app_launcher, "open_common_folder", lambda _t: False)
-    monkeypatch.setattr(commands.app_launcher, "open_app", lambda target: opened_apps.append(target) or True)
+    engine.open_app = lambda target, **_kw: opened_apps.append(target) or {"sent": True}
 
     state = NikkiState()
     state.notes = NotesStore(path=tmp_path / "notes.json")

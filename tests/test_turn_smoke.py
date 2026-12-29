@@ -67,7 +67,7 @@ def turn(state, monkeypatch):
     monkeypatch.setattr(commands.history, "record", lambda *_a, **_k: None)
     monkeypatch.setattr(commands.system_control, "say_current_time", lambda: tts.say("It's 3 PM."))
     latency.reset()
-    worker = bubble.BrowserWorker.__new__(bubble.BrowserWorker)
+    worker = bubble.CommandWorker.__new__(bubble.CommandWorker)
     worker.state, worker.bus = state, state.bus
     worker.level_meter = SimpleNamespace(start=lambda: None, stop=lambda: None)
     worker._last_exchange_at = float("-inf")
@@ -81,7 +81,7 @@ def test_a_tap_hears_the_phrase_runs_the_command_and_speaks_the_reply(state, tur
     statuses = []
     state.bus.subscribe("state_changed", lambda status="", **_k: statuses.append(status))
 
-    turn._listen_and_respond(browser=None)
+    turn._listen_and_respond()
 
     assert stt.last_status == "heard"
     assert tts.last_said == "It's 3 PM."
@@ -94,7 +94,7 @@ def test_a_tap_hears_the_phrase_runs_the_command_and_speaks_the_reply(state, tur
 
 
 def test_a_mocked_turn_is_measured_and_quick(state, turn):
-    turn._listen_and_respond(browser=None)
+    turn._listen_and_respond()
 
     measured = latency.summary()
     assert measured["stt"] is not None
@@ -110,7 +110,7 @@ def test_a_mocked_turn_is_measured_and_quick(state, turn):
 def test_everyday_talk_gets_a_real_answer_when_no_model_answers(state, turn, monkeypatch, said, expect):
     monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio, **_kw: said)
     monkeypatch.setattr(commands.llm, "available", lambda: False)
-    turn._listen_and_respond(browser=None)
+    turn._listen_and_respond()
     assert expect in tts.last_said
     assert "foggy" not in tts.last_said and "learning that one" not in tts.last_said
 
@@ -126,7 +126,7 @@ def test_a_silent_tap_gets_one_nudge_then_a_second_chance(state, turn, monkeypat
 
     monkeypatch.setattr(stt._recognizer, "listen", fake_listen)
     monkeypatch.setattr(commands.llm, "available", lambda: False)
-    turn._listen_and_respond(browser=None)
+    turn._listen_and_respond()
     assert listens[:2] == [bubble._TAP_LISTEN_S, bubble._TAP_RETRY_S]
     assert tts.last_said == "It's 3 PM."
     said = [e.summary for e in state.journal.recent(50) if e.kind == "nikki_said"]
@@ -138,7 +138,7 @@ def test_the_conversation_history_the_model_sees_drops_her_old_replies(state, tu
     state.conversation.add_assistant("Okay! Let's update sutradhara. Here's the code.")
     for t in state.conversation._turns:
         t.at -= 7 * 86400
-    turn._listen_and_respond(browser=None)
+    turn._listen_and_respond()
     history = state.conversation.build_history()
     assert not any("sutradhara" in m["content"] for m in history)
     assert any(m["role"] == "user" and "hey what are you doing" in m["content"] for m in history)
@@ -169,7 +169,7 @@ def test_voice_commands_ask_the_pet_where_to_go(state, turn, monkeypatch, said, 
     requests = []
     state.bus.subscribe("companion_request", lambda **payload: requests.append(payload["mode"]))
     _heard(monkeypatch, said)
-    turn._listen_and_respond(browser=None)
+    turn._listen_and_respond()
     assert requests == [mode]
     assert tts.last_said
 
@@ -178,10 +178,10 @@ def test_sit_on_my_window_needs_a_window_she_can_see(state, turn, monkeypatch):
     requests = []
     state.bus.subscribe("companion_request", lambda **payload: requests.append(payload["mode"]))
     _heard(monkeypatch, "sit on my window")
-    turn._listen_and_respond(browser=None)
+    turn._listen_and_respond()
     assert requests == [] and "app awareness" in tts.last_said
     state.context = SimpleNamespace(current_window_rect=(100, 300, 1200, 900))
-    turn._listen_and_respond(browser=None)
+    turn._listen_and_respond()
     assert requests == ["sit_window"]
 
 
@@ -189,7 +189,7 @@ def test_a_request_with_more_in_it_is_not_taken_for_follow_me(state, turn, monke
     requests = []
     state.bus.subscribe("companion_request", lambda **payload: requests.append(payload["mode"]))
     _heard(monkeypatch, "come here and tell me a joke")
-    turn._listen_and_respond(browser=None)
+    turn._listen_and_respond()
     assert requests == []
 
 

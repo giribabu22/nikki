@@ -6,7 +6,7 @@ attributes). It deliberately does not reimplement any store logic; it just
 owns one instance of each, plus the shared EventBus, so later phases (needs,
 traits, context) can add fields here rather than reaching into ui.py.
 
-The bus is attached by ui.py at startup (BrowserWorker sets state.bus) so
+The bus is attached by ui.py at startup (CommandWorker sets state.bus) so
 voice-command code in commands.py can publish events (e.g. game_win)
 without commands.py importing the UI.
 """
@@ -201,7 +201,7 @@ class NikkiState:
         priority: str | None = None,
         allow_question: bool = True,
     ) -> None:
-        """tts said-listener, registered by bubble.py's BrowserWorker: every line
+        """tts said-listener, registered by bubble.py's CommandWorker: every line
         Nikki speaks -- replies, ambient remarks, reminders -- joins the
         conversation history and goes out on the bus as nikki_said for the
         session journal."""

@@ -65,7 +65,7 @@ def test_head_answers_go_through_the_worker_queue():
     from nikki.ui import bubble as ui
 
     subs = {}
-    worker = ui.BrowserWorker.__new__(ui.BrowserWorker)
+    worker = ui.CommandWorker.__new__(ui.CommandWorker)
     submitted = []
     worker.submit_command = submitted.append
     bus = SimpleNamespace(subscribe=lambda name, cb: subs.setdefault(name, cb))

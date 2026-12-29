@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from nikki.agent import adapters, egress_proxy, gateway, store as agent_store
+from nikki.agent import adapters, gateway, store as agent_store
 from nikki.agent.approvals import ApprovalBroker, Outcome
 from nikki.agent.schemas import AgentAction
 from nikki.core import audit, permissions
@@ -249,18 +249,6 @@ def test_agent_store_redacts_secrets_in_task_and_approval_records(tmp_path, monk
         assert rows and all(fake_key not in (r.get("name") or "") for r in rows)
     finally:
         db.close()
-
-
-def test_egress_proxy_blocks_loopback_and_private_targets():
-    proxy = egress_proxy.EgressProxy(resolve_dns=True)
-
-    async def _check():
-        for host in ("127.0.0.1", "localhost", "192.168.1.1", "169.254.169.254", "::1"):
-            addr, reason = await proxy.resolve(host, 80)
-            assert addr is None, f"{host} should be blocked"
-            assert reason
-
-    asyncio.run(_check())
 
 
 def test_permissions_lock_times_out_cleanly(tmp_path, monkeypatch):

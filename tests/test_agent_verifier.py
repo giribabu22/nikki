@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import pytest
 
-from agent_harness import BASE, Harness
 from nikki.agent.schemas import ActionClass, AgentAction, ToolOutcome, Verdict
 from nikki.agent.verifier import Verifier, page_signals, same_site, speech_for
 
@@ -13,13 +12,6 @@ def act(tool, **args):
 
 def ok(**data):
     return ToolOutcome(True, "ok", data)
-
-
-@pytest.fixture
-def h(tmp_path):
-    harness = Harness(tmp_path)
-    yield harness
-    harness.close()
 
 
 @pytest.fixture
@@ -134,36 +126,6 @@ def test_task_verdict_uses_the_last_try_of_each_change(v):
 def test_done_is_said_only_when_verified(status, verdict):
     line = speech_for(status, verdict, "I couldn't confirm step 2")
     assert ("done" in line.lower()) == (status == "completed" and verdict == "verified")
-
-
-def _snapshot_after(h, url, fill=None, button=""):
-    h.run(h.browser.open(url))
-    snap = h.run(h.browser.snapshot())
-    refs = {r["name"]: r["ref"] for r in snap["refs"]}
-    if fill:
-        h.run(h.browser.fill(refs[fill[0]], fill[1]))
-    h.run(h.browser.click(refs[button]))
-    return h.run(h.browser.snapshot())
-
-
-def test_real_order_confirmation_page_is_verified(h, v):
-    page = _snapshot_after(h, f"{BASE}/checkout.html", ("Full name", "Prem"), "Place order")
-    out = v.step(act("browser_click", ref="e9"), ok(changed=True), ActionClass.CONSEQUENTIAL, page)
-    assert out.verdict == Verdict.VERIFIED, out.evidence
-
-
-def test_real_in_page_success_message_is_verified(h, v):
-    page = _snapshot_after(h, f"{BASE}/contact.html", ("Message", "Hello"), "Send message")
-    assert "Your message has been sent." in page["alerts"]
-    out = v.step(act("browser_click", ref="e2"), ok(changed=True), ActionClass.CONSEQUENTIAL, page)
-    assert out.verdict == Verdict.VERIFIED, out.evidence
-
-
-def test_real_form_error_is_not_verified(h, v):
-    page = _snapshot_after(h, f"{BASE}/signup.html", None, "Create account")
-    assert page["invalid"] == 1 and "Alerts: Email is required." in page["text"]
-    out = v.step(act("browser_click", ref="e2"), ok(changed=True), ActionClass.CONSEQUENTIAL, page)
-    assert out.verdict == Verdict.UNCERTAIN and "problem" in out.evidence
 
 
 def test_user_browser_tools_are_verified(v):

@@ -5,7 +5,7 @@ logic did (regression table, one case per migrated reaction): the line pools
 were moved in verbatim, so this pins them plus their cooldowns/chances, and
 covers the new click/double_click/meeting_started rows and the gating logic
 (condition, cooldown, chance)."""
-from nikki.avatar.reactions import BUILD_FAILURE_LINES, BUILD_SUCCESS_LINES, CHASE_START_LINES, DEATH_LINES, DOWNLOAD_COMPLETED_PREFIX, DRAG_ANNOYED_LINES, DRAG_FIRST_LINES, DOUBLE_CLICK_LINES, GAME_LOSS_LINES, GAME_WIN_LINES, GOTCHA_LINES, MEETING_STARTED_LINES, MUSIC_LINES, NOTIFICATION_PREFIX, PETTED_LINES, PRESENCE_LINES, PROXIMITY_LINES, REACTIONS, REVIVE_LINES, RUN_AWAY_LINES, SIT_BESIDE_LINES, SULK_LINES, WEATHER_RAIN_LINES, WEATHER_SNOW_LINES, WEATHER_SUNNY_LINES, WELCOME_BACK_LINES, condition_met, response_for
+from nikki.avatar.reactions import BUILD_FAILURE_LINES, BUILD_SUCCESS_LINES, CHASE_START_LINES, DEATH_LINES, DOWNLOAD_COMPLETED_PREFIX, DRAG_ANNOYED_LINES, DRAG_FIRST_LINES, DOUBLE_CLICK_LINES, GAME_LOSS_LINES, GAME_WIN_LINES, GOTCHA_LINES, MEETING_STARTED_LINES, NOTIFICATION_PREFIX, PETTED_LINES, PRESENCE_LINES, PROXIMITY_LINES, REACTIONS, REVIVE_LINES, RUN_AWAY_LINES, SIT_BESIDE_LINES, SULK_LINES, WEATHER_RAIN_LINES, WEATHER_SNOW_LINES, WEATHER_SUNNY_LINES, WELCOME_BACK_LINES, condition_met, response_for
 
 
 def _ctx(**overrides):
@@ -43,14 +43,6 @@ def test_music_entry_is_dance_only_no_speech():
     assert response_for("music", _ctx(dancing=True)) is None
     assert response_for("music", _ctx(roll=0.5)) is None
     assert response_for("music", _ctx(roll=0.2)) is not None
-
-
-def test_long_listening_entry_speaks_the_old_music_lines():
-    entry = REACTIONS["long_listening"][0]
-    assert entry["lines"] == MUSIC_LINES
-    assert response_for("long_listening", _ctx()) is not None
-    assert response_for("long_listening", _ctx(status="listening")) is None
-    assert response_for("long_listening", _ctx(dragging=True)) is None
 
 
 def test_presence_entry_is_the_old_reaction():

@@ -252,17 +252,6 @@ def root_window_at(x: int, y: int) -> int | None:
         return None
 
 
-def window_and_owner_at(x: int, y: int) -> list[int]:
-    try:
-        import win32gui
-    except ImportError:
-        return []
-    child = win32gui.WindowFromPoint((int(x), int(y)))
-    if not child:
-        return []
-    return list(dict.fromkeys(h for h in (win32gui.GetAncestor(child, 2), win32gui.GetAncestor(child, 3)) if h))
-
-
 def window_info(hwnd: int) -> WindowInfo | None:
     """WindowInfo for one handle, or None once the window is gone. No
     visibility filtering -- callers already chose this window."""
@@ -382,19 +371,6 @@ def minimize_window(hwnd: int) -> bool:
         return False
 
 
-def restore_window(hwnd: int) -> bool:
-    """Restore a minimized window."""
-    try:
-        import ctypes
-
-        SW_RESTORE = 9
-        ctypes.windll.user32.ShowWindow(hwnd, SW_RESTORE)
-        ctypes.windll.user32.SetForegroundWindow(hwnd)
-        return True
-    except Exception:
-        return False
-
-
 def maximize_window(hwnd: int) -> bool:
     """Maximize a window."""
     try:
@@ -408,86 +384,11 @@ def maximize_window(hwnd: int) -> bool:
         return False
 
 
-def snap_window(hwnd: int, side: str = "left") -> bool:
-    """Snap a window to the left or right half of the primary monitor work area."""
-    try:
-        import ctypes
-        from ctypes import wintypes
-        import win32gui
-
-        if not hwnd or not win32gui.IsWindow(hwnd):
-            return False
-
-        ctypes.windll.user32.ShowWindow(hwnd, 9)
-
-        work_area = wintypes.RECT()
-        if not ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(work_area), 0):
-            rect = (0, 0, 1920, 1080)
-        else:
-            rect = (work_area.left, work_area.top, work_area.right, work_area.bottom)
-
-        left, top, right, bottom = rect
-        width = right - left
-        height = bottom - top
-        half_width = width // 2
-
-        if side.lower() in ("left", "l"):
-            new_x, new_y, new_w, new_h = left, top, half_width, height
-        else:
-            new_x, new_y, new_w, new_h = left + half_width, top, half_width, height
-
-        win32gui.MoveWindow(hwnd, new_x, new_y, new_w, new_h, True)
-        ctypes.windll.user32.SetForegroundWindow(hwnd)
-        return True
-    except Exception:
-        return False
-
-
 def focus_app(app_name: str) -> bool:
     """Find and bring an app's window to the front."""
     wins = find_windows(app_name)
     if wins:
         return focus_window(wins[0].hwnd)
-    return False
-
-
-def close_app(app_name: str) -> bool:
-    """Find and close an app's window."""
-    wins = find_windows(app_name)
-    if wins:
-        return close_window(wins[0].hwnd)
-    return False
-
-
-def minimize_app(app_name: str) -> bool:
-    """Find and minimize an app's window."""
-    wins = find_windows(app_name)
-    if wins:
-        return minimize_window(wins[0].hwnd)
-    return False
-
-
-def maximize_app(app_name: str) -> bool:
-    """Find and maximize an app's window."""
-    wins = find_windows(app_name)
-    if wins:
-        return maximize_window(wins[0].hwnd)
-    return False
-
-
-def restore_app(app_name: str) -> bool:
-    """Find and restore an app's window."""
-    wins = find_windows(app_name)
-    if wins:
-        return restore_window(wins[0].hwnd)
-    return False
-
-
-def snap_app(app_name: str, side: str = "left") -> bool:
-    """Find and snap an app's window to the left or right side."""
-    wins = find_windows(app_name)
-    if wins:
-        return snap_window(wins[0].hwnd, side=side)
     return False
 
 

@@ -5,8 +5,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from nikki.agent import apps
-from nikki.agent.browser_session import AgentError
 from nikki.agent.mouse_motion import (
     MouseOverrideError,
     _MAX_DURATION_S,
@@ -98,49 +96,3 @@ def test_smooth_move_cancel_and_jitter_tolerance():
     moves.clear()
     assert smooth_move(pag, 0, 0, 200, 200, cancel_ev=ev) is False
     assert moves == []
-
-
-def test_apps_mouse_click_drag_scroll_raise_override_before_acting(monkeypatch):
-    from nikki.core import permissions
-    from nikki.perception import dpi, win32_windows
-    from nikki.perception.win32_windows import WindowInfo
-
-    monkeypatch.setattr(permissions, "is_granted", lambda p: True)
-    monkeypatch.setattr(dpi, "screen_specs", lambda: [(0.0, 0.0, 1920.0, 1080.0, 1.0)])
-    notepad_win = WindowInfo(101, "Notes - Notepad", "notepad.exe", 777, "Notepad", False)
-    monkeypatch.setattr(win32_windows, "find_windows", lambda q: [notepad_win])
-    monkeypatch.setattr(win32_windows, "window_at_point", lambda x, y: (101, "Notes - Notepad"))
-    monkeypatch.setattr(win32_windows, "window_info", lambda hwnd: notepad_win)
-
-    acted = []
-    pos = [10, 10]
-    move_count = {"n": 0}
-
-    def move_to(x, y):
-        move_count["n"] += 1
-        if move_count["n"] >= 2:
-            pos[0], pos[1] = 950, 750
-        else:
-            pos[0], pos[1] = x, y
-
-    fake_pag = SimpleNamespace(
-        size=lambda: (1920, 1080),
-        position=lambda: tuple(pos),
-        moveTo=move_to,
-        click=lambda **kw: acted.append(("click", kw)),
-        dragTo=lambda *a, **kw: acted.append(("dragTo", a, kw)),
-        scroll=lambda *a, **kw: acted.append(("scroll", a, kw)),
-    )
-    monkeypatch.setattr(apps, "_pyautogui", lambda: fake_pag)
-
-    with pytest.raises(MouseOverrideError):
-        apps.mouse_click(400, 400, window="Notepad")
-    assert acted == []
-
-    # Guardrail still refuses blocked windows before moving
-    blocked = WindowInfo(901, "User Account Control", "consent.exe", 444, "Cred", False)
-    monkeypatch.setattr(win32_windows, "window_at_point", lambda x, y: (901, "User Account Control"))
-    monkeypatch.setattr(win32_windows, "window_info", lambda hwnd: blocked)
-    with pytest.raises(AgentError) as exc:
-        apps.mouse_click(400, 400)
-    assert exc.value.code == "blocked"

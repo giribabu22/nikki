@@ -80,7 +80,7 @@ class Verifier:
 
     def downloads(self) -> Path:
         if self._downloads is None:
-            from nikki.agent.browser_session import downloads_dir
+            from nikki.agent.agent_common import downloads_dir
 
             self._downloads = downloads_dir()
         return Path(self._downloads)
@@ -262,7 +262,7 @@ class Verifier:
         return Verification(Verdict.VERIFIED, str(outcome.for_model or f"{action.tool} applied"))
 
     def _download(self, data: Mapping[str, Any]) -> Verification:
-        from nikki.agent.browser_session import safe_filename
+        from nikki.agent.agent_common import safe_filename
 
         raw = str(data.get("path") or "")
         if not raw:

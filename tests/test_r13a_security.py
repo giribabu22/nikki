@@ -4,17 +4,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import subprocess
 import sys
-from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
 
-from nikki.agent import apps, browser_session, docker_services, files, mcp_link, shell, store as agent_store, user_browser
-from nikki.ai import local_brain, ollama_manager, request_router
-from nikki.automation import browser as automation_browser
-from nikki.core import app_log, audit, browser_install, crash_reporter, debug_log
+from nikki.agent import apps, files, shell, store as agent_store
+from nikki.ai import local_brain, request_router
+from nikki.core import app_log, audit, crash_reporter, debug_log
 from nikki.core.child_env import child_env
 from nikki.core.db import Database
 from nikki.core.mcp.client import MCPClient
@@ -232,7 +228,7 @@ def test_subprocess_wrappers_strip_secrets_from_child_env(tmp_path, monkeypatch)
     assert "super-secret-llm-key-1234" not in dt_res["stdout"]
     assert "tok_secret_99999" not in dt_res["stderr"]
 
-    # apps._run_package_command, docker_services.run_command, user_browser.node_ok, ollama_manager, projects, request_router
+    # apps._run_package_command, projects, request_router
     seen_calls: list[dict] = []
 
     def record_run(*args, **kwargs):
@@ -241,11 +237,6 @@ def test_subprocess_wrappers_strip_secrets_from_child_env(tmp_path, monkeypatch)
 
     monkeypatch.setattr(apps.subprocess, "run", record_run)
     apps._run_package_command(["pip", "list"])
-    monkeypatch.setattr(docker_services.subprocess, "run", record_run)
-    docker_services.run_command(["docker", "info"], 5)
-    monkeypatch.setattr(user_browser.subprocess, "run", record_run)
-    monkeypatch.setattr(user_browser.shutil, "which", lambda _n: "node")
-    user_browser.node_ok()
     monkeypatch.setattr(projects.subprocess, "run", record_run)
     monkeypatch.setattr(projects.shutil, "which", lambda _n: "git")
     projects._git(str(proj), "status")
@@ -253,16 +244,11 @@ def test_subprocess_wrappers_strip_secrets_from_child_env(tmp_path, monkeypatch)
     monkeypatch.setattr(request_router.shutil, "which", lambda _n: "nvidia-smi")
     request_router.gpu_free_mb()
 
-    assert len(seen_calls) == 5
+    assert len(seen_calls) == 3
     for env_dict in seen_calls:
         assert "NIKKI_LLM_API_KEY" not in env_dict
         assert "NIKKI_FALLBACK_PASSPHRASE" not in env_dict
         assert "GITHUB_TOKEN" not in env_dict
-
-    ollama_env = ollama_manager.server_env()
-    assert "NIKKI_LLM_API_KEY" not in ollama_env
-    assert "GITHUB_TOKEN" not in ollama_env
-    assert ollama_env["OLLAMA_NUM_PARALLEL"] == "1"
 
     # local_brain.start allows non-secret NIKKI_* settings but strips NIKKI_LLM_API_KEY
     popen_envs: list[dict] = []
@@ -393,53 +379,6 @@ def test_mcp_output_sanitizer_scrubs_env_secrets_even_without_key_value_shape(mo
 # 12. Browser automation process compatibility
 # ---------------------------------------------------------------------------
 
-def test_browser_automation_uses_secret_free_env_and_keeps_pw_vars(tmp_path, monkeypatch):
-    monkeypatch.setenv("NIKKI_LLM_API_KEY", "browser-secret-key-1234")
-    monkeypatch.setenv("GITHUB_TOKEN", "ghp_browser_secret_123456")
-
-    driver_env = browser_install._driver_env()
-    assert "NIKKI_LLM_API_KEY" not in driver_env
-    assert "GITHUB_TOKEN" not in driver_env
-    assert "PATH" in driver_env or "Path" in driver_env
-    assert "PW_LANG_NAME" in driver_env
-
-    # AgentBrowser._open passes filtered env to launch_persistent_context
-    captured_opts: list[dict] = []
-
-    class _FakePW:
-        class chromium:
-            executable_path = None
-
-            @staticmethod
-            async def launch_persistent_context(**opts):
-                captured_opts.append(opts)
-                return "fake-ctx"
-
-    ab = browser_session.AgentBrowser(profile_dir=tmp_path / "p", downloads=tmp_path / "d", channel="msedge")
-    ab._pw = _FakePW()
-    ctx = asyncio.run(ab._open({"user_data_dir": str(tmp_path / "p")}, "msedge"))
-    assert ctx == "fake-ctx"
-    assert "NIKKI_LLM_API_KEY" not in captured_opts[0]["env"]
-    assert "GITHUB_TOKEN" not in captured_opts[0]["env"]
-
-    # automation.browser._launch also passes filtered env to launch_persistent_context
-    sync_opts: list[dict] = []
-
-    class _FakeSyncPW:
-        class chromium:
-            executable_path = None
-
-            @staticmethod
-            def launch_persistent_context(**opts):
-                sync_opts.append(opts)
-                return "sync-ctx"
-
-    monkeypatch.setattr(automation_browser, "profile_dir", lambda _ch: tmp_path / "bp")
-    assert automation_browser._launch(_FakeSyncPW(), "msedge") == "sync-ctx"
-    assert "NIKKI_LLM_API_KEY" not in sync_opts[0]["env"]
-    assert "GITHUB_TOKEN" not in sync_opts[0]["env"]
-
-
 # ---------------------------------------------------------------------------
 # 13. No secret leakage through failure logs, audit, crash reports, or errors
 # ---------------------------------------------------------------------------
@@ -512,7 +451,7 @@ def test_no_secret_leakage_across_logs_audit_crash_and_tool_errors(tmp_path, mon
     sanitized_crash = crash_reporter.sanitize_text("RuntimeError: leak-probe-llm-key-9999 failed")
     assert "leak-probe-llm-key-9999" not in sanitized_crash
 
-    # ToolExecutor exception path + MCPClient.call_tool_sync exception path + AgentServerLink.call exception path
+    # ToolExecutor exception path + MCPClient.call_tool_sync exception path
     class _ExplodingConn:
         async def call_tool(self, _tool, _args):
             raise RuntimeError("boom leak-probe-llm-key-9999 Authorization: Bearer secret_bearer_777777")
@@ -538,11 +477,3 @@ def test_no_secret_leakage_across_logs_audit_crash_and_tool_errors(tmp_path, mon
     sync_err = client.call_tool_sync("detailed_system_summary", {})
     assert "leak-probe-passphrase-99" not in sync_err
     assert REDACTED in sync_err
-
-    link = mcp_link.AgentServerLink(MCPServerConfig(name="ab", command="python"))
-    monkeypatch.setattr(link, "_ensure_loop", lambda: SimpleNamespace())
-    monkeypatch.setattr("nikki.agent.mcp_link.asyncio.run_coroutine_threadsafe", _close_and_boom)
-    link_res = link.call("browser_snapshot")
-    assert link_res["ok"] is False
-    assert "leak-probe-passphrase-99" not in link_res["for_model"]
-    assert REDACTED in link_res["for_model"]

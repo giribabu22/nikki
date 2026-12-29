@@ -1,23 +1,22 @@
 from __future__ import annotations
 
-import os
 import sys
 import threading
 from typing import Callable, Optional
 
 from PySide6.QtCore import QObject, QTimer, Signal
-from PySide6.QtWidgets import QCheckBox, QComboBox, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QVBoxLayout, QWidget
 
 from nikki.ui.ui_rows import Row, SwitchRow, group, section
 
 AUTO = "Best installed (automatic)"
-MEMORY_MODES = (("", "Automatic"), ("true", "On: one model at a time, small prompts"), ("false", "Off"))
+MEMORY_MODES = (("", "Automatic"), ("true", "On: small models, short prompts"), ("false", "Off"))
 
 
 def _default_summary() -> dict:
-    from nikki.ai import smol_brain
+    from nikki.ai import ollama_client
 
-    return smol_brain.runtime_summary()
+    return ollama_client.runtime_summary()
 
 
 def _default_servers() -> dict:
@@ -53,13 +52,13 @@ def _save_env(key: str, value: str) -> None:
 
 
 def _repick() -> None:
-    from nikki.ai import smol_brain
+    from nikki.ai import ollama_client
 
-    smol_brain.repick_tools_model()
+    ollama_client.repick_tools_model()
 
 
 def chat_line(info: dict) -> str:
-    return f"{info['chat']} answers first, on this PC" if info.get("chat") else "Not ready yet; Nikki uses her other brains"
+    return f"{info['chat']} answers first" if info.get("chat") else "No brain connected yet"
 
 
 def tools_line(info: dict) -> str:
@@ -67,16 +66,13 @@ def tools_line(info: dict) -> str:
         return f"{info['tools']} plans tool calls and web tasks"
     if info.get("choices"):
         return "None picked yet"
-    return "No installed model can use tools. Add Qwen 2.5 above."
+    return "Her chat brain plans tool calls and web tasks"
 
 
 def memory_line(info: dict) -> str:
     ram = f"{info['ram_gb']} GB RAM" if info.get("ram_gb") else "RAM unknown"
     if info.get("low_memory"):
-        base = f"{ram}: one model loaded at a time, tool models up to {info['ceiling_gb']} GB, short prompts"
-        if info.get("external_ollama"):
-            return base + " (Ollama was started outside Nikki, so the one-model limit may not apply)"
-        return base
+        return f"{ram}: tool models up to {info['ceiling_gb']} GB, short prompts"
     return f"{ram}: normal mode"
 
 
@@ -316,25 +312,15 @@ class RuntimeSection(QWidget):
         col.addWidget(section("How Nikki runs on this PC"))
         self.chat_row = Row("brain", "pink", "Chat model", "Checking…")
         self.tools_row = Row("tasks", "orange", "Tool and web-task model", "Checking…")
-        self.tools_fix_btn = QPushButton("Fix")
-        self.tools_fix_btn.setToolTip("Download a small tool-capable model (qwen2.5:1.5b)")
-        self.tools_fix_btn.clicked.connect(self._fix_tools_model)
-        self.tools_fix_btn.hide()
         self.tools_combo = QComboBox()
         self.tools_combo.setMinimumWidth(220)
         self.tools_combo.currentIndexChanged.connect(self._tools_picked)
-        self.tools_row.trail(self.tools_fix_btn)
         self.tools_row.trail(self.tools_combo)
         self.memory_row = Row("flash", "green", "Low-memory mode", "Checking…")
-        self.memory_fix_btn = QPushButton("Restart Ollama")
-        self.memory_fix_btn.setToolTip("Restart Ollama under Nikki's one-model limit")
-        self.memory_fix_btn.clicked.connect(self._restart_ollama)
-        self.memory_fix_btn.hide()
         self.memory_combo = QComboBox()
         for _value, label in MEMORY_MODES:
             self.memory_combo.addItem(label)
         self.memory_combo.currentIndexChanged.connect(self._memory_picked)
-        self.memory_row.trail(self.memory_fix_btn)
         self.memory_row.trail(self.memory_combo)
         self.cloud_chk = QCheckBox()
         self.cloud_chk.toggled.connect(self._cloud_toggled)
@@ -357,8 +343,8 @@ class RuntimeSection(QWidget):
         ]))
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
-        self._timer.start(10_000)
-        self.refresh()
+        if not self._background:
+            self.refresh()
 
     def _acquire_monitor(self) -> None:
         if not (self._background and self._uses_default_resources) or self._owns_monitor:
@@ -385,8 +371,12 @@ class RuntimeSection(QWidget):
     def showEvent(self, event) -> None:
         self._acquire_monitor()
         super().showEvent(event)
+        if not self._timer.isActive():
+            self._timer.start(10_000)
+        self.refresh()
 
     def hideEvent(self, event) -> None:
+        self._timer.stop()
         self._release_monitor()
         super().hideEvent(event)
 
@@ -453,9 +443,7 @@ class RuntimeSection(QWidget):
             preferred = info.get("preferred", "")
             index = next((i + 1 for i, (n, _s) in enumerate(info.get("choices", [])) if n == preferred), 0)
             self.tools_combo.setCurrentIndex(index)
-            self.tools_fix_btn.setVisible(bool(info) and not info.get("tools") and not info.get("choices"))
             self.memory_row.sub.setText(memory_line(info))
-            self.memory_fix_btn.setVisible(bool(info.get("low_memory") and info.get("external_ollama")))
             setting = info.get("low_memory_setting", "")
             mode = {"1": "true", "yes": "true", "on": "true", "0": "false", "no": "false", "off": "false"}.get(setting, setting)
             self.memory_combo.setCurrentIndex(next((i for i, (v, _l) in enumerate(MEMORY_MODES) if v == mode), 0))
@@ -498,33 +486,6 @@ class RuntimeSection(QWidget):
         if self._filling:
             return
         self._save_env("NIKKI_AGENT_CLOUD_ESCALATE", "true" if on else "false")
-
-    def _fix_tools_model(self) -> None:
-        def run() -> None:
-            try:
-                from nikki.ai import ollama_manager
-
-                ollama_manager.pull_model("qwen2.5:1.5b")
-                self._repick()
-            finally:
-                self._load()
-
-        self.tools_fix_btn.setEnabled(False)
-        self.tools_row.sub.setText("Downloading qwen2.5:1.5b…")
-        threading.Thread(target=run, name="hub-fix-tools", daemon=True).start()
-
-    def _restart_ollama(self) -> None:
-        def run() -> None:
-            try:
-                from nikki.ai import ollama_manager
-
-                ollama_manager.restart_ollama()
-            finally:
-                self._load()
-
-        self.memory_fix_btn.setEnabled(False)
-        self.memory_row.sub.setText("Restarting Ollama…")
-        threading.Thread(target=run, name="hub-restart-ollama", daemon=True).start()
 
     def _after_change(self) -> None:
         def run() -> None:

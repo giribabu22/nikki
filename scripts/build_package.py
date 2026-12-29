@@ -116,6 +116,8 @@ def audit_slim_bundle(dist_dir: Path) -> list[str]:
     internal = dist_dir / "_internal"
     if not internal.is_dir():
         internal = dist_dir
+    if sys.platform == "win32" and not (internal / "nikki-ctl.exe").is_file():
+        errors.append("Slim bundle has no nikki-ctl.exe: Nikki couldn't control the desktop or the browser")
     for rel in SLIM_FORBIDDEN_PATHS:
         if (internal / rel).exists():
             errors.append(f"Slim bundle contains {rel}: it must be an on-demand pack, not bundled")
@@ -432,6 +434,24 @@ def populate_bundle_extras(
     readme_txt.write_text(readme_content, encoding="utf-8")
 
 
+def build_rust_engine(root: Path = ROOT) -> int:
+    """The Windows app controls the desktop and the browser through nikki-ctl.exe, so every bundle carries it."""
+    if sys.platform != "win32":
+        return 0
+    exe = root / "native" / "target" / "release" / "nikki-ctl.exe"
+    cargo = shutil.which("cargo")
+    if cargo is None:
+        if exe.is_file():
+            print(f"cargo isn't installed; using the existing {exe}")
+            return 0
+        print("cargo isn't installed and nikki-ctl.exe hasn't been built. Install Rust from https://rustup.rs", file=sys.stderr)
+        return 1
+    rc = subprocess.call([cargo, "build", "--release", "--locked", "-p", "nikki-ctl"], cwd=str(root / "native"))
+    if rc != 0:
+        print("nikki-ctl didn't build. If the file is in use, quit Nikki and try again.", file=sys.stderr)
+    return rc
+
+
 def build_pyinstaller(root: Path = ROOT, slim: bool = False, portable: bool = False) -> int:
     cmd = find_pyinstaller()
     if cmd is None:
@@ -441,12 +461,23 @@ def build_pyinstaller(root: Path = ROOT, slim: bool = False, portable: bool = Fa
     full_cmd = cmd + ["--noconfirm", "--clean", str(root / "packaging" / spec)]
     label = "SLIM (AI downloads on first run)" if slim else "FULL"
     print(f"Building {label} standalone application with: {' '.join(full_cmd)}")
+    rc = build_rust_engine(root)
+    if rc != 0:
+        return rc
     rc = subprocess.call(full_cmd, cwd=str(root))
     if rc == 0:
         dist_name = "Nikki_Slim" if slim else "Nikki_App"
         populate_bundle_extras(root / "dist" / dist_name, slim=slim, portable=portable, root=root)
         rc = _slim_dist_ok(root / "dist" / dist_name, slim)
     return rc
+
+
+_VERSION_FILES = (
+    ("pyproject.toml", r'^version\s*=\s*"([^"]+)"', ""),
+    ("packaging/installer.iss", r'^#define MyAppVersion "([^"]+)"', ""),
+    ("packaging/installer_slim.iss", r'^#define MyAppVersion "([^"]+)"', ""),
+    ("packaging/Package.appxmanifest", r'\bVersion="([0-9.]+)"', ".0"),
+)
 
 
 _VERSION_FILES = (

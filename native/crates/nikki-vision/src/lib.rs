@@ -4,10 +4,16 @@
 //! stays in `nikki-ctl/src/window_capture.rs`.
 
 pub mod crop;
+pub mod fast;
 pub mod luma;
 pub mod transition;
 
 pub use crop::CropFrameMeta;
+pub use fast::{
+    CachedWindowFrame, DirtyRegion, EncodingKind, FrameCache, ImageStats, analyze_bgra_content,
+    classify_encoding, crop_downscale_bgra_to_rgb, dhash64_from_luma, dhash_distance, dhash_hex,
+    dirty_regions_from_mask, fit_within_max_edge, sha256_hex,
+};
 pub use luma::{
     CV_H, CV_W, FrameDelta, LumaFrame, TILE_COLS, TILE_ROWS, TOTAL_TILES, bgra_to_cv_luma,
     compute_edges,

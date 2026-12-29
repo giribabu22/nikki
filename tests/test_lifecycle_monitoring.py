@@ -145,9 +145,9 @@ def test_summary_handles_getter_and_mapping_runtime_errors():
 
 
 def test_health_endpoint_default_includes_runtime_and_lifecycle(tmp_path, monkeypatch):
-    import nikki.ai.smol_brain as smol_brain
+    from nikki.ai import ollama_client
 
-    monkeypatch.setattr(smol_brain, "runtime_summary", lambda: {"chat": "tiny", "ram_gb": 16})
+    monkeypatch.setattr(ollama_client, "runtime_summary", lambda: {"chat": "tiny", "ram_gb": 16})
     lc = Lifecycle()
     lc.set("application", State.RUNNING)
     lc.set("scheduler", State.RUNNING)

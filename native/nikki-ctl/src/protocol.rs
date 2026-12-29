@@ -24,6 +24,9 @@
 //! no raw OS input injection, and no raw UI field values are emitted on stdout.
 
 use nikki_browser::BrowserTab;
+#[cfg(test)]
+pub use nikki_browser::BROWSER_PROCESS_STEMS;
+pub use nikki_browser::is_browser_process_exact;
 use nikki_uia::{Rect, TargetVerification, UiNode, UiSnapshot, WindowInfo};
 use nikki_vision::CvTransitionReport;
 use serde::{Deserialize, Serialize};
@@ -250,6 +253,18 @@ pub enum Operation {
         settle_ms: u64,
     },
     NativeAction(crate::native_actions::NativeRequest),
+    Pointer { event: String, x: i32, y: i32 },
+    FindBrowser { browser: String },
+    ReadPage { hwnd: isize, max_nodes: usize },
+    PageInput {
+        element_id: String,
+        event: String,
+        text: String,
+        submit: bool,
+        expected_role: String,
+        expected_name: String,
+        expected_rect: [i32; 4],
+    },
     StopReleaseInputs,
     Shutdown,
 }
@@ -267,6 +282,23 @@ pub struct ProtocolError {
     pub id: Option<String>,
     pub code: &'static str,
     pub message: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawFindBrowser {
+    #[serde(default)]
+    browser: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPointer {
+    event: String,
+    #[serde(default)]
+    x: i32,
+    #[serde(default)]
+    y: i32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -331,6 +363,8 @@ pub struct SafeWindow {
     pub is_minimized: bool,
     pub is_maximized: bool,
     pub is_foreground: bool,
+    #[serde(default)]
+    pub is_hung: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pid: Option<u32>,
 }
@@ -408,26 +442,8 @@ pub fn process_stem(process_name: &str) -> String {
     lower.strip_suffix(".exe").unwrap_or(&lower).trim().to_string()
 }
 
-const BROWSER_PROCESS_STEMS: &[&str] = &[
-    "chrome",
-    "msedge",
-    "firefox",
-    "brave",
-    "opera",
-    "vivaldi",
-    "chromium",
-    "arc",
-    "waterfox",
-    "librewolf",
-    "zen",
-    "dia",
-    "helium",
-];
-
-pub fn is_browser_process_exact(process_name: &str) -> bool {
-    let stem = process_stem(process_name);
-    BROWSER_PROCESS_STEMS.contains(&stem.as_str())
-}
+// Browser process allowlist and exact matcher are re-exported from `nikki_browser`
+// so there is a single source of truth across the workspace.
 
 pub fn is_sensitive_tab_title(title: &str) -> bool {
     let title_low = title.trim().to_ascii_lowercase();
@@ -516,6 +532,7 @@ pub fn sanitize_window(info: &WindowInfo, pid: Option<u32>) -> SafeWindow {
         is_minimized: info.is_minimized,
         is_maximized: info.is_maximized,
         is_foreground: info.is_foreground,
+        is_hung: info.is_hung,
         pid,
     }
 }
@@ -1366,6 +1383,48 @@ pub fn parse_request_line(line: &str) -> Result<ValidRequest, ProtocolError> {
             request.validate().map_err(|e| ProtocolError { id: Some(id.clone()), code: "invalid_args", message: e.to_string() })?;
             Operation::NativeAction(request)
         }
+        "find_browser" => {
+            let raw: RawFindBrowser = serde_json::from_value(Value::Object(args.clone()))
+                .map_err(|_| ProtocolError { id: Some(id.clone()), code: "invalid_args", message: "Invalid find_browser schema.".into() })?;
+            let browser = raw.browser.trim().to_ascii_lowercase();
+            if browser.len() > 40 || !browser.chars().all(|c| c.is_ascii_alphanumeric()) {
+                return Err(ProtocolError { id: Some(id), code: "invalid_args", message: "Invalid browser name.".into() });
+            }
+            Operation::FindBrowser { browser }
+        }
+        "read_page" => {
+            reject_unknown_keys(args, &["hwnd", "max_nodes"], "read_page", &id)?;
+            let hwnd = parse_hwnd(args, &id)?;
+            let max_nodes = parse_u64_bounded(args, "max_nodes", 120, 1, MAX_NODES_CAP as u64, &id)? as usize;
+            Operation::ReadPage { hwnd, max_nodes }
+        }
+        "page_input" => {
+            reject_unknown_keys(args, &["element_id", "event", "text", "submit", "expected_role", "expected_name", "expected_rect"], "page_input", &id)?;
+            let invalid = |message: &str| ProtocolError { id: Some(id.clone()), code: "invalid_args", message: message.to_string() };
+            let element_id = parse_element_id(args, &id)?;
+            let expected_role = parse_expected_role(args, &id)?.ok_or_else(|| invalid("expected_role is required."))?;
+            let expected_name = parse_expected_name(args, &id)?.unwrap_or_default();
+            let expected_rect = parse_expected_rect(args, &id)?.ok_or_else(|| invalid("expected_rect is required."))?;
+            let event = args.get("event").and_then(Value::as_str).unwrap_or_default().to_string();
+            let text = args.get("text").and_then(Value::as_str).unwrap_or_default().to_string();
+            let submit = args.get("submit").and_then(Value::as_bool).unwrap_or(false);
+            if !matches!(event.as_str(), "click" | "double_click" | "right_click" | "hover" | "type" | "choose") {
+                return Err(invalid("Unsupported page event."));
+            }
+            let types = matches!(event.as_str(), "type" | "choose");
+            if (!types && (!text.is_empty() || submit)) || text.chars().count() > 5_000 || text.contains('\0') {
+                return Err(invalid("Invalid page text."));
+            }
+            Operation::PageInput { element_id, event, text, submit, expected_role, expected_name, expected_rect }
+        }
+        "pointer" => {
+            let raw: RawPointer = serde_json::from_value(Value::Object(args.clone()))
+                .map_err(|_| ProtocolError { id: Some(id.clone()), code: "invalid_args", message: "Invalid pointer schema.".into() })?;
+            if !crate::native_actions::POINTER_EVENTS.contains(&raw.event.as_str()) || raw.y.unsigned_abs() > 100_000 || raw.x.unsigned_abs() > 100_000 {
+                return Err(ProtocolError { id: Some(id), code: "invalid_args", message: "Unsupported pointer event.".into() });
+            }
+            Operation::Pointer { event: raw.event, x: raw.x, y: raw.y }
+        }
         other => {
             return Err(ProtocolError {
                 id: Some(id),
@@ -1387,6 +1446,29 @@ pub fn parse_request_line(line: &str) -> Result<ValidRequest, ProtocolError> {
 mod tests {
     use super::*;
     use nikki_uia::UiAction;
+
+    #[test]
+    fn page_requests_need_an_exact_target() {
+        let line = |op: &str, args: &str| format!(r#"{{"id":"p","op":"{op}","args":{args}}}"#);
+        assert_eq!(parse_request_line(&line("find_browser", "{}")).unwrap().op, Operation::FindBrowser { browser: String::new() });
+        assert!(parse_request_line(&line("find_browser", r#"{"browser":"a b"}"#)).is_err());
+        assert!(parse_request_line(&line("read_page", r#"{"hwnd":5}"#)).is_ok());
+        assert!(parse_request_line(&line("read_page", r#"{"hwnd":5,"url":"x"}"#)).is_err());
+        let full = r#"{"element_id":"e1","event":"click","expected_role":"link","expected_name":"A","expected_rect":[1,2,3,4]}"#;
+        assert!(parse_request_line(&line("page_input", full)).is_ok());
+        assert!(parse_request_line(&line("page_input", r#"{"element_id":"e1","event":"click"}"#)).is_err());
+        assert!(parse_request_line(&line("page_input", &full.replace("click", "eval"))).is_err());
+        assert!(parse_request_line(&line("page_input", &full.replace("\"event\"", "\"text\":\"x\",\"event\""))).is_err());
+    }
+
+    #[test]
+    fn pointer_requests_are_bounded() {
+        let ok = parse_request_line(r#"{"id":"p","op":"pointer","args":{"event":"move","x":5,"y":6}}"#).unwrap();
+        assert_eq!(ok.op, Operation::Pointer { event: "move".into(), x: 5, y: 6 });
+        for bad in [r#"{"event":"type"}"#, r#"{"event":"move","x":200000}"#, r#"{"event":"move","hwnd":1}"#] {
+            assert!(parse_request_line(&format!(r#"{{"id":"p","op":"pointer","args":{bad}}}"#)).is_err());
+        }
+    }
 
     #[test]
     fn parses_valid_requests_and_defaults() {
@@ -2221,11 +2303,16 @@ mod tests {
 
     #[test]
     fn exact_browser_allowlist_and_sensitive_tab_filter() {
+        assert_eq!(BROWSER_PROCESS_STEMS, nikki_browser::BROWSER_PROCESS_STEMS);
         assert!(is_browser_process_exact("chrome.exe"));
         assert!(is_browser_process_exact("Dia.exe"));
+        assert!(is_browser_process_exact("zen.exe"));
+        assert!(is_browser_process_exact("helium.exe"));
         assert!(is_browser_process_exact("chromium.exe"));
         assert!(is_browser_process_exact("msedge.exe"));
         assert!(!is_browser_process_exact("obsidian.exe"));
+        assert!(!is_browser_process_exact("zenith.exe"));
+        assert!(!is_browser_process_exact("helium-helper.exe"));
         assert!(!is_browser_process_exact("msedgewebview2.exe"));
         assert!(!is_browser_process_exact("notepad.exe"));
 

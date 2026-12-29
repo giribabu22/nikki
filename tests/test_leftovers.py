@@ -17,22 +17,19 @@ def test_inprocess_browser_tools_run_without_subprocess(monkeypatch):
     assert "Opened https://example.com" in out
 
 
-def test_hub_runtime_shows_fix_and_external_ollama_restart(monkeypatch):
+def test_hub_runtime_describes_a_small_pc():
     QApplication.instance() or QApplication([])
     info = {
-        "chat": "nikki-smollm2-360m",
+        "chat": "gemma4-e2b",
         "tools": "",
         "preferred": "",
         "choices": [],
         "low_memory": True,
         "low_memory_setting": "true",
-        "external_ollama": True,
         "ram_gb": 8,
         "ceiling_gb": 1.8,
         "cloud_escalate": False,
     }
     sec = rt.RuntimeSection(summary=lambda: info, servers=lambda: {}, background=False)
-    assert "started outside Nikki" in sec.memory_row.sub.text()
-    assert not sec.tools_fix_btn.isHidden()
-    assert not sec.memory_fix_btn.isHidden()
+    assert "8 GB RAM" in sec.memory_row.sub.text()
     sec.deleteLater()

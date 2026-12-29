@@ -20,13 +20,14 @@ from unittest.mock import NonCallableMock
 
 import numpy as np
 from PySide6.QtCore import QPoint, QSignalBlocker, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QPixmap
+from PySide6.QtGui import QColor, QFontMetrics, QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QColorDialog,
     QComboBox,
     QDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -36,12 +37,13 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from nikki.ai import ollama_manager, threads
+from nikki.ai import ollama_client, threads
 from nikki.companion import daily
 from nikki.core import config, keystore, permissions, resources, settings, windows_privacy
 from nikki.ui import ui_logo
@@ -215,23 +217,21 @@ class SystemDoctorDialog(QDialog):
                 results["stt"] = (False, str(e)[:30])
 
             try:
-                if ollama_manager.is_running():
-                    alive, ping_ms = ollama_manager.ping()
-                    models = ollama_manager.list_models()
-                    if models:
-                        results["brain"] = (True, f"Working (Ollama, {models[0]})")
-                    else:
-                        results["brain"] = (False, "Ollama has no AI model yet")
+                from nikki.ai import local_brain
+
+                url = os.getenv("NIKKI_LLM_BASE_URL", "").strip()
+                cur_key = keystore.get_secret("NIKKI_LLM_API_KEY") or os.getenv("NIKKI_LLM_API_KEY", "")
+                if local_brain.ready():
+                    results["brain"] = (True, "Working (built-in brain)")
+                elif local_brain.enabled():
+                    results["brain"] = (False, "The built-in brain is still loading")
+                elif ollama_client.is_ollama_url(url):
+                    up = ollama_client.is_running(url)
+                    results["brain"] = (up, "Working (Ollama)" if up else "Ollama isn't running: open the Ollama app")
+                elif cur_key and cur_key not in ("ollama", "lm-studio"):
+                    results["brain"] = (True, "Working (cloud AI)")
                 else:
-                    cur_key = keystore.get_secret("NIKKI_LLM_API_KEY") or os.getenv("NIKKI_LLM_API_KEY", "")
-                    if cur_key and cur_key not in ("ollama", "lm-studio"):
-                        results["brain"] = (True, "Working (cloud AI)")
-                    else:
-                        ollama_inst = ollama_manager.is_installed()
-                        if ollama_inst:
-                            results["brain"] = (False, "Ollama is stopped (Fix automatically starts it)")
-                        else:
-                            results["brain"] = (False, "Not set up: basic mode")
+                    results["brain"] = (False, "Not set up: basic mode")
             except Exception as e:
                 results["brain"] = (False, str(e)[:30])
 
@@ -285,15 +285,10 @@ class SystemDoctorDialog(QDialog):
         self._auto_fix_btn.setEnabled(False)
         self._progress.setVisible(True)
         self._progress.setValue(20)
-        self._status_summary.setText("Fixing… (starting Ollama, preparing voice and speech)")
+        self._status_summary.setText("Fixing… (preparing voice and speech)")
 
         def _do_fix():
             fixed_actions = []
-            if ollama_manager.is_installed() and not ollama_manager.is_running():
-                ok, msg = ollama_manager.start_ollama()
-                if ok:
-                    fixed_actions.append("Started Ollama Service")
-
             try:
                 stt.preload()
                 fixed_actions.append("Speech Recognition Loaded")
@@ -330,9 +325,6 @@ class NikkiAppWindow(QMainWindow):
     embed_finished = Signal(bool, str)
 
     ollama_status_checked = Signal(bool, str, list)
-    ollama_pull_progress = Signal(int, str)
-    ollama_pull_finished = Signal(bool, str)
-    ollama_service_started = Signal(bool, str)
     model_statuses_probed = Signal(dict)
     cameras_found = Signal(list)
     companion_status_changed = Signal()
@@ -342,6 +334,9 @@ class NikkiAppWindow(QMainWindow):
     voice_interrupted = Signal(str)
     screen_visibility_changed = Signal(object)
     sensitive_window_changed = Signal(object)
+    cli_providers_scanned = Signal(dict)
+    cli_auth_scanned = Signal(dict)
+    updates_checked = Signal(object, str)
 
     _instance: NikkiAppWindow | None = None
 
@@ -383,47 +378,24 @@ class NikkiAppWindow(QMainWindow):
         self._screen_source = ""
         self._screen_detail = ""
         self._sensitive_window_info: dict | None = None
+        self._model_probe_busy = False
+        self._model_probe_last_ts = 0.0
+        self._cli_scan_busy = False
         self.model_statuses_probed.connect(self._apply_model_statuses)
         self.cameras_found.connect(self._fill_camera_devices)
 
         self._setup_ui()
         self._connect_signals()
-        self._refresh_device_lists()
+        self._camera_scan_pending = True
         self._sync_states_from_companion()
         action = getattr(self._bubble, "_conversation_action", None) if self._bubble is not None else None
         if action is not None:
             action.triggered.connect(lambda _on=False: self._sync_switches())
 
-        if not os.environ.get("PYTEST_CURRENT_TEST"):
-            QTimer.singleShot(1000, self._check_ollama_status_bg)
-
     def _setup_ui(self) -> None:
+        from nikki.ui.ui_material import M
+
         pal = theme.current()
-        self.setStyleSheet(
-            "QMainWindow { background-color: #0b0f19; color: #f1f5f9; font-family: 'Segoe UI', system-ui, sans-serif; }"
-            "QTabWidget::pane { border: 1px solid #1e293b; background: #0f172a; border-radius: 12px; }"
-            "QTabBar::tab { background: #1e293b; color: #94a3b8; padding: 10px 20px; margin-right: 6px; border-top-left-radius: 8px; border-top-right-radius: 8px; font-weight: 600; font-size: 13px; }"
-            "QTabBar::tab:selected { background: #6366f1; color: #ffffff; font-weight: bold; }"
-            "QTabBar::tab:hover:!selected { background: #334155; color: #f8fafc; }"
-            "QGroupBox { font-weight: bold; font-size: 13px; border: 1px solid #334155; border-radius: 10px; margin-top: 14px; padding-top: 16px; background-color: #1e293b; color: #f8fafc; }"
-            "QGroupBox::title { subcontrol-origin: margin; left: 14px; padding: 0 6px; color: #a5b4fc; }"
-            "QPushButton { background-color: #334155; color: #f8fafc; border: 1px solid #475569; border-radius: 8px; padding: 8px 16px; font-weight: 600; font-size: 12px; }"
-            "QPushButton:hover { background-color: #475569; border-color: #818cf8; }"
-            "QPushButton:pressed { background-color: #6366f1; color: #ffffff; }"
-            "QPushButton:disabled { background-color: #1e293b; color: #64748b; border-color: #334155; }"
-            "QLineEdit, QComboBox, QTextEdit { background: #0b0f19; color: #f8fafc; border: 1px solid #334155; border-radius: 8px; padding: 7px 10px; font-size: 13px; }"
-            "QLineEdit:focus, QComboBox:focus, QTextEdit:focus { border: 1px solid #818cf8; }"
-            "QProgressBar { border: 1px solid #334155; border-radius: 8px; text-align: center; background: #0b0f19; color: #f8fafc; font-size: 11px; font-weight: bold; }"
-            "QProgressBar::chunk { background-color: #6366f1; border-radius: 7px; }"
-            "QCheckBox { color: #e2e8f0; font-size: 13px; spacing: 8px; }"
-            "QCheckBox::indicator { width: 18px; height: 18px; border-radius: 4px; border: 1px solid #475569; background-color: #0b0f19; }"
-            "QCheckBox::indicator:checked { background-color: #6366f1; border-color: #6366f1; }"
-            "QScrollArea { background: transparent; border: none; }"
-            "QScrollArea > QWidget > QWidget { background: transparent; }"
-            "QScrollBar:vertical { border: none; background: #0b0f19; width: 10px; border-radius: 5px; }"
-            "QScrollBar::handle:vertical { background: #334155; min-height: 20px; border-radius: 5px; }"
-            "QScrollBar::handle:vertical:hover { background: #475569; }"
-        )
 
         central = QWidget(self)
         self.setCentralWidget(central)
@@ -446,10 +418,14 @@ class NikkiAppWindow(QMainWindow):
         self._status_badge.setStyleSheet("color: #10b981; font-weight: 700; font-size: 12px;")
         status_sub_row.addWidget(self._status_badge)
 
-        self._header_brain_pill = QPushButton("Checking AI...")
+        self._header_brain_pill = QPushButton("Checking…")
+        self._header_brain_pill.setMaximumWidth(170)
+        self._header_brain_pill.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+        self._header_brain_pill.setProperty("pill", True)
         self._style_brain_pill(
-            "QPushButton { background: #1e293b; color: #94a3b8; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #334155; }"
-            "QPushButton:hover { border-color: #818cf8; color: white; }"
+            f"QPushButton {{ background: {M['high']}; color: {M['onv']}; font-size: 11px; font-weight: 600; "
+            f"padding: 2px 10px; border-radius: 12px; border: 1px solid {M['ov']}; }}"
+            f"QPushButton:hover {{ border-color: {M['primary']}; color: {M['on']}; }}"
         )
         self._header_brain_pill.setToolTip("Open AI setup")
         self._header_brain_pill.clicked.connect(lambda: self.tabs.setCurrentIndex(2))
@@ -505,16 +481,28 @@ class NikkiAppWindow(QMainWindow):
         root_layout.addWidget(self.tabs)
         ui_hub_shell.apply_shell(self)
         self._stashed_settings_menu_widget = self._detach_pending_settings_menu()
-        self._screen_notice = QLabel("Screen: Idle (private)")
+        self._screen_notice = QLabel("Screen sharing off · Idle · Private")
         self._screen_notice.setObjectName("screenVisibilityNotice")
         self._screen_notice.setTextFormat(Qt.PlainText)
         self._screen_notice.setWordWrap(True)
         self._refresh_screen_notice()
+        self._live_bar_btn = QPushButton("Live bar")
+        self._live_bar_btn.setObjectName("openLiveBarBtn")
+        self._live_bar_btn.setAccessibleName("Show live control bar")
+        self._live_bar_btn.setToolTip("Open or reopen the floating Screen Live Bar without restarting tasks")
+        self._live_bar_btn.clicked.connect(self._reopen_live_bar)
+        screen_bar = QFrame()
+        screen_bar.setObjectName("screenBar")
+        screen_bar_layout = QHBoxLayout(screen_bar)
+        screen_bar_layout.setContentsMargins(0, 0, 0, 0)
+        screen_bar_layout.setSpacing(8)
+        screen_bar_layout.addWidget(self._screen_notice, 1)
+        screen_bar_layout.addWidget(self._live_bar_btn, 0)
         tabs_parent = self.tabs.parentWidget()
         tabs_layout = tabs_parent.layout() if tabs_parent is not None else None
         if tabs_layout is not None:
             idx = tabs_layout.indexOf(self.tabs)
-            tabs_layout.insertWidget(max(idx, 0), self._screen_notice)
+            tabs_layout.insertWidget(max(idx, 0), screen_bar)
         self._polish_widgets()
 
     def _polish_widgets(self) -> None:
@@ -579,7 +567,7 @@ class NikkiAppWindow(QMainWindow):
     def _open_system_doctor(self) -> None:
         dlg = SystemDoctorDialog(self)
         dlg.exec()
-        self._check_all_model_statuses()
+        self._check_all_model_statuses(force=True)
 
     def _detach_pending_settings_menu(self) -> QWidget | None:
         """If ui_hub_shell._add_menu_pages injected menu rows into the unbuilt
@@ -697,6 +685,17 @@ class NikkiAppWindow(QMainWindow):
         save_prof_btn.clicked.connect(self._on_save_profile)
         city_row.trail(save_prof_btn)
         layout.addLayout(group([name_row, city_row]))
+
+        layout.addSpacing(12)
+        layout.addWidget(section("AI providers & accounts"))
+        self._settings_providers_row = LinkRow(
+            "brain",
+            "purple",
+            "Connected AI providers & login status",
+            "Manage API keys, local brains, and CLI agent accounts",
+        )
+        self._settings_providers_row.clicked.connect(self._open_providers_settings)
+        layout.addLayout(group([self._settings_providers_row]))
 
         from nikki.core import permissions as perms_mod
         layout.addSpacing(12)
@@ -967,7 +966,7 @@ class NikkiAppWindow(QMainWindow):
         dlg.exec()
         self._refresh_permissions()
         self._refresh_device_lists()
-        self._check_all_model_statuses()
+        self._check_all_model_statuses(force=True)
 
     def _execute_guide_prompt(self, prompt: str) -> None:
         self.tabs.setCurrentIndex(0)
@@ -989,9 +988,6 @@ class NikkiAppWindow(QMainWindow):
         self.embed_finished.connect(self._on_embed_done)
 
         self.ollama_status_checked.connect(self._on_ollama_status_updated)
-        self.ollama_pull_progress.connect(self._on_ollama_pull_progress)
-        self.ollama_pull_finished.connect(self._on_ollama_pull_finished)
-        self.ollama_service_started.connect(self._on_ollama_service_started)
         self.companion_status_changed.connect(self._refresh_companion_status)
         self.mute_state_changed.connect(self._on_external_mute_changed)
         self.silent_mode_state_changed.connect(self._on_external_mute_changed)
@@ -999,6 +995,9 @@ class NikkiAppWindow(QMainWindow):
         self.voice_interrupted.connect(self._on_voice_interrupted_ui)
         self.screen_visibility_changed.connect(self._on_screen_visibility_changed)
         self.sensitive_window_changed.connect(self._on_sensitive_window_changed)
+        self.cli_providers_scanned.connect(self._on_cli_providers_scanned)
+        self.cli_auth_scanned.connect(self._on_cli_auth_scanned)
+        self.updates_checked.connect(self._on_updates_checked)
 
         if hasattr(self, "tabs"):
             self.tabs.currentChanged.connect(self._on_tab_changed)
@@ -1086,60 +1085,46 @@ class NikkiAppWindow(QMainWindow):
         provider_combo = getattr(self, "_llm_provider_combo", None)
         if provider_combo is None:
             return
+        from nikki.ui import ui_buadive_providers as bp
+        from nikki.ui import ui_hub_brain
+
         current_url = os.getenv("NIKKI_LLM_BASE_URL", "").strip()
         current_model = os.getenv("NIKKI_LLM_MODEL", "").strip()
         current_key = keystore.get_secret("NIKKI_LLM_API_KEY") or os.getenv("NIKKI_LLM_API_KEY", "")
         current_backend = os.getenv("NIKKI_LLM_BACKEND", "cloud").strip().lower()
+        saved_slug = os.getenv("NIKKI_LLM_PROVIDER", "").strip().lower()
 
-        if "11434" in current_url or "ollama" in current_url.lower():
-            prov_idx = 0
-        elif "1234" in current_url:
-            prov_idx = 1
-        elif current_backend == "local":
-            prov_idx = 4
-        elif current_url and "googleapis.com" not in current_url:
-            prov_idx = 3
-        elif current_key or "googleapis.com" in current_url:
-            prov_idx = 2
-        else:
-            prov_idx = 0
+        self._leave_cli_provider()
+        prov_idx = bp.infer_combo_index(
+            current_url,
+            backend=current_backend,
+            has_key=bool(current_key and current_key not in ("ollama", "lm-studio", "local")),
+            saved_slug=saved_slug,
+        )
+        spec = bp.spec_for_combo_index(prov_idx)
+        self._active_pill_slug = spec.slug
 
         provider_combo.blockSignals(True)
         provider_combo.setCurrentIndex(prov_idx)
         provider_combo.blockSignals(False)
-        ollama_card = getattr(self, "_ollama_card", None)
-        if ollama_card is not None:
-            ollama_card.setVisible(prov_idx == 0)
-        get_key_btn = getattr(self, "_get_key_btn", None)
-        if get_key_btn is not None:
-            get_key_btn.setVisible(prov_idx == 2)
 
         url_input = getattr(self, "_llm_url_input", None)
         model_input = getattr(self, "_llm_model_input", None)
-        if prov_idx == 2:
-            if url_input is not None:
-                url_input.setText(current_url or "https://generativelanguage.googleapis.com/v1beta/openai")
-            if model_input is not None:
-                model_input.setText(current_model or "gemini-2.5-flash")
-        elif prov_idx == 4:
-            if url_input is not None:
-                url_input.setText(current_url or "http://127.0.0.1:9379/v1")
-            if model_input is not None:
-                model_input.setText(current_model or "gemma4-e2b")
-        elif prov_idx == 1:
-            if url_input is not None:
-                url_input.setText(current_url or "http://127.0.0.1:1234/v1")
-            if model_input is not None:
-                model_input.setText(current_model or "local-model")
-        else:
-            if url_input is not None:
-                url_input.setText(current_url or "http://127.0.0.1:11434/v1")
-            if model_input is not None:
-                model_input.setText(current_model or "llama3.2:3b")
+        resolved_url = current_url or spec.base_url
+        resolved_model = current_model or spec.default_model
+        if url_input is not None:
+            url_input.setText(resolved_url)
+        if model_input is not None:
+            model_input.blockSignals(True)
+            model_input.setText(resolved_model)
+            model_input.blockSignals(False)
 
         api_key_input = getattr(self, "_api_key_input", None)
-        if current_key and api_key_input is not None:
-            api_key_input.setText(current_key)
+        if api_key_input is not None:
+            api_key_input.blockSignals(True)
+            api_key_input.setText(current_key if (spec.kind == "api" or current_key not in ("ollama", "lm-studio", "local")) else current_key)
+            api_key_input.setPlaceholderText(spec.key_placeholder or "API key")
+            api_key_input.blockSignals(False)
 
         backend_combo = getattr(self, "_llm_backend_combo", None)
         if backend_combo is not None:
@@ -1157,8 +1142,37 @@ class NikkiAppWindow(QMainWindow):
             embed_chk.setChecked(os.getenv("NIKKI_EMBED_RECALL", "false").strip().lower() == "true")
             embed_chk.blockSignals(False)
 
+        self._selected_reasoning_effort = bp.normalize_effort(os.getenv("NIKKI_REASONING_EFFORT", ""))
+        self._sync_effort_buttons()
+        self._sync_provider_pills(spec.slug)
+        ui_hub_brain.populate_quick_models(self, spec.slug, resolved_model)
+
+        ollama_card = getattr(self, "_ollama_card", None)
+        if ollama_card is not None:
+            ollama_card.setVisible(prov_idx == 0)
+        cli_banner = getattr(self, "_cli_banner_holder", None)
+        if cli_banner is not None:
+            cli_banner.setVisible(False)
+        auth_row = getattr(self, "_provider_auth_row", None)
+        if auth_row is not None:
+            auth_row.setVisible(True)
+        get_key_btn = getattr(self, "_get_key_btn", None)
+        if get_key_btn is not None:
+            get_key_btn.setVisible(bool(spec.key_url))
+        self._refresh_key_status_ui()
+        self._refresh_provider_status_chips(spec.slug)
+        if hasattr(self, "_cli_provider_rows"):
+            self._refresh_cli_providers_status()
+        self._refresh_settings_providers_summary()
+
         if hasattr(self, "_advanced_chk") and hasattr(self, "_advanced_widgets") and hasattr(self, "_builtin_brain_widgets"):
             self._apply_advanced()
+
+        from nikki.ai import cli_brain
+
+        signed_in = cli_brain.selected()
+        if signed_in is not None:
+            self._show_cli_provider(signed_in.slug)
 
     def _on_speech_status_changed(self, status: str) -> None:
         colors = {
@@ -1209,6 +1223,8 @@ class NikkiAppWindow(QMainWindow):
         lbl = getattr(self, "_screen_notice", None)
         if lbl is None:
             return
+        from nikki.ui.ui_material import M
+
         info = getattr(self, "_sensitive_window_info", None)
         if info and info.get("sensitive"):
             app = str(info.get("app") or "window").strip()
@@ -1216,9 +1232,9 @@ class NikkiAppWindow(QMainWindow):
             blocked = bool(info.get("blocked", False))
             prefix = "Blocked sensitive window" if blocked else "Sensitive window detected"
             lbl.setText(f"{prefix} ({app}): {reason}")
-            bg, fg, border = ("#450a0a", "#fecaca", "#ef4444") if blocked else ("#451a03", "#fcd34d", "#f59e0b")
+            bg, fg, border = (M["red_c"], M["red"], M["red"]) if blocked else (M["amber_c"], M["amber"], M["amber"])
             lbl.setStyleSheet(
-                f"#screenVisibilityNotice {{ background: {bg}; color: {fg}; border: 1px solid {border}; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600; }}"
+                f"#screenVisibilityNotice {{ background: {bg}; color: {fg}; border: 1px solid {border}; border-radius: 10px; padding: 6px 12px; font-size: 12px; font-weight: 600; }}"
             )
             return
         if getattr(self, "_screen_live", False):
@@ -1227,12 +1243,12 @@ class NikkiAppWindow(QMainWindow):
             text = f"Screen Live · {src}" + (f" — {detail}" if detail else "")
             lbl.setText(text)
             lbl.setStyleSheet(
-                "#screenVisibilityNotice { background: #064e3b; color: #6ee7b7; border: 1px solid #10b981; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600; }"
+                f"#screenVisibilityNotice {{ background: {M['green_c']}; color: {M['green']}; border: 1px solid {M['green']}; border-radius: 10px; padding: 6px 12px; font-size: 12px; font-weight: 600; }}"
             )
             return
-        lbl.setText("Screen: Idle (private)")
+        lbl.setText("Screen sharing off · Idle · Private")
         lbl.setStyleSheet(
-            "#screenVisibilityNotice { background: #1e293b; color: #94a3b8; border: 1px solid #334155; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600; }"
+            f"#screenVisibilityNotice {{ background: {M['high']}; color: {M['onv']}; border: 1px solid {M['ov']}; border-radius: 10px; padding: 6px 12px; font-size: 12px; font-weight: 600; }}"
         )
 
     def _on_agent_cursor_speed_changed(self, _index: int) -> None:
@@ -1355,6 +1371,15 @@ class NikkiAppWindow(QMainWindow):
         edit.setText(hex_val)
         settings.save(key, hex_val)
         self._publish_overlay_config()
+
+    def _reopen_live_bar(self) -> None:
+        self._publish_bus("hud_show_requested")
+        try:
+            from nikki.ui import ui_task_chip
+
+            ui_task_chip.show_live_bar()
+        except Exception:
+            pass
 
     def _on_hud_pinned_toggled(self, checked: bool) -> None:
         pinned = bool(checked)
@@ -1884,9 +1909,10 @@ class NikkiAppWindow(QMainWindow):
             camera.use(index=int(idx))
 
     def _on_camera_backend_changed(self, text: str) -> None:
-        backend = text.split()[0].lower()
-        settings.save("NIKKI_CAMERA_BACKEND", backend)
-        camera.use(backend=backend)
+        combo = getattr(self, "_cam_backend_combo", None)
+        backend = (combo.currentData() if combo is not None else None) or text.split()[0].lower()
+        settings.save("NIKKI_CAMERA_BACKEND", str(backend))
+        camera.use(backend=str(backend))
 
     def _toggle_camera_preview(self) -> None:
         if self._cam_preview_running:
@@ -1911,7 +1937,7 @@ class NikkiAppWindow(QMainWindow):
             return
         cam_idx = self._cam_combo.currentData() or 0
         b_text = self._cam_backend_combo.currentText()
-        backend = b_text.split()[0].lower()
+        backend = str(self._cam_backend_combo.currentData() or b_text.split()[0].lower())
         self._cam_capture = camera.open_camera(target_index=cam_idx, backend=backend)
         if self._cam_capture is None or not self._cam_capture.isOpened():
             QMessageBox.warning(
@@ -1973,16 +1999,10 @@ class NikkiAppWindow(QMainWindow):
 
     def _check_ollama_status_bg(self) -> None:
         def _check():
-            running = ollama_manager.is_running()
-            installed = ollama_manager.is_installed()
-            models = []
-            if running:
-                models = ollama_manager.list_models()
-                msg = f"Ollama is Running · {len(models)} model{'s' if len(models) != 1 else ''} installed"
-            elif installed:
-                msg = "Ollama is Installed but stopped"
-            else:
-                msg = "Ollama is not installed on this PC"
+            running = ollama_client.is_running()
+            models = [m["name"] for m in ollama_client.list_models_detailed()] if running else []
+            noun = "model" if len(models) == 1 else "models"
+            msg = f"Ollama is running · {len(models)} {noun}" if running else "Ollama isn't running"
             self.ollama_status_checked.emit(running, msg, models)
 
         threading.Thread(target=_check, daemon=True).start()
@@ -1990,120 +2010,31 @@ class NikkiAppWindow(QMainWindow):
     def _on_ollama_status_updated(self, running: bool, msg: str, models: list) -> None:
         if hasattr(self, "_ollama_status_lbl"):
             self._ollama_status_lbl.setText(msg)
-            if running:
-                self._ollama_status_lbl.setStyleSheet("color: #10b981;")
-                self._start_ollama_btn.setText("Running")
-                self._start_ollama_btn.setEnabled(False)
-                self._start_ollama_btn.setVisible(True)
-                self._download_ollama_site_btn.setVisible(False)
-            elif "Installed" in msg:
-                self._ollama_status_lbl.setStyleSheet("color: #f59e0b;")
-                self._start_ollama_btn.setText("Start Ollama")
-                self._start_ollama_btn.setEnabled(True)
-                self._start_ollama_btn.setVisible(True)
-                self._download_ollama_site_btn.setVisible(False)
-            else:
-                self._ollama_status_lbl.setStyleSheet("")
-                self._start_ollama_btn.setVisible(False)
-                self._download_ollama_site_btn.setVisible(True)
+            self._ollama_status_lbl.setStyleSheet("color: #10b981;" if running else "color: #f59e0b;")
 
-    def _on_start_ollama_clicked(self) -> None:
-        self._start_ollama_btn.setEnabled(False)
-        self._start_ollama_btn.setText("Starting...")
-        self._ollama_status_lbl.setText("Starting Ollama…")
-        self._ollama_status_lbl.setStyleSheet("color: #3b82f6;")
+    _MODEL_PROBE_TTL_S = 15.0
 
-        def _do_start():
-            ok, msg = ollama_manager.start_ollama()
-            self.ollama_service_started.emit(ok, msg)
-
-        threading.Thread(target=_do_start, daemon=True).start()
-
-    def _on_ollama_service_started(self, ok: bool, msg: str) -> None:
-        self._start_ollama_btn.setEnabled(True)
-        if ok:
-            QMessageBox.information(self, "Ollama Started", f"Ollama is now running!\n\n{msg}")
-            self._check_ollama_status_bg()
-            self._check_all_model_statuses()
-        else:
-            QMessageBox.warning(self, "Ollama Error", f"Could not start Ollama:\n\n{msg}")
-            self._start_ollama_btn.setText("Try again")
-
-    def _on_quick_download_model(self, model_tag: str) -> None:
-        for attr in ("_btn_dl_smol", "_btn_dl_llama", "_btn_dl_qwen", "_btn_dl_deepseek"):
-            btn = getattr(self, attr, None)
-            if btn is not None:
-                btn.setEnabled(False)
-        progress = getattr(self, "_ollama_dl_progress", None)
-        if progress is not None:
-            progress.setVisible(True)
-            progress.setValue(5)
-        status_lbl = getattr(self, "_ollama_dl_status_lbl", None)
-        if status_lbl is not None:
-            status_lbl.setVisible(True)
-            status_lbl.setText(f"Connecting to Ollama to download '{model_tag}'...")
-
-        def _do_pull():
-            def _cb(pct, status_text):
-                self.ollama_pull_progress.emit(pct, status_text)
-
-            if not ollama_manager.is_running():
-                ok, msg = ollama_manager.start_ollama()
-                if not ok:
-                    self.ollama_pull_finished.emit(False, f"{model_tag}: Ollama isn't running ({msg})")
-                    return
-            ok, msg = ollama_manager.pull_model(model_tag, progress_cb=_cb)
-            self.ollama_pull_finished.emit(ok, f"{model_tag}: {msg}")
-
-        threading.Thread(target=_do_pull, daemon=True).start()
-
-    def _on_ollama_pull_progress(self, pct: int, status_text: str) -> None:
-        progress = getattr(self, "_ollama_dl_progress", None)
-        if progress is not None:
-            progress.setValue(pct)
-        status_lbl = getattr(self, "_ollama_dl_status_lbl", None)
-        if status_lbl is not None:
-            status_lbl.setText(status_text)
-
-    def _on_ollama_pull_finished(self, ok: bool, msg: str) -> None:
-        for attr in ("_btn_dl_smol", "_btn_dl_llama", "_btn_dl_qwen", "_btn_dl_deepseek"):
-            btn = getattr(self, attr, None)
-            if btn is not None:
-                btn.setEnabled(True)
-        progress = getattr(self, "_ollama_dl_progress", None)
-        if progress is not None:
-            progress.setVisible(False)
-        status_lbl = getattr(self, "_ollama_dl_status_lbl", None)
-        if status_lbl is not None:
-            status_lbl.setVisible(False)
-
-        if ok:
-            tag = msg.split(": ", 1)[0].strip()
-            model_input = getattr(self, "_llm_model_input", None)
-            if model_input is not None:
-                model_input.setText(tag)
-                self._on_save_llm_config()
-            QMessageBox.information(
-                self,
-                "Model Ready",
-                f"Model '{tag}' has been downloaded successfully and configured as Nikki's AI Brain!\n\n"
-                "Nikki will now think and talk using this local model.",
-            )
-            self._check_ollama_status_bg()
-            self._check_all_model_statuses()
-        else:
-            QMessageBox.warning(self, "Download Failed", f"Could not download model:\n\n{msg}")
-
-    def _check_all_model_statuses(self) -> None:
+    def _check_all_model_statuses(self, force: bool = False) -> None:
         if os.environ.get("PYTEST_CURRENT_TEST"):
             self._apply_model_statuses(self._probe_model_statuses())
             return
+        if getattr(self, "_model_probe_busy", False):
+            return
+        now = time.monotonic()
+        last_ts = getattr(self, "_model_probe_last_ts", 0.0)
+        if not force and last_ts and (now - last_ts) < self._MODEL_PROBE_TTL_S:
+            return
+        self._model_probe_busy = True
 
         def run() -> None:
             try:
-                self.model_statuses_probed.emit(self._probe_model_statuses())
+                result = self._probe_model_statuses()
+                self._model_probe_last_ts = time.monotonic()
+                self.model_statuses_probed.emit(result)
             except Exception:
                 logging.getLogger(__name__).exception("model status probe failed")
+            finally:
+                self._model_probe_busy = False
 
         threading.Thread(target=run, name="hub-model-status", daemon=True).start()
 
@@ -2132,11 +2063,13 @@ class NikkiAppWindow(QMainWindow):
             found["stt"] = None
         from nikki.ai import llm, local_brain
         found["local_brain"] = local_brain.ready()
-        found["ollama"] = ollama_manager.is_running()
+        found["ollama"] = ollama_client.is_running()
         found["llm"] = llm.available()
         return found
 
     def _apply_model_statuses(self, found: dict) -> None:
+        from nikki.ui.ui_material import M
+
         self._last_model_statuses = dict(found)
         voice = found.get("voice")
         label_map = {"kokoro": "natural voice", "omnivoice": "studio voice", "light": "basic Windows voice"}
@@ -2146,10 +2079,10 @@ class NikkiAppWindow(QMainWindow):
                 tts_lbl.setText("Not downloaded / Offline fallback")
             elif voice[0] and voice[1] in label_map:
                 tts_lbl.setText(f"✓ Voice ready ({label_map[voice[1]]})")
-                tts_lbl.setStyleSheet("color: #10b981; font-weight: 600;")
+                tts_lbl.setStyleSheet(f"color: {M['green']}; font-weight: 600;")
             else:
                 tts_lbl.setText("Voice weights not downloaded (Windows fallback active)")
-                tts_lbl.setStyleSheet("color: #f59e0b; font-weight: 600;")
+                tts_lbl.setStyleSheet(f"color: {M['amber']}; font-weight: 600;")
 
         embed = found.get("embed")
         embed_lbl = getattr(self, "_embed_status_lbl", None)
@@ -2159,12 +2092,12 @@ class NikkiAppWindow(QMainWindow):
                 embed_lbl.setText("Offline hashed recall active")
             elif embed:
                 embed_lbl.setText("✓ Memory ready")
-                embed_lbl.setStyleSheet("color: #10b981; font-weight: 600;")
+                embed_lbl.setStyleSheet(f"color: {M['green']}; font-weight: 600;")
                 if embed_btn is not None:
                     embed_btn.setText("✓ Installed")
             else:
                 embed_lbl.setText("Not downloaded yet (optional, ~87 MB)")
-                embed_lbl.setStyleSheet("color: #f59e0b; font-weight: 600;")
+                embed_lbl.setStyleSheet(f"color: {M['amber']}; font-weight: 600;")
                 if embed_btn is not None:
                     embed_btn.setText("📥 Download memory model (~87 MB)")
 
@@ -2175,22 +2108,22 @@ class NikkiAppWindow(QMainWindow):
                 stt_lbl.setText("Offline")
             elif stt_ready:
                 stt_lbl.setText("✓ Speech recognition ready")
-                stt_lbl.setStyleSheet("color: #10b981; font-weight: 600;")
+                stt_lbl.setStyleSheet(f"color: {M['green']}; font-weight: 600;")
             else:
                 stt_lbl.setText("Model downloading or uninitialized")
-                stt_lbl.setStyleSheet("color: #f59e0b; font-weight: 600;")
+                stt_lbl.setStyleSheet(f"color: {M['amber']}; font-weight: 600;")
 
         local_lbl = getattr(self, "_local_brain_status_lbl", None)
         local_btn = getattr(self, "_toggle_local_brain_btn", None)
         if local_lbl is not None:
             if found.get("local_brain"):
                 local_lbl.setText("✓ Built-in brain is running")
-                local_lbl.setStyleSheet("color: #10b981; font-weight: 600;")
+                local_lbl.setStyleSheet(f"color: {M['green']}; font-weight: 600;")
                 if local_btn is not None:
                     local_btn.setText("Stop built-in brain")
             else:
                 local_lbl.setText("Built-in brain: off")
-                local_lbl.setStyleSheet("color: #64748b;")
+                local_lbl.setStyleSheet(f"color: {M['onv']};")
                 if local_btn is not None:
                     local_btn.setText("Start built-in brain")
 
@@ -2200,46 +2133,105 @@ class NikkiAppWindow(QMainWindow):
         overview_lbl = getattr(self, "_hub_overview_lbl", None)
         header_pill = getattr(self, "_header_brain_pill", None)
 
-        if found.get("ollama") and ("11434" in cur_url or not cur_url):
+        from nikki.ai import cli_brain
+
+        signed_in = cli_brain.selected()
+        if signed_in is not None:
+            model = cli_brain.selected_model(signed_in)
+            problem = cli_brain.last_error(signed_in.slug)
+            fg = M["amber"] if problem else M["blue"]
+            bg = M["amber_c"] if problem else M["blue_c"]
+            if brain_lbl is not None:
+                brain_lbl.setText(f"AI brain: {signed_in.label} sign-in ({model})")
+                brain_lbl.setStyleSheet(f"color: {fg};")
+            if overview_lbl is not None:
+                overview_lbl.setText(
+                    problem or f"Talking through your {signed_in.label} sign-in ({model}). "
+                    f"What you say goes to {signed_in.label}; computer control stays on your other brain."
+                )
+                overview_lbl.setStyleSheet(f"color: {fg};")
+            if header_pill is not None:
+                self._set_brain_pill_text(signed_in.label, f"{signed_in.label} sign-in, model: {model}")
+                self._style_brain_pill(
+                    f"QPushButton {{ background: {bg}; color: {fg}; font-size: 11px; font-weight: 700; "
+                    f"padding: 2px 10px; border-radius: 12px; border: 1px solid {fg}; }}"
+                )
+        elif found.get("ollama") and ("11434" in cur_url or not cur_url):
             if brain_lbl is not None:
                 brain_lbl.setText(f"AI brain: Local Ollama ({cur_model or 'Connected'})")
-                brain_lbl.setStyleSheet("color: #10b981;")
+                brain_lbl.setStyleSheet(f"color: {M['green']};")
             if overview_lbl is not None:
                 overview_lbl.setText(f"Connected to Ollama on this PC ({cur_model or 'llama3.2'}). Fully private.")
-                overview_lbl.setStyleSheet("color: #10b981;")
+                overview_lbl.setStyleSheet(f"color: {M['green']};")
             if header_pill is not None:
-                header_pill.setText(f"Local: {cur_model or 'llama3.2'}")
-                self._style_brain_pill("QPushButton { background: #064e3b; color: #6ee7b7; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #10b981; }")
+                pill_text = f"Local: {cur_model or 'llama3.2'}"
+                self._set_brain_pill_text(pill_text, pill_text)
+                self._style_brain_pill(
+                    f"QPushButton {{ background: {M['green_c']}; color: {M['green']}; font-size: 11px; font-weight: 700; "
+                    f"padding: 2px 10px; border-radius: 12px; border: 1px solid {M['green']}; }}"
+                )
         elif found.get("local_brain"):
             if brain_lbl is not None:
                 brain_lbl.setText("AI brain: built-in brain")
-                brain_lbl.setStyleSheet("color: #10b981;")
+                brain_lbl.setStyleSheet(f"color: {M['green']};")
             if overview_lbl is not None:
                 overview_lbl.setText("Using the built-in brain on this PC. Fully private.")
-                overview_lbl.setStyleSheet("color: #10b981;")
+                overview_lbl.setStyleSheet(f"color: {M['green']};")
             if header_pill is not None:
-                header_pill.setText("Built-in brain")
-                self._style_brain_pill("QPushButton { background: #064e3b; color: #6ee7b7; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #10b981; }")
+                self._set_brain_pill_text("Built-in brain", "Using the built-in brain on this PC")
+                self._style_brain_pill(
+                    f"QPushButton {{ background: {M['green_c']}; color: {M['green']}; font-size: 11px; font-weight: 700; "
+                    f"padding: 2px 10px; border-radius: 12px; border: 1px solid {M['green']}; }}"
+                )
         elif found.get("llm"):
+            from nikki.ai import provider_auth
+
+            spec = provider_auth.active_provider_spec()
+            model_short = cur_model.split(",")[0].strip() if cur_model else spec.default_model
+            label = f"{spec.label}: {model_short}" if model_short else f"{spec.label} API"
             if brain_lbl is not None:
-                brain_lbl.setText("AI brain: cloud API")
-                brain_lbl.setStyleSheet("color: #38bdf8;")
+                brain_lbl.setText(f"AI brain: {label}")
+                brain_lbl.setStyleSheet(f"color: {M['blue']};")
             if overview_lbl is not None:
-                overview_lbl.setText("Using a cloud AI with your API key.")
-                overview_lbl.setStyleSheet("color: #38bdf8;")
+                overview_lbl.setText(f"Using {label}.")
+                overview_lbl.setStyleSheet(f"color: {M['blue']};")
             if header_pill is not None:
-                header_pill.setText("Cloud API")
-                self._style_brain_pill("QPushButton { background: #0c4a6e; color: #7dd3fc; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #0284c7; }")
+                self._set_brain_pill_text(label, label)
+                self._style_brain_pill(
+                    f"QPushButton {{ background: {M['blue_c']}; color: {M['blue']}; font-size: 11px; font-weight: 700; "
+                    f"padding: 2px 10px; border-radius: 12px; border: 1px solid {M['blue']}; }}"
+                )
         else:
             if brain_lbl is not None:
                 brain_lbl.setText("AI brain: off. Set one up on the AI Brain page.")
-                brain_lbl.setStyleSheet("color: #f59e0b;")
+                brain_lbl.setStyleSheet(f"color: {M['amber']};")
             if overview_lbl is not None:
-                overview_lbl.setText("No AI brain connected: basic mode. Commands work, free chat doesn't. Start Ollama or add an API key below.")
-                overview_lbl.setStyleSheet("color: #f59e0b;")
+                overview_lbl.setText("No AI brain connected: basic mode. Commands work, free chat doesn't. Open the Ollama app or add an API key below.")
+                overview_lbl.setStyleSheet(f"color: {M['amber']};")
             if header_pill is not None:
-                header_pill.setText("Basic mode")
-                self._style_brain_pill("QPushButton { background: #451a03; color: #fcd34d; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #f59e0b; }")
+                self._set_brain_pill_text("Basic mode", "No AI brain connected — click to open AI setup")
+                self._style_brain_pill(
+                    f"QPushButton {{ background: {M['amber_c']}; color: {M['amber']}; font-size: 11px; font-weight: 700; "
+                    f"padding: 2px 10px; border-radius: 12px; border: 1px solid {M['amber']}; }}"
+                )
+        if getattr(self, "_provider_status_chips", None):
+            active_slug = getattr(self, "_active_pill_slug", "")
+            if signed_in is not None:
+                active_slug = signed_in.slug
+            self._refresh_provider_status_chips(active_slug)
+
+    def _set_brain_pill_text(self, text: str, tooltip: str = "") -> None:
+        pill = getattr(self, "_header_brain_pill", None)
+        if pill is None:
+            return
+        pill.setMaximumWidth(170)
+        font = pill.font()
+        font.setPixelSize(11)
+        font.setWeight(font.Weight.Bold)
+        fm = QFontMetrics(font)
+        avail = max(pill.maximumWidth() - 22, 60)
+        pill.setText(fm.elidedText(text, Qt.ElideRight, avail))
+        pill.setToolTip(tooltip or text)
 
     def _style_brain_pill(self, css: str) -> None:
         from nikki.ui.ui_material import remap_css
@@ -2281,7 +2273,7 @@ class NikkiAppWindow(QMainWindow):
         else:
             self._tts_status_lbl.setText("❌ " + msg)
             self._tts_status_lbl.setStyleSheet("color: #ef4444; font-weight: 600;")
-        self._check_all_model_statuses()
+        self._check_all_model_statuses(force=True)
 
     def _on_test_voice(self) -> None:
         tts.say(f"Hello {config.owner_name()}! My voice is connected and working beautifully.")
@@ -2316,23 +2308,517 @@ class NikkiAppWindow(QMainWindow):
         else:
             self._stt_status_lbl.setText("❌ " + msg)
             self._stt_status_lbl.setStyleSheet("color: #ef4444; font-weight: 600;")
-        self._check_all_model_statuses()
+        self._check_all_model_statuses(force=True)
+
+    def _sync_provider_pills(self, slug: str) -> None:
+        pills = getattr(self, "_provider_pill_buttons", None) or {}
+        for key, btn in pills.items():
+            btn.blockSignals(True)
+            btn.setChecked(key == slug)
+            btn.blockSignals(False)
+
+    def _sync_effort_buttons(self) -> None:
+        current = getattr(self, "_selected_reasoning_effort", "")
+        buttons = getattr(self, "_effort_buttons", None) or {}
+        for key, btn in buttons.items():
+            btn.blockSignals(True)
+            btn.setChecked(key == current)
+            btn.blockSignals(False)
+
+    def _open_providers_settings(self) -> None:
+        self.tabs.setCurrentIndex(2)
+        if hasattr(self, "_brain_stack"):
+            self._brain_stack.setCurrentIndex(3)
+
+    def _cached_ollama_running(self) -> bool:
+        return bool((getattr(self, "_last_model_statuses", None) or {}).get("ollama", False))
+
+    def _cached_local_brain_ready(self) -> bool:
+        return bool((getattr(self, "_last_model_statuses", None) or {}).get("local_brain", False))
+
+    def _refresh_settings_providers_summary(self) -> None:
+        row = getattr(self, "_settings_providers_row", None)
+        if row is None:
+            return
+        from nikki.ai import provider_auth
+
+        in_pytest = bool(os.environ.get("PYTEST_CURRENT_TEST"))
+        last_cli = getattr(self, "_last_cli_providers", None)
+        if last_cli is not None:
+            which_fn = lambda name: next(
+                (last_cli.get(s.slug) for s in provider_auth.PROVIDER_SPECS if s.cli_binary == name),
+                None,
+            )
+        elif in_pytest:
+            which_fn = None
+        else:
+            which_fn = lambda _name: None
+
+        kwargs: dict = {
+            "probe_cli": False,
+            "ollama_running_fn": self._cached_ollama_running,
+            "local_ready_fn": self._cached_local_brain_ready,
+        }
+        if which_fn is not None:
+            kwargs["which_fn"] = which_fn
+        statuses = provider_auth.scan_all_providers(**kwargs)
+        auth_map = getattr(self, "_last_cli_auth", None) or {}
+        for slug, cli_st in auth_map.items():
+            if slug in statuses:
+                old = statuses[slug]
+                statuses[slug] = provider_auth.ProviderAuthStatus(
+                    slug=old.slug,
+                    label=old.label,
+                    kind=old.kind,
+                    state=cli_st.state,
+                    account=cli_st.account,
+                    source=old.source,
+                    detail=cli_st.detail,
+                    binary_path=cli_st.binary_path,
+                )
+        row.sub.setText(provider_auth.summary_counts(statuses))
+
+    def _refresh_provider_status_chips(self, active_slug: str) -> None:
+        from nikki.ai import provider_auth
+        from nikki.ui import ui_hub_brain
+
+        api_statuses = {
+            spec.slug: provider_auth.probe_api_provider_auth(
+                spec,
+                ollama_running_fn=self._cached_ollama_running,
+                local_ready_fn=self._cached_local_brain_ready,
+            )
+            for spec in provider_auth.PROVIDER_SPECS
+            if spec.kind != "cli"
+        }
+        ui_hub_brain.refresh_api_provider_rows(self, active_slug, api_statuses)
+        self._refresh_settings_providers_summary()
+
+    def _refresh_key_status_ui(self) -> None:
+        key_input = getattr(self, "_api_key_input", None)
+        status_lbl = getattr(self, "_key_status_lbl", None)
+        clear_btn = getattr(self, "_clear_key_btn", None)
+        if key_input is None or status_lbl is None:
+            return
+        from nikki.ui import ui_buadive_providers as bp
+
+        combo = getattr(self, "_llm_provider_combo", None)
+        spec = bp.spec_for_combo_index(combo.currentIndex() if combo is not None else 0)
+        val = key_input.text().strip()
+        is_placeholder_local = val in ("", "ollama", "lm-studio", "local")
+        if spec.kind == "local":
+            status_lbl.setText("Local · no key needed")
+            if clear_btn is not None:
+                clear_btn.setVisible(False)
+        elif not is_placeholder_local:
+            status_lbl.setText("Key entered (saved encrypted on Save)")
+            if clear_btn is not None:
+                clear_btn.setVisible(True)
+                clear_btn.setEnabled(True)
+        else:
+            from nikki.ai import provider_auth
+
+            env_key, src = provider_auth.resolve_api_key_with_source(
+                spec.base_url,
+                slug=spec.slug,
+                get_secret_fn=lambda _k: "",
+            )
+            if env_key and src:
+                status_lbl.setText(f"Using {src} from environment")
+            else:
+                status_lbl.setText("No API key set")
+            if clear_btn is not None:
+                clear_btn.setVisible(True)
+                clear_btn.setEnabled(False)
+
+    def _on_provider_pill_clicked(self, slug: str) -> None:
+        from nikki.ui import ui_buadive_providers as bp
+
+        spec = bp.SPECS_BY_SLUG.get(slug)
+        if spec is None:
+            return
+        self._active_pill_slug = slug
+        self._sync_provider_pills(slug)
+
+        if spec.kind == "cli":
+            self._show_cli_provider(slug)
+            return
+
+        if spec.combo_index is not None and hasattr(self, "_llm_provider_combo"):
+            if self._llm_provider_combo.currentIndex() == spec.combo_index:
+                self._on_llm_provider_changed(spec.combo_index)
+            else:
+                self._llm_provider_combo.setCurrentIndex(spec.combo_index)
+
+    def _show_cli_provider(self, slug: str) -> None:
+        """Show a signed-in app without touching the fields of the other brain,
+        which stays configured for computer control and as the fallback."""
+        from nikki.ai import cli_brain
+        from nikki.ui import ui_buadive_providers as bp
+        from nikki.ui import ui_hub_brain
+
+        spec = bp.SPECS_BY_SLUG[slug]
+        if getattr(self, "_other_brain_model", None) is None:
+            self._other_brain_model = self._llm_model_input.text()
+        self._active_pill_slug = slug
+        self._sync_provider_pills(slug)
+        detected = getattr(self, "_last_cli_providers", None)
+        if detected is None:
+            if os.environ.get("PYTEST_CURRENT_TEST"):
+                detected = bp.scan_cli_providers()
+                self._last_cli_providers = detected
+            else:
+                detected = {}
+                self._refresh_cli_providers_status()
+        ui_hub_brain.refresh_cli_rows(self, detected, getattr(self, "_last_cli_auth", None) or {})
+        for name in ("_provider_auth_row", "_ollama_card"):
+            widget = getattr(self, name, None)
+            if widget is not None:
+                widget.setVisible(False)
+        in_use = cli_brain.selected()
+        saved = in_use is not None and in_use.slug == slug
+        self._selected_cli_model = cli_brain.selected_model(spec) if saved else spec.default_model
+        self._render_cli_banner(slug)
+        ui_hub_brain.populate_quick_models(self, slug, self._selected_cli_model)
+        self._llm_model_input.setText(self._selected_cli_model)
+        self._detect_models_btn.setVisible(False)
+        self._refresh_provider_status_chips(in_use.slug if in_use is not None else "")
+        ui_hub_brain.label_other_brain(self, spec.label)
+        if not cli_brain.can_chat(slug):
+            text = f"Nikki can't chat through {spec.label} yet. Pick another provider."
+        elif saved:
+            text = f"In use: {spec.label} ({self._selected_cli_model})."
+        else:
+            text = f"Pick a model, press Test, then Save to talk through {spec.label}."
+        self._llm_feedback_lbl.setText(text)
+        self._llm_feedback_lbl.setStyleSheet("color: #3b82f6; font-size: 12px;")
+
+    def _leave_cli_provider(self) -> None:
+        from nikki.ui import ui_hub_brain
+
+        model = getattr(self, "_other_brain_model", None)
+        if model is None:
+            return
+        self._other_brain_model = None
+        self._active_pill_slug = ""
+        self._llm_model_input.setText(model)
+        self._detect_models_btn.setVisible(True)
+        ui_hub_brain.label_other_brain(self, "")
+
+    def _active_cli_spec(self):
+        from nikki.ui import ui_buadive_providers as bp
+
+        spec = bp.SPECS_BY_SLUG.get(getattr(self, "_active_pill_slug", ""))
+        return spec if spec is not None and spec.kind == "cli" else None
+
+    def _on_quick_model_selected(self, model_id: str) -> None:
+        spec = self._active_cli_spec()
+        if spec is not None:
+            self._llm_model_input.setText(model_id)
+            self._llm_feedback_lbl.setText(f"{spec.label} model: {model_id}. Press Test, then Save to use it.")
+            self._llm_feedback_lbl.setStyleSheet("color: #3b82f6; font-size: 12px;")
+            return
+        self._llm_model_input.setText(model_id)
+
+    def _on_model_id_edited(self, text: str) -> None:
+        if self._active_cli_spec() is not None:
+            self._selected_cli_model = (text or "").strip()
+        buttons = getattr(self, "_quick_model_buttons", None) or {}
+        target = (text or "").strip().lower()
+        for mid, btn in buttons.items():
+            btn.blockSignals(True)
+            btn.setChecked(mid.lower() == target)
+            btn.blockSignals(False)
+
+    def _on_reasoning_effort_clicked(self, level: str) -> None:
+        from nikki.ui import ui_buadive_providers as bp
+
+        norm = bp.normalize_effort(level)
+        if getattr(self, "_selected_reasoning_effort", "") == norm:
+            self._selected_reasoning_effort = ""
+        else:
+            self._selected_reasoning_effort = norm
+        self._sync_effort_buttons()
+
+    def _on_open_provider_key_url(self) -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        from nikki.ui import ui_buadive_providers as bp
+
+        spec = bp.spec_for_combo_index(self._llm_provider_combo.currentIndex())
+        if spec.key_url:
+            QDesktopServices.openUrl(QUrl(spec.key_url))
+
+    def _on_clear_api_key(self) -> None:
+        self._api_key_input.clear()
+        os.environ.pop("NIKKI_LLM_API_KEY", None)
+        try:
+            keystore.set_secret("NIKKI_LLM_API_KEY", "")
+        except Exception:
+            pass
+        try:
+            from nikki.core.env_file import update_env
+
+            update_env(keystore.ENV_PATH, {"NIKKI_LLM_API_KEY": ""})
+        except Exception:
+            pass
+        self._refresh_key_status_ui()
+        self._llm_feedback_lbl.setText("API key cleared.")
+        self._llm_feedback_lbl.setStyleSheet("color: #94a3b8; font-size: 12px;")
+
+    def _render_cli_banner(self, slug: str) -> None:
+        from nikki.ui import ui_buadive_providers as bp
+        from nikki.ui import ui_hub_brain
+        from nikki.ui.ui_rows import repolish
+
+        spec = bp.SPECS_BY_SLUG.get(slug)
+        banner_holder = getattr(self, "_cli_banner_holder", None)
+        banner_lbl = getattr(self, "_cli_banner_lbl", None)
+        if spec is None or banner_holder is None or banner_lbl is None:
+            return
+        detected = getattr(self, "_last_cli_providers", None) or {}
+        auth_map = getattr(self, "_last_cli_auth", None) or {}
+        path = detected.get(slug)
+        status = auth_map.get(slug)
+        chip_text, chip_level, summary = ui_hub_brain.format_cli_auth_chip(status, path)
+
+        chip = getattr(self, "_cli_auth_chip", None)
+        if chip is not None:
+            chip.setText(chip_text)
+            chip.setProperty("chip", chip_level)
+            repolish(chip)
+        acct = getattr(self, "_cli_auth_account_lbl", None)
+        if acct is not None:
+            acct.setText(summary)
+        check_btn = getattr(self, "_cli_check_login_btn", None)
+        if check_btn is not None:
+            check_btn.setEnabled(bool(path and spec.auth_status_args))
+        sign_in_btn = getattr(self, "_cli_sign_in_btn", None)
+        if sign_in_btn is not None:
+            sign_in_btn.setVisible(bool(path and spec.login_args and chip_level != "ok"))
+            sign_in_btn.setEnabled(bool(path and spec.login_args))
+        sign_out_btn = getattr(self, "_cli_sign_out_btn", None)
+        if sign_out_btn is not None:
+            sign_out_btn.setVisible(bool(path and spec.logout_args and chip_level == "ok"))
+            sign_out_btn.setEnabled(bool(path and spec.logout_args))
+
+        banner_frame = getattr(self, "_cli_banner_frame", None)
+        from nikki.ai import cli_brain
+
+        if path:
+            if cli_brain.can_chat(slug):
+                about = (
+                    f"Nikki talks through this app with your sign-in, so what you say to her goes to {spec.label} and "
+                    "counts toward your plan. Computer control stays on your other brain."
+                )
+            elif slug in cli_brain.CHAT_PROVIDERS:
+                about = f"{spec.label} sign-in isn't offered in the installed app. Use an API key instead."
+            else:
+                about = "Sign-in status only: Nikki can't chat through it yet."
+            banner_lbl.setText(f"{spec.label} ({spec.cli_binary}) detected at {path}. {about}")
+            if banner_frame is not None:
+                banner_frame.setProperty("buaBanner", "ok" if chip_level == "ok" else "info")
+        else:
+            banner_lbl.setText(
+                f"{spec.label} ({spec.cli_binary}) is not installed on this PC, or not on PATH. "
+                "Install it and sign in, then press Refresh models."
+            )
+            if banner_frame is not None:
+                banner_frame.setProperty("buaBanner", "info")
+        if banner_frame is not None:
+            repolish(banner_frame)
+            repolish(banner_lbl)
+        banner_holder.setVisible(True)
+        banner_holder.layout().invalidate()
+        banner_holder.layout().activate()
+        banner_holder.updateGeometry()
+
+    def _on_cli_auth_action(self, action: str, *, slug: str = "") -> None:
+        from nikki.ai import provider_auth
+
+        target = slug or getattr(self, "_active_pill_slug", "")
+        spec = provider_auth.SPECS_BY_SLUG.get(target)
+        if spec is None or spec.kind != "cli":
+            return
+        if action == "logout":
+            answer = QMessageBox.question(
+                self,
+                f"Sign out of {spec.label}?",
+                f"This runs `{spec.cli_binary} {' '.join(spec.logout_args)}` and may sign you out "
+                f"of {spec.label} in your terminal/IDE too.\n\nContinue?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                return
+        ok, msg = provider_auth.launch_cli_auth_command(spec, action)
+        self._llm_feedback_lbl.setText(msg)
+        self._llm_feedback_lbl.setStyleSheet(
+            "color: #10b981; font-size: 12px;" if ok else "color: #f59e0b; font-size: 12px;"
+        )
+        if ok and action == "logout":
+            QTimer.singleShot(1500, lambda s=target: self._probe_single_cli_auth(s))
+
+    def _probe_single_cli_auth(self, slug: str) -> None:
+        from nikki.ai import provider_auth
+
+        spec = provider_auth.SPECS_BY_SLUG.get(slug)
+        if spec is None or spec.kind != "cli":
+            return
+
+        def _probe() -> None:
+            status = provider_auth.probe_cli_auth(spec)
+            try:
+                self.cli_auth_scanned.emit({slug: status})
+            except RuntimeError:
+                pass
+
+        threading.Thread(target=_probe, name=f"cli-auth-{slug}", daemon=True).start()
+
+    def _on_check_selected_cli_login(self) -> None:
+        from nikki.ai import provider_auth
+
+        slug = getattr(self, "_active_pill_slug", "")
+        spec = provider_auth.SPECS_BY_SLUG.get(slug)
+        if spec is None or spec.kind != "cli":
+            return
+        btn = getattr(self, "_cli_check_login_btn", None)
+        acct = getattr(self, "_cli_auth_account_lbl", None)
+        if btn is not None:
+            btn.setEnabled(False)
+        if acct is not None:
+            acct.setText(f"Checking {spec.label} login status…")
+        self._probe_single_cli_auth(slug)
+
+    def _refresh_cli_providers_status(self, *, probe_auth: bool = True) -> None:
+        from nikki.ui import ui_buadive_providers as bp
+
+        if getattr(self, "_cli_scan_busy", False):
+            return
+        self._cli_scan_busy = True
+
+        def _scan() -> None:
+            try:
+                detected = bp.scan_cli_providers()
+                try:
+                    self.cli_providers_scanned.emit(detected)
+                except RuntimeError:
+                    return
+                if probe_auth and not os.environ.get("PYTEST_CURRENT_TEST"):
+                    statuses = bp.scan_cli_auth_statuses()
+                    try:
+                        self.cli_auth_scanned.emit(statuses)
+                    except RuntimeError:
+                        pass
+            finally:
+                self._cli_scan_busy = False
+
+        threading.Thread(target=_scan, name="scan-cli-providers", daemon=True).start()
+
+    def _on_cli_providers_scanned(self, detected: dict) -> None:
+        from nikki.ui import ui_hub_brain
+
+        self._last_cli_providers = dict(detected)
+        ui_hub_brain.refresh_cli_rows(self, detected, getattr(self, "_last_cli_auth", None))
+        self._refresh_settings_providers_summary()
+        active_slug = getattr(self, "_active_pill_slug", "")
+        from nikki.ui import ui_buadive_providers as bp
+
+        spec = bp.SPECS_BY_SLUG.get(active_slug)
+        if spec is not None and spec.kind == "cli":
+            self._render_cli_banner(active_slug)
+
+    def _on_cli_auth_scanned(self, statuses: dict) -> None:
+        from nikki.ui import ui_buadive_providers as bp
+        from nikki.ui import ui_hub_brain
+
+        merged = dict(getattr(self, "_last_cli_auth", None) or {})
+        merged.update(statuses)
+        self._last_cli_auth = merged
+        ui_hub_brain.refresh_cli_rows(self, getattr(self, "_last_cli_providers", None) or {}, merged)
+        self._refresh_settings_providers_summary()
+        active_slug = getattr(self, "_active_pill_slug", "")
+        spec = bp.SPECS_BY_SLUG.get(active_slug)
+        if spec is not None and spec.kind == "cli":
+            self._render_cli_banner(active_slug)
+
+    def _on_refresh_models_and_providers(self) -> None:
+        self._refresh_cli_providers_status()
+        self._check_all_model_statuses(force=True)
+        self._on_fetch_local_models()
+
+    def _on_check_updates_clicked(self) -> None:
+        btn = getattr(self, "_check_updates_btn", None)
+        lbl = getattr(self, "_update_status_lbl", None)
+        if btn is not None:
+            btn.setEnabled(False)
+        if lbl is not None:
+            lbl.setText("Checking for updates…")
+
+        def _run() -> None:
+            from nikki.core import updater
+
+            feed = os.getenv("NIKKI_UPDATE_URL", "").strip()
+            if not feed:
+                self.updates_checked.emit(None, "no_feed")
+                return
+            try:
+                info = updater.check_for_update(feed_url=feed)
+                self.updates_checked.emit(info, "")
+            except Exception as exc:
+                self.updates_checked.emit(None, str(exc))
+
+        threading.Thread(target=_run, name="check-updates", daemon=True).start()
+
+    def _on_updates_checked(self, info: object, err: str) -> None:
+        from nikki.core import version
+
+        btn = getattr(self, "_check_updates_btn", None)
+        lbl = getattr(self, "_update_status_lbl", None)
+        if btn is not None:
+            btn.setEnabled(True)
+        if lbl is None:
+            return
+        if err == "no_feed":
+            lbl.setText(f"Current version {version.APP_VERSION} · No update feed URL configured.")
+        elif err:
+            lbl.setText(f"Update check failed: {err}")
+        elif info is not None and getattr(info, "version", None):
+            lbl.setText(f"Update available: v{info.version} (current v{version.APP_VERSION})")
+        else:
+            lbl.setText(f"Up to date (v{version.APP_VERSION}).")
 
     def _on_llm_provider_changed(self, index: int) -> None:
+        from nikki.ui import ui_buadive_providers as bp
+        from nikki.ui import ui_hub_brain
+
+        self._leave_cli_provider()
+        spec = bp.spec_for_combo_index(index)
+        self._active_pill_slug = spec.slug
+        self._sync_provider_pills(spec.slug)
+
+        banner_holder = getattr(self, "_cli_banner_holder", None)
+        if banner_holder is not None:
+            banner_holder.setVisible(False)
+        auth_row = getattr(self, "_provider_auth_row", None)
+        if auth_row is not None:
+            auth_row.setVisible(True)
+
         if index == 0:
             self._llm_url_input.setText("http://127.0.0.1:11434/v1")
             cur = self._llm_model_input.text().strip()
-            if not cur or "gemini" in cur:
+            if not cur or any(tok in cur.lower() for tok in ("gemini", "gpt-", "claude-", "o4-")):
                 self._llm_model_input.setText("llama3.2:3b")
             self._api_key_input.setText("ollama")
-            self._llm_feedback_lbl.setText("Ollama runs on this PC, so nothing leaves it. Press Start Ollama if it is stopped.")
+            self._llm_feedback_lbl.setText("Ollama runs on this PC, so nothing leaves it. Open the Ollama app if it is stopped.")
             self._llm_feedback_lbl.setStyleSheet("color: #3b82f6; font-size: 12px;")
             self._ollama_card.setVisible(True)
             self._get_key_btn.setVisible(False)
         elif index == 1:
             self._llm_url_input.setText("http://127.0.0.1:1234/v1")
             cur = self._llm_model_input.text().strip()
-            if not cur or "gemini" in cur:
+            if not cur or any(tok in cur.lower() for tok in ("gemini", "gpt-", "claude-", "o4-")):
                 self._llm_model_input.setText("local-model")
             self._api_key_input.setText("lm-studio")
             self._llm_feedback_lbl.setText("In LM Studio, start its local server, then press Test.")
@@ -2344,7 +2830,7 @@ class NikkiAppWindow(QMainWindow):
             self._llm_model_input.setText("gemini-2.5-flash")
             saved_key = keystore.get_secret("NIKKI_LLM_API_KEY") or ""
             self._api_key_input.setText(saved_key if saved_key not in ("ollama", "lm-studio", "local") else "")
-            self._llm_feedback_lbl.setText("Press \"Get a free key\", paste the key, then press Test and Save.")
+            self._llm_feedback_lbl.setText("Press \"Get a key\", paste the key, then press Test and Save.")
             self._llm_feedback_lbl.setStyleSheet("color: #3b82f6; font-size: 12px;")
             self._ollama_card.setVisible(False)
             self._get_key_btn.setVisible(True)
@@ -2362,7 +2848,33 @@ class NikkiAppWindow(QMainWindow):
             self._llm_feedback_lbl.setStyleSheet("color: #3b82f6; font-size: 12px;")
             self._ollama_card.setVisible(False)
             self._get_key_btn.setVisible(False)
+            ui_hub_brain.populate_quick_models(self, spec.slug, self._llm_model_input.text())
+            self._refresh_key_status_ui()
+            self._refresh_provider_status_chips(spec.slug)
             return
+        elif index == 5:
+            self._llm_url_input.setText("https://api.openai.com/v1")
+            self._llm_model_input.setText("gpt-4o-mini")
+            saved_key = keystore.get_secret("NIKKI_LLM_API_KEY") or ""
+            self._api_key_input.setText(saved_key if saved_key not in ("ollama", "lm-studio", "local") else "")
+            self._llm_feedback_lbl.setText("Paste your OpenAI API key, choose a model and reasoning effort, then press Save.")
+            self._llm_feedback_lbl.setStyleSheet("color: #3b82f6; font-size: 12px;")
+            self._ollama_card.setVisible(False)
+            self._get_key_btn.setVisible(True)
+        elif index == 6:
+            self._llm_url_input.setText("https://api.anthropic.com/v1")
+            self._llm_model_input.setText("claude-sonnet-5-6")
+            saved_key = keystore.get_secret("NIKKI_LLM_API_KEY") or ""
+            self._api_key_input.setText(saved_key if saved_key not in ("ollama", "lm-studio", "local") else "")
+            self._llm_feedback_lbl.setText("Paste your Anthropic API key, choose a model, then press Save.")
+            self._llm_feedback_lbl.setStyleSheet("color: #3b82f6; font-size: 12px;")
+            self._ollama_card.setVisible(False)
+            self._get_key_btn.setVisible(True)
+
+        self._api_key_input.setPlaceholderText(spec.key_placeholder or "API key")
+        ui_hub_brain.populate_quick_models(self, spec.slug, self._llm_model_input.text())
+        self._refresh_key_status_ui()
+        self._refresh_provider_status_chips(spec.slug)
         if self._llm_backend_combo.currentData() == "local":
             self._llm_backend_combo.setCurrentIndex(0)
 
@@ -2417,7 +2929,28 @@ class NikkiAppWindow(QMainWindow):
             self._llm_feedback_lbl.setText(f"Fetch failed: {err}")
             self._llm_feedback_lbl.setStyleSheet("color: #ef4444; font-size: 12px;")
 
+    def _test_cli_provider(self, spec) -> None:
+        from nikki.ai import cli_brain
+
+        model = getattr(self, "_selected_cli_model", "") or spec.default_model
+        effort = getattr(self, "_selected_reasoning_effort", "")
+        self._llm_feedback_lbl.setText(f"Asking {spec.label} for a short reply...")
+        self._llm_feedback_lbl.setStyleSheet("color: #3b82f6; font-size: 12px;")
+
+        def _do_test() -> None:
+            ok, msg = cli_brain.test(spec.slug, model, effort)
+            try:
+                self.llm_test_finished.emit(ok, f"✓ {msg}" if ok else msg, f"{spec.label} sign-in, model: {model}")
+            except RuntimeError:
+                pass
+
+        threading.Thread(target=_do_test, name=f"cli-test-{spec.slug}", daemon=True).start()
+
     def _on_test_llm_connection(self) -> None:
+        signed_in = self._active_cli_spec()
+        if signed_in is not None:
+            self._test_cli_provider(signed_in)
+            return
         url = self._llm_url_input.text().strip()
         model = self._llm_model_input.text().strip()
         key = self._api_key_input.text().strip()
@@ -2463,11 +2996,12 @@ class NikkiAppWindow(QMainWindow):
             self._llm_feedback_lbl.setText(msg)
             self._llm_feedback_lbl.setStyleSheet("color: #10b981; font-weight: bold; font-size: 12px;")
             QMessageBox.information(self, "Connection Successful", f"Successfully connected to AI Brain!\n\nDetails: {details}\n\n{msg}")
-            self._check_all_model_statuses()
+            self._check_all_model_statuses(force=True)
         else:
             self._llm_feedback_lbl.setText(f"❌ {msg}")
             self._llm_feedback_lbl.setStyleSheet("color: #ef4444; font-weight: bold; font-size: 12px;")
-            QMessageBox.warning(self, "Connection Failed", f"Could not connect to AI Brain:\n\n{details}\n{msg}\n\nTip: If using Ollama, ensure it is started and has a model downloaded.")
+            tip = "" if self._active_cli_spec() is not None else "\n\nTip: If using Ollama, ensure it is started and has a model downloaded."
+            QMessageBox.warning(self, "Connection Failed", f"Could not connect to AI Brain:\n\n{details}\n{msg}{tip}")
 
     def _persist_env_toggle(self, key: str, enabled: bool) -> None:
         settings.save(key, bool(enabled))
@@ -2488,7 +3022,7 @@ class NikkiAppWindow(QMainWindow):
         threading.Thread(target=run_fetch, daemon=True).start()
 
     def _on_embed_done(self, ok: bool, msg: str) -> None:
-        self._check_all_model_statuses()
+        self._check_all_model_statuses(force=True)
         self._embed_download_btn.setEnabled(True)
         if ok:
             self._embed_status_lbl.setText("✓ " + msg)
@@ -2499,11 +3033,54 @@ class NikkiAppWindow(QMainWindow):
             self._embed_status_lbl.setText(f"❌ {msg}")
             self._embed_status_lbl.setStyleSheet("color: #ef4444; font-weight: 600;")
 
+    def _save_cli_provider(self, spec) -> None:
+        from nikki.ai import cli_brain
+        from nikki.ui import ui_buadive_providers as bp
+        from nikki.ui import ui_hub_brain
+
+        if not cli_brain.can_chat(spec.slug):
+            self._llm_feedback_lbl.setText(f"Not saved: Nikki can't chat through {spec.label} here. Pick another provider.")
+            self._llm_feedback_lbl.setStyleSheet("color: #f59e0b; font-size: 12px;")
+            return
+        model = getattr(self, "_selected_cli_model", "") or spec.default_model
+        stored = [
+            settings.save(name, value) for name, value in (
+                ("NIKKI_LLM_PROVIDER", spec.slug),
+                ("NIKKI_CLI_MODEL", model),
+                ("NIKKI_REASONING_EFFORT", bp.normalize_effort(getattr(self, "_selected_reasoning_effort", ""))),
+                ("NIKKI_RESPONSE_LENGTH", self._response_length_combo.currentData() or "short"),
+            )
+        ]
+        cli_brain.clear_errors()
+        cli_brain.prewarm_in_background()
+        ui_hub_brain.refresh_cli_rows(self, getattr(self, "_last_cli_providers", None) or {})
+        self._refresh_provider_status_chips(spec.slug)
+        self._check_all_model_statuses(force=True)
+        note = "" if all(stored) else " It couldn't be written to .env, so it lasts until Nikki restarts."
+        self._llm_feedback_lbl.setText(f"✓ Nikki now talks through {spec.label} ({model}).{note}")
+        self._llm_feedback_lbl.setStyleSheet("color: #10b981; font-weight: bold; font-size: 12px;")
+        QMessageBox.information(
+            self,
+            "Brain saved",
+            f"Saved! Nikki will talk through your {spec.label} sign-in from now on.{note}\n\n"
+            f"• Model: {model}\n"
+            f"• What you say to her goes to {spec.label} and counts toward your plan\n"
+            "• Computer control stays on your other brain, which also answers if this one can't",
+        )
+
     def _on_save_llm_config(self) -> None:
+        signed_in = self._active_cli_spec()
+        if signed_in is not None:
+            self._save_cli_provider(signed_in)
+            return
+        from nikki.ui import ui_buadive_providers as bp
+
         url = self._llm_url_input.text().strip()
         model = self._llm_model_input.text().strip()
         key = self._api_key_input.text().strip()
         prov_idx = self._llm_provider_combo.currentIndex()
+        provider_slug = bp.spec_for_combo_index(prov_idx).slug
+        effort = bp.normalize_effort(getattr(self, "_selected_reasoning_effort", ""))
         backend = self._llm_backend_combo.currentData() or ("local" if prov_idx == 4 else "cloud")
         resp_len = self._response_length_combo.currentData() or "short"
 
@@ -2511,6 +3088,11 @@ class NikkiAppWindow(QMainWindow):
             os.environ["NIKKI_LLM_BASE_URL"] = url
         if model:
             os.environ["NIKKI_LLM_MODEL"] = model
+        os.environ["NIKKI_LLM_PROVIDER"] = provider_slug
+        if effort:
+            os.environ["NIKKI_REASONING_EFFORT"] = effort
+        else:
+            os.environ.pop("NIKKI_REASONING_EFFORT", None)
         os.environ["NIKKI_LLM_BACKEND"] = backend
         os.environ["NIKKI_RESPONSE_LENGTH"] = resp_len
         key_stored = True
@@ -2523,6 +3105,8 @@ class NikkiAppWindow(QMainWindow):
             updates = {
                 "NIKKI_LLM_BASE_URL": url,
                 "NIKKI_LLM_MODEL": model,
+                "NIKKI_LLM_PROVIDER": provider_slug,
+                "NIKKI_REASONING_EFFORT": effort,
                 "NIKKI_LLM_BACKEND": backend,
                 "NIKKI_RESPONSE_LENGTH": resp_len,
             }
@@ -2532,15 +3116,21 @@ class NikkiAppWindow(QMainWindow):
         except Exception:
             pass
 
+        from nikki.ai import cli_brain
+
+        cli_brain.prewarm_in_background()
+        self._refresh_key_status_ui()
+        self._refresh_provider_status_chips(provider_slug)
         self._llm_feedback_lbl.setText("✓ Configuration saved and applied!")
         self._llm_feedback_lbl.setStyleSheet("color: #10b981; font-weight: bold; font-size: 12px;")
-        self._check_all_model_statuses()
+        self._check_all_model_statuses(force=True)
+        effort_line = f"\n• Reasoning effort: {effort}" if effort else ""
         QMessageBox.information(
             self,
             "Brain saved",
             f"Saved! Nikki will use this brain from now on.\n\n"
             f"• Brain: {self._llm_provider_combo.currentText()}\n"
-            f"• Model: {model}\n"
+            f"• Model: {model}{effort_line}\n"
             f"• Reply length: {resp_len}",
         )
 
@@ -2553,6 +3143,7 @@ class NikkiAppWindow(QMainWindow):
             self._toggle_local_brain_btn.setText("Start built-in brain")
         else:
             self._local_brain_status_lbl.setText("Starting the built-in brain…")
+            self._model_probe_last_ts = 0.0
             local_brain.start_in_background()
             QTimer.singleShot(3000, self._check_all_model_statuses)
 
@@ -2585,7 +3176,7 @@ class NikkiAppWindow(QMainWindow):
         if ok:
             self._deps_status_lbl.setText("✓ All AI packages installed successfully!")
             self._deps_status_lbl.setStyleSheet("color: #10b981; font-weight: 600;")
-            self._check_all_model_statuses()
+            self._check_all_model_statuses(force=True)
         else:
             self._deps_status_lbl.setText(f"❌ Installation failed: {err}")
             self._deps_status_lbl.setStyleSheet("color: #ef4444; font-weight: 600;")

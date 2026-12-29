@@ -85,45 +85,6 @@ class AgentMCPSettings(QGroupBox):
         agent_title.setStyleSheet("font-weight: 700; margin-top: 6px;")
         layout.addWidget(agent_title)
         agent_form = QFormLayout()
-        self.browser_combo = QComboBox()
-        from nikki.core import default_browser
-
-        for label, value in ((f"My default browser: {default_browser.describe()}", "default"),
-                             ("Microsoft Edge", "msedge"), ("Google Chrome", "chrome"),
-                             ("Playwright Chromium", "chromium")):
-            self.browser_combo.addItem(label, value)
-        browser_value = (settings.get_str("NIKKI_AGENT_BROWSER_CHANNEL") or "default").lower()
-        if browser_value in default_browser.FOLLOW_OS:
-            browser_value = "default"
-        self.browser_combo.setCurrentIndex(max(0, self.browser_combo.findData(browser_value)))
-        self.browser_combo.setAccessibleName("Browser used for agent tasks")
-        agent_form.addRow("Task browser", self.browser_combo)
-
-        self.sandbox_combo = QComboBox()
-        self.sandbox_combo.addItem("On this PC", "local")
-        self.sandbox_combo.addItem("Docker sandbox", "docker")
-        sandbox_value = settings.get_str("NIKKI_AGENT_SANDBOX") or "local"
-        self.sandbox_combo.setCurrentIndex(max(0, self.sandbox_combo.findData(sandbox_value)))
-        self.sandbox_combo.setAccessibleName("Where agent commands run")
-        agent_form.addRow("Run commands", self.sandbox_combo)
-
-        self.desktop_backend_combo = QComboBox()
-        self.desktop_backend_combo.addItem("Python (default)", "python")
-        self.desktop_backend_combo.addItem("Native Rust (nikki-ctl)", "native")
-        backend_value = (settings.get_str("NIKKI_COMPUTER_BACKEND") or "python").strip().lower()
-        self.desktop_backend_combo.setCurrentIndex(max(0, self.desktop_backend_combo.findData(backend_value)))
-        self.desktop_backend_combo.setAccessibleName("Windows desktop control engine")
-        agent_form.addRow("Desktop engine", self.desktop_backend_combo)
-
-        self.user_browser_combo = QComboBox()
-        self.user_browser_combo.addItem("Off", "off")
-        self.user_browser_combo.addItem("Native Rust UIA tabs (nikki-ctl)", "uia")
-        self.user_browser_combo.addItem("Playwright extension", "extension")
-        user_browser_value = (settings.get_str("NIKKI_USER_BROWSER") or "off").strip().lower()
-        self.user_browser_combo.setCurrentIndex(max(0, self.user_browser_combo.findData(user_browser_value)))
-        self.user_browser_combo.setAccessibleName("How Nikki reads your browser tabs")
-        agent_form.addRow("User browser tabs", self.user_browser_combo)
-
         engine_row = QHBoxLayout()
         self.ctl_check_btn = QPushButton("Check Rust engine")
         self.ctl_check_btn.clicked.connect(self.check_rust_engine)
@@ -133,17 +94,6 @@ class AgentMCPSettings(QGroupBox):
         engine_row.addWidget(self.ctl_status_label, 1)
         agent_form.addRow("", engine_row)
 
-        self.max_tabs_spin = QSpinBox()
-        self.max_tabs_spin.setRange(1, 20)
-        self.max_tabs_spin.setValue(settings.get_int("NIKKI_AGENT_MAX_TABS"))
-        agent_form.addRow("Maximum browser tabs", self.max_tabs_spin)
-
-        self.browser_idle_spin = QSpinBox()
-        self.browser_idle_spin.setRange(0, 120)
-        self.browser_idle_spin.setSuffix(" min")
-        self.browser_idle_spin.setSpecialValueText("Keep open")
-        self.browser_idle_spin.setValue(settings.get_int("NIKKI_AGENT_IDLE_CLOSE_MIN"))
-        agent_form.addRow("Close idle task browser", self.browser_idle_spin)
         layout.addLayout(agent_form)
 
         connections_title = QLabel("Built-in connections")
@@ -257,12 +207,6 @@ class AgentMCPSettings(QGroupBox):
 
     def _save_runtime(self) -> None:
         values = {
-            "NIKKI_AGENT_BROWSER_CHANNEL": self.browser_combo.currentData() or "default",
-            "NIKKI_AGENT_SANDBOX": self.sandbox_combo.currentData() or "local",
-            "NIKKI_COMPUTER_BACKEND": self.desktop_backend_combo.currentData() or "python",
-            "NIKKI_USER_BROWSER": self.user_browser_combo.currentData() or "off",
-            "NIKKI_AGENT_MAX_TABS": self.max_tabs_spin.value(),
-            "NIKKI_AGENT_IDLE_CLOSE_MIN": self.browser_idle_spin.value(),
             "NIKKI_DEV_TOOLS": self.dev_tools.isChecked(),
             "NIKKI_BROWSER_MCP_EXTERNAL": self.browser_helper.isChecked(),
             "NIKKI_LOCAL_API": self.local_api.isChecked(),
@@ -353,4 +297,3 @@ class AgentMCPSettings(QGroupBox):
             return
         self.server_note.setText(f"Removed {name}. Restart Nikki to unload it.")
         self.refresh_servers()
-

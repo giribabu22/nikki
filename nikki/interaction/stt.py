@@ -767,7 +767,7 @@ class _CancellableStream:
 
 def cancel_listen() -> None:
     """End the listen in progress now, with last_status "cancelled": the
-    user typed instead of talking (BrowserWorker.submit_typed). No-op when
+    user typed instead of talking (CommandWorker.submit_typed). No-op when
     the mic isn't open."""
     _cancel_requested.set()
 

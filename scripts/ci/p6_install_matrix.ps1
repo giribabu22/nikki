@@ -93,7 +93,7 @@ $GuiEnv = @{
     QT_QPA_PLATFORM = "offscreen"; NIKKI_SILENT_MODE = "true"; NIKKI_AUTO_RESTART = "false"; NIKKI_DEBUG = "true"
     HF_HUB_OFFLINE = "1"; NIKKI_PROACTIVE_VISION = "false"; NIKKI_WAKE_WORD = "false"; NIKKI_CRASH_REPORTS = "false"
     NIKKI_PERFORMANCE_PROFILE = "low"; NIKKI_LLM_BACKEND = "cloud"; NIKKI_LLM_BASE_URL = ""
-    NIKKI_AI_FIRST = "false"; NIKKI_SMOLLM = "false"; NIKKI_STT_DEVICE = "cpu"; NIKKI_OPEN_APP = "false"
+    NIKKI_AI_FIRST = "false"; NIKKI_STT_DEVICE = "cpu"; NIKKI_OPEN_APP = "false"
     NIKKI_UI_AUTOMATION = "false"; NIKKI_APP_AWARENESS = "false"; NIKKI_ACTIVITY_INSIGHTS = "false"
     NIKKI_EMBED_RECALL = "false"; NIKKI_LOCAL_API = "false"; NIKKI_PASSIVE_MEMORY = "false"
     NIKKI_PRESENCE_SCAN = "false"; NIKKI_VOICE_INTERRUPT = "false"; NIKKI_CONVERSATION_MODE = "false"
@@ -227,9 +227,9 @@ Write-Result $P "migration-logged-by-name-only" ($log -match "Moved NIKKI_LLM_AP
 $afterUpgrade = Get-TreeHashes $UserRoot
 
 $P = "4-rollback-$NewVersion-to-$OldVersion"
-$saved = $env:QT_QPA_PLATFORM; $env:QT_QPA_PLATFORM = "offscreen"; $env:NIKKI_SILENT_MODE = "true"; $env:NIKKI_LOCAL_API = "false"; $env:NIKKI_SMOLLM = "false"
+$saved = $env:QT_QPA_PLATFORM; $env:QT_QPA_PLATFORM = "offscreen"; $env:NIKKI_SILENT_MODE = "true"; $env:NIKKI_LOCAL_API = "false"
 $running = Start-Process -FilePath "$(Get-InstallDir)\Nikki.exe" -PassThru
-$env:QT_QPA_PLATFORM = $saved; Remove-Item Env:NIKKI_SILENT_MODE, Env:NIKKI_LOCAL_API, Env:NIKKI_SMOLLM -ErrorAction SilentlyContinue
+$env:QT_QPA_PLATFORM = $saved; Remove-Item Env:NIKKI_SILENT_MODE, Env:NIKKI_LOCAL_API -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 45
 $rc = Invoke-Nikki @("--rollback-update", "--no-launch")
 Write-Result $P "rollback-refused-while-running" ($rc -eq 1) "rc=$rc"

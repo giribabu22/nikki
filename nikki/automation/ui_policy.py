@@ -8,8 +8,8 @@ intent, the planner, or a future caller can't skip it. The rules:
     password managers, admin tools or private browser windows (whatever
     agent/window_guard.py blocks) -- not even if someone adds them to the
     allowlist;
-  - browsers are handed off: web pages go through Nikki's own Playwright
-    browser, never by clicking around inside the user's;
+  - browsers are handed off: web pages go through the browser commands,
+    never by clicking around with these;
   - destructive-sounding controls ("Delete", "Don't save", ...) are only
     clicked on an exact-name match the user spoke and confirmed;
   - for_model() strips what an AI model must not see: field values, window
@@ -181,7 +181,7 @@ def check(
     if not read_only:
         if stem in BROWSERS:
             return ("browser", "That's a web browser. I don't click around inside browsers, "
-                               "but ask me to search or play something and I'll use my own.")
+                               "but ask me to search or play something and I'll do that for you.")
         if stem == FRAME_HOST_STEM:
             return ("not_allowed", "I can't tell which app owns that window right now. "
                                    "Bring it to the front and ask me again.")
@@ -200,6 +200,13 @@ def is_destructive(name: str) -> bool:
 
 
 _PATH_CLASSES = frozenset({"FileExplorerExtensions.BreadcrumbBarItemControl"})
+_NATIVE_TYPES = {"btn": "Button", "menu": "MenuItem", "chk": "CheckBox", "link": "Hyperlink", "tab": "TabItem",
+                 "item": "ListItem", "edit": "Edit", "combo": "ComboBox", "rad": "RadioButton", "doc": "Document"}
+
+
+def control_type(role: str) -> str:
+    """The Rust engine's short role ("btn") as a UI Automation control type ("Button")."""
+    return _NATIVE_TYPES.get(role, role)
 
 
 def _title_core(title: str) -> str:
@@ -233,10 +240,11 @@ def visible_name(control: dict, title: str, process: str) -> str | None:
     in the tab, Refresh and Search names, and spells the whole path out as
     breadcrumbs; the title and the Windows user name are replaced wherever
     they appear."""
-    if control.get("class_name") in _PATH_CLASSES:
+    kind = control_type(control.get("control_type") or control.get("role") or "")
+    if control.get("class_name") in _PATH_CLASSES or (_stem(process) == "explorer" and kind == "ctrl"):
         return None
     name = control.get("name", "")
-    if _stem(process) == "notepad" and control.get("control_type") == "TabItem":
+    if _stem(process) == "notepad" and kind == "TabItem":
         return "(a tab)"
     return scrub_text(name, title)[:_MODEL_NAME_CHARS]
 

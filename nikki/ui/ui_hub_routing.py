@@ -124,7 +124,7 @@ class DecideSection(QWidget):
         self.checks_row = SwitchRow(
             "check", "green", "Check it really worked",
             "After an action she looks: the window opened, the music plays, the reminder was saved. "
-            "She retries once, hands a broken book search to her browser agent, or tells you it failed.",
+            "She retries once, or tells you it failed.",
             switch=self.checks,
         )
         self.model_row = Row("flash", "blue", "Deciding model", "Checking…")
@@ -145,8 +145,22 @@ class DecideSection(QWidget):
         col.addWidget(self.list)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
-        self._timer.start(10_000)
+        if not self._background:
+            self.refresh()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not self._timer.isActive():
+            self._timer.start(10_000)
         self.refresh()
+
+    def hideEvent(self, event) -> None:
+        self._timer.stop()
+        super().hideEvent(event)
+
+    def closeEvent(self, event) -> None:
+        self._timer.stop()
+        super().closeEvent(event)
 
     def _tick(self) -> None:
         if self.isVisible():

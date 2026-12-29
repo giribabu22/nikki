@@ -11,7 +11,6 @@ def run(
     site_key: str,
     query: str,
     *,
-    browser: Any = None,
     open_url: Optional[Callable[[str], Any]] = None,
 ) -> tuple[bool, str, bool]:
     """Play or open `query` on `site_key`.
@@ -27,11 +26,11 @@ def run(
     if (music or (key == "youtube" and query)) and not lookup_allowed():
         return False, refusal, False
     if music:
-        if not web_actions.play_song(browser, query) and not lookup_allowed():
+        if not web_actions.play_song(query) and not lookup_allowed():
             return False, refusal, True
         return True, f"Playing {query} on YouTube Music.", True
     if key == "youtube":
-        if web_actions.open_youtube_search(browser, query) is False:
+        if web_actions.open_youtube_search(query) is False:
             return False, refusal, True
         return True, f"Opening {query} on YouTube.", True
     ok, speech = site_search.run(key, query, kind="play", open_url=open_url)

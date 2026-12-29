@@ -14,7 +14,7 @@ TRY_SKYDIVE = (
     ("screen", "blue", "Take a screenshot", "Saves a picture of your screen."),
     ("speaker", "green", "Volume up", "Turns your PC's sound up a step. “Volume down” turns it down."),
     ("flash", "orange", "Set brightness to 60", "Changes your screen brightness."),
-    ("palette", "teal", "Set overlay text color to yellow", "Changes the colour of the hints she shows on screen."),
+    ("palette", "teal", "Set overlay text color to yellow", "Changes the color of the hints she shows on screen."),
     ("flash", "green", "Set agent cursor speed to slow", "Her pointer moves slower during desktop tasks."),
     ("screen", "grey", "Clear the overlay", "Removes any hints she has drawn on screen."),
 )
@@ -240,7 +240,7 @@ class _Block:
         return shown
 
 
-def _phrase_line(phrase: str, note: str, on_try) -> QWidget:
+def _phrase_line(phrase: str, note: str, on_try, tip: str = "") -> QWidget:
     label = phrase_label(phrase, note)
     if on_try is None:
         return label
@@ -249,14 +249,14 @@ def _phrase_line(phrase: str, note: str, on_try) -> QWidget:
     line.setContentsMargins(0, 0, 0, 0)
     line.setSpacing(8)
     line.addWidget(label, 1)
-    go = _try_button("Try", phrase, "Puts it in the chat box. Fill in any <part>, then press Enter.")
+    go = _try_button("Try", phrase, tip or "Puts it in the chat box. Fill in any <part>, then press Enter.")
     go.clicked.connect(lambda _=False, p=phrase: on_try(p))
     line.addWidget(go, 0, Qt.AlignTop)
     return box
 
 
 def _expand(icon: str, tone: str, title: str, lines: list[str], count_word: str,
-            on_try=None) -> tuple[ExpandRow, list]:
+            on_try=None, tip: str = "") -> tuple[ExpandRow, list]:
     sub = f"{len(lines)} {count_word}" if count_word else ""
     row = ExpandRow(icon, tone, title, sub)
     entries = [split_phrase(line) for line in lines]
@@ -266,7 +266,7 @@ def _expand(icon: str, tone: str, title: str, lines: list[str], count_word: str,
         if row.body_layout.count():
             return
         for i, (phrase, note) in enumerate(entries):
-            widget = _phrase_line(phrase, note, on_try)
+            widget = _phrase_line(phrase, note, on_try, tip=tip)
             row.body_layout.addWidget(widget)
             phrases[i] = (widget, phrases[i][1])
 
@@ -315,7 +315,7 @@ def build(win) -> QWidget:
     desktop = blocks[-1]
     for label, subtitle, index in (
         ("Voice & desktop controls", "Open voice controls, desktop actions, and allowed apps.", TASKS_INDEX),
-        ("Skydive Settings", "Configure the floating HUD and overlays.", SETTINGS_INDEX),
+        ("Overlay & task controls", "Configure the floating live bar and screen overlays.", SETTINGS_INDEX),
     ):
         link = LinkRow("screen", "teal", label, subtitle)
         link.clicked.connect(lambda _=False, page=index: win.tabs.setCurrentIndex(page))
@@ -323,6 +323,33 @@ def build(win) -> QWidget:
     custom = _Block("Try & Add Your Own", layout)
     custom.add(_custom_tries(win), "try add your own custom prompts")
     blocks.append(custom)
+
+    from nikki.ui.ui_agent_tasks import TASK_CATEGORIES
+
+    categories = _Block("Computer-use examples", layout)
+    for cat_title, (cat_desc, cat_examples) in TASK_CATEGORIES.items():
+        icon, tone = section_icon(cat_title)
+        row, phrases = _expand(
+            icon,
+            tone,
+            cat_title,
+            [f"{ex} -- {cat_desc}" if i == 0 else ex for i, ex in enumerate(cat_examples)],
+            "examples" if len(cat_examples) != 1 else "example",
+            on_try=lambda p: win._execute_guide_prompt(p),
+            tip="Sends it directly to Nikki using the same route as chat and voice.",
+        )
+        categories.add(row, f"{cat_title} {cat_desc}", phrases)
+    categories.add(
+        Row(
+            "shield",
+            "orange",
+            "What works & what asks first",
+            "Web tasks work in the browser you have open, and desktop tasks in your open apps, both on Windows for now. "
+            "Multi-step tasks need a smart AI connected in AI setup and matching permissions. Sensitive actions (payments, deletes, passwords, final submits) always ask you first.",
+        ),
+        "what works what asks first verified capabilities limits unsupported permissions",
+    )
+    blocks.append(categories)
 
     voice = _Block("Things you can say", layout)
     for title, lines in HELP_SECTIONS:
@@ -342,18 +369,18 @@ def build(win) -> QWidget:
         menu.add(row, title, phrases)
     blocks.append(menu)
 
-    brain = _Block("Without an AI brain", layout)
-    works, works_p = _expand("check", "green", "Works without a brain",
+    brain = _Block("Without an AI connected", layout)
+    works, works_p = _expand("check", "green", "Works right away",
                              [f"{t} -- {d}" for _i, t, d in ui_onboarding.WORKS_WITHOUT_BRAIN], "")
-    works.sub.setText("Every command works. Anything else gets an honest “my brain is offline”.")
+    works.sub.setText("Built-in commands work even offline. Open-ended questions let you know when AI is off.")
     works.sub.show()
-    brain.add(works, "works without a brain basic mode offline", works_p)
-    needs, needs_p = _expand("lock", "orange", "Unlocks with a brain",
+    brain.add(works, "works right away without a brain basic mode offline", works_p)
+    needs, needs_p = _expand("lock", "orange", "Extra features with an AI",
                              [f"{t} -- {d}" for _i, t, d in ui_onboarding.NEEDS_BRAIN], "")
-    brain.add(needs, "unlocks with a brain", needs_p)
-    connect = LinkRow("brain", "pink", "Connect a brain", "Ollama on this PC, or a cloud key")
+    brain.add(needs, "extra features unlocks with a brain", needs_p)
+    connect = LinkRow("brain", "pink", "Connect an AI", "Gemini, ChatGPT, Claude, or a free private AI on this PC")
     connect.clicked.connect(lambda: win.tabs.setCurrentIndex(2))
-    brain.add(connect, "connect a brain ollama cloud key")
+    brain.add(connect, "connect an ai brain gemini chatgpt claude ollama cloud key")
     blocks.append(brain)
 
     privacy = _Block("Privacy", layout)

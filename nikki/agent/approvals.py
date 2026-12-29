@@ -125,9 +125,24 @@ def _site(origin: str) -> str:
 
 def _details(action: AgentAction, site: str, element: Optional[Mapping[str, Any]]) -> dict[str, str]:
     args = action.args or {}
-    details: dict[str, Any] = {"site": site, "action": action.tool.replace("browser_", "").replace("_", " ")}
+    is_desktop = action.tool.startswith(("app_", "mouse_", "window_")) or action.adapter == "windows"
+    if is_desktop and not (site and site != "this page"):
+        app_label = str(args.get("app") or "").strip()
+        win_label = str(args.get("window") or "").strip()
+        if not app_label and win_label:
+            app_label = win_label.rsplit(" - ", 1)[-1].strip() if " - " in win_label else win_label
+        details: dict[str, Any] = {
+            "app": app_label or "Desktop app",
+            "action": action.tool.replace("app_", "").replace("mouse_", "mouse ").replace("_", " "),
+        }
+        if win_label:
+            details["window"] = re.sub(r"#\d+$", "", win_label)[:80]
+    else:
+        details = {"site": site, "action": action.tool.replace("browser_", "").replace("_", " ")}
     if element and element.get("name") and not element.get("is_protected"):
-        details["element"] = str(element["name"])[:80]
+        clean_el = re.sub(r"#\d+$", "", str(element["name"]))[:80]
+        if clean_el and clean_el != details.get("window"):
+            details["element"] = clean_el
     if action.tool == "mybrowser_tabs":
         win = str(args.get("window") or "").strip()
         if win:

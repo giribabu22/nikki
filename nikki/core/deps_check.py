@@ -107,93 +107,36 @@ def check_memory_model() -> Check:
 
 
 def check_brain() -> Check:
-    from nikki.ai import ollama_manager, smol_brain
+    from nikki.ai import local_brain
 
-    if not smol_brain.enabled():
-        return Check("Default brain (SmolLM)", SKIP, "NIKKI_SMOLLM is off", required=False)
-    tag = smol_brain.model_tag()
-
-    def fix() -> None:
-        status = smol_brain.ensure()
-        if not smol_brain.ready():
-            raise RuntimeError(status)
-
-    if not ollama_manager.is_installed():
-        return Check("Default brain (SmolLM)", MISSING, "Ollama isn't installed", fix=fix)
-    if not ollama_manager.is_running():
-        return Check("Default brain (SmolLM)", MISSING, "Ollama isn't running", fix=fix)
-    names = ollama_manager.list_models()
-    if not any(ollama_manager._same_model(tag, n) for n in names):
-        return Check("Default brain (SmolLM)", MISSING, f"{tag} isn't pulled", fix=fix)
-    tuned = smol_brain.tuned_name(tag)
-    if not any(ollama_manager._same_model(tuned, n) for n in names):
-        return Check("Default brain (SmolLM)", MISSING, f"{tuned} (8K context copy) isn't made", fix=fix)
-    return Check("Default brain (SmolLM)", OK, f"{tuned} in Ollama")
+    name = "On-device brain (Gemma)"
+    if not local_brain.enabled():
+        return Check(name, SKIP, "NIKKI_LLM_BACKEND is cloud", required=False)
+    problem = local_brain._missing_requirement()
+    return Check(name, FAIL if problem else OK, problem or local_brain.model_id())
 
 
-def _launches(channel: str | None) -> tuple[bool, str]:
-    try:
-        from playwright.sync_api import sync_playwright
+def check_rust_engine() -> Check:
+    if not sys.platform.startswith("win"):
+        return Check("Rust engine", SKIP, "Windows only", required=False)
+    from nikki.agent.drivers.rust_ctl import default_sidecar_path
 
-        with sync_playwright() as p:
-            options = {"headless": True, "timeout": 30000}
-            if channel:
-                from nikki.core import default_browser
-
-                options.update(default_browser.launch_options(channel))
-            browser = p.chromium.launch(**options)
-            version = browser.version
-            browser.close()
-            return True, version
-    except Exception as exc:
-        return False, str(exc).splitlines()[0][:160]
-
-
-def check_browser() -> Check:
-    from nikki.automation.browser import browser_channel
-    from nikki.core import browser_install
-
-    channel = browser_channel()
-    if channel:
-        ok, detail = _launches(channel)
-        if ok:
-            return Check("Browser", OK, f"{channel} {detail}", required=False)
-    try:
-        from playwright.sync_api import sync_playwright
-
-        with sync_playwright() as p:
-            executable = p.chromium.executable_path
-    except Exception as exc:
-        return Check("Browser", FAIL, f"Playwright isn't usable ({exc})", required=False)
-    prefix = f"{channel} won't start, so Nikki uses Playwright's Chromium; " if channel else ""
-    if browser_install.chromium_ready(executable):
-        ok, detail = _launches(None)
-        return Check("Browser", OK if ok else FAIL, f"{prefix}Chromium {detail}", required=False)
-
-    def fix() -> None:
-        ok, msg = browser_install.install_chromium()
-        if not ok:
-            raise RuntimeError(msg)
-
-    return Check("Browser", MISSING, f"{prefix}Chromium isn't downloaded", required=False, fix=fix)
+    exe = default_sidecar_path()
+    if exe.is_file():
+        return Check("Rust engine", OK, str(exe))
+    return Check("Rust engine", FAIL, f"{exe.name} not found; reinstall Nikki or run 'cargo build --release -p nikki-ctl' in the native folder")
 
 
 def _sources() -> dict[str, str]:
-    from nikki.ai import ollama_manager, smol_brain
     from nikki.core.config import STT_MODEL
     from nikki.interaction import kokoro_voice
     from nikki.mind import embed_model
 
-    tag = smol_brain.model_tag()
-    name, _, version = tag.partition(":")
     sources = {
         f"Kokoro {f.name}": f.url for f in (kokoro_voice.MODEL_FILES[kokoro_voice.variant()], kokoro_voice.VOICES_FILE)
     }
     sources["Whisper model"] = f"https://huggingface.co/api/models/Systran/faster-whisper-{STT_MODEL}"
     sources["Memory model"] = f"https://huggingface.co/{embed_model.REPO}/resolve/{embed_model.REVISION}/onnx/model.onnx"
-    sources["Ollama installer"] = ollama_manager.OLLAMA_SETUP_URL
-    sources["SmolLM in the Ollama library"] = f"https://registry.ollama.ai/v2/library/{name}/manifests/{version or 'latest'}"
-    sources["Playwright Chromium CDN"] = "https://playwright.download.prss.microsoft.com/"
     sources["PyPI"] = "https://pypi.org/simple/phonemizer/"
     return sources
 
@@ -214,7 +157,7 @@ def check_sources(head=None) -> list[Check]:
         except Exception as exc:
             checks.append(Check(f"Source: {label}", FAIL, f"unreachable ({type(exc).__name__})", required=False))
             continue
-        good = code < 400 or (label.startswith("Playwright") and code < 500)
+        good = code < 400
         checks.append(Check(f"Source: {label}", OK if good else FAIL, f"HTTP {code}", required=False))
     return checks
 
@@ -225,7 +168,7 @@ CHECKS: tuple[Callable[[], Check], ...] = (
     check_voice_model,
     check_memory_model,
     check_brain,
-    check_browser,
+    check_rust_engine,
 )
 
 

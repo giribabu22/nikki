@@ -112,7 +112,7 @@ def test_speech_and_camera_choices_are_saved_and_shown_again():
     again = _window()
     again.tabs.setCurrentIndex(1)
     assert again._stt_backend_combo.currentIndex() == 1
-    assert again._cam_backend_combo.currentText().startswith("msmf")
+    assert again._cam_backend_combo.currentData() == "msmf"
     again._fill_camera_devices([{"name": "Front", "backend": "dshow", "index": 0},
                                 {"name": "USB", "backend": "dshow", "index": 2}])
     assert again._cam_combo.currentData() == 2

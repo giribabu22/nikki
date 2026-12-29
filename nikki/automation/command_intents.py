@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timedelta
 from typing import Any
 
-from nikki.ai import history as transcript, llm, social_cues, talk_report, threads
+from nikki.ai import llm, social_cues, talk_report, threads
 from nikki.ai import memory_reconcile, preferences
 from nikki.ai.semantic_memory import extract_passive_facts, parse_remember_command
 from nikki.automation import app_launcher, calc, ui_intents, web_actions, web_goal
@@ -209,6 +209,12 @@ _CREATE_PROJECT_RE = re.compile(
 )
 _STOP_MUSIC_RE = re.compile(
     r"\bstop (?:the |that |this |my |playing |all )?(?:music|songs?|tracks?|playlist|playing)\b"
+)
+_SEARCH_THE_WEB_RE = re.compile(
+    r"^(?:(?:on|in)\s+)?(?:(?:the\s+)?(?:web|internet|net)|google|online)\s+(?:for|about)\s+", re.IGNORECASE
+)
+_PLAY_AGAIN_RE = re.compile(
+    r"^(?:please )?(?:play|unpause|(?:resume|unpause|continue) (?:the |my |this )?(?:music|song|video|track|playlist))(?: please)?\W*$"
 )
 _WEATHER_ASK_RE = re.compile(r"\b(?:what'?s|what is|how'?s|how is|check|today|outside|current|tell me)\b")
 _PROJECT_NAME_RE = re.compile(r"\b(?:called|named|name it|for)\s+(?P<name>[\w][\w .-]{0,40})$", re.IGNORECASE)
@@ -474,8 +480,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="SYSTEM_LOCK", is_action=False, detail="screen")
 
     def _handle_screenshot(state, text, **_kw):
-        system_control.take_screenshot()
-        return ActionResult(intent="SYSTEM_SCREENSHOT")
+        return ActionResult(intent="SYSTEM_SCREENSHOT", ok=system_control.take_screenshot() is not False)
 
     def _handle_photo(state, text, **_kw):
         system_control.take_photo()
@@ -534,26 +539,19 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="VISION_ANALYZE_SCREEN", ok=False)
 
     def _handle_volume_up(state, text, **_kw):
-        system_control.volume_up()
-        return ActionResult(intent="SYSTEM_VOLUME_UP")
+        return ActionResult(intent="SYSTEM_VOLUME_UP", ok=system_control.volume_up() is not False)
 
     def _handle_volume_down(state, text, **_kw):
-        system_control.volume_down()
-        return ActionResult(intent="SYSTEM_VOLUME_DOWN")
+        return ActionResult(intent="SYSTEM_VOLUME_DOWN", ok=system_control.volume_down() is not False)
 
     def _handle_volume_mute(state, text, **_kw):
-        system_control.volume_mute_toggle()
-        return ActionResult(intent="SYSTEM_VOLUME_MUTE")
+        return ActionResult(intent="SYSTEM_VOLUME_MUTE", ok=system_control.volume_mute_toggle() is not False)
 
-    def _handle_media_next(state, text, browser=None, **_kw):
-        if browser is None or not web_actions.skip_track(browser, "next"):
-            system_control.media_next()
-        return ActionResult(intent="MEDIA_NEXT")
+    def _handle_media_next(state, text, **_kw):
+        return ActionResult(intent="MEDIA_NEXT", ok=system_control.media_next() is not False)
 
-    def _handle_media_previous(state, text, browser=None, **_kw):
-        if browser is None or not web_actions.skip_track(browser, "previous"):
-            system_control.media_previous()
-        return ActionResult(intent="MEDIA_PREVIOUS")
+    def _handle_media_previous(state, text, **_kw):
+        return ActionResult(intent="MEDIA_PREVIOUS", ok=system_control.media_previous() is not False)
 
     def _handle_clipboard_read(state, text, **_kw):
         from nikki.core import permissions
@@ -1177,7 +1175,7 @@ def register_all_intents(cmd_mod: Any) -> None:
 
         return ActionResult(intent="GOLD_PRICE")
 
-    def _handle_open_website(state, text, browser=None, **_kw):
+    def _handle_open_website(state, text, **_kw):
         domain = _DOMAIN_IN_TEXT_RE.search(text.lower())
         if domain:
             target = domain.group(0)
@@ -1185,15 +1183,17 @@ def register_all_intents(cmd_mod: Any) -> None:
             low = web_goal.clean(text)
             target = re.sub(r"\b(?:open|go to|visit|the|website|site|web ?page|page)\b", " ", low)
             target = re.sub(r"\s+", " ", target).strip()
-        a11y = getattr(state, "accessibility", None)
-        if browser is not None and a11y is not None and a11y.enabled:
-            web_actions.browse_open(browser, target, large_target=a11y.large_target)
+        opened = None
+        if web_actions.in_open_browser():
+            opened = web_actions.browse_open(target if "." in target or not target else f"{target.replace(' ', '')}.com")
         else:
             info.open_website(target)
+        if opened == "":
+            return ActionResult(intent="open_website", detail=target, ok=False, is_action=False)
         cmd_mod._action_done(state, "open_website", target)
         return ActionResult(intent="open_website", detail=target, is_action=False)
 
-    def _handle_web_search(state, text, browser=None, **_kw):
+    def _handle_web_search(state, text, **_kw):
         t_l = text.lower()
         idx = t_l.find("search")
         if idx != -1:
@@ -1202,41 +1202,38 @@ def register_all_intents(cmd_mod: Any) -> None:
             query = text[len("google") :]
         else:
             query = text
-        query = query.removeprefix("for ").strip()
-        a11y = getattr(state, "accessibility", None)
+        query = _SEARCH_THE_WEB_RE.sub("", query.strip()).removeprefix("for ").strip()
         query, site = info.split_site(query)
         if site:
-            if browser is not None and a11y is not None and a11y.enabled:
-                web_actions.browse_open(browser, info.site_search_url(site, query), large_target=a11y.large_target)
+            if web_actions.in_open_browser():
+                if not web_actions.search_allowed() or web_actions.browse_open(info.site_search_url(site, query)) == "":
+                    return ActionResult(intent="web_search", detail=f"{query} on {site}", ok=False, is_action=False)
             else:
                 info.open_site_search(query, site)
             if site == "wikipedia":
                 info.who_is(query)
             cmd_mod._action_done(state, "web_search", f"{query} on {site}")
             return ActionResult(intent="web_search", detail=f"{query} on {site}", is_action=False)
-        if browser is not None and a11y is not None and a11y.enabled:
-            web_actions.browse_search(browser, query, large_target=a11y.large_target)
+        if web_actions.in_open_browser():
+            if web_actions.browse_search(query) == "":
+                return ActionResult(intent="web_search", detail=query, ok=False, is_action=False)
         else:
             info.open_search(query)
         cmd_mod._action_done(state, "web_search", query)
         return ActionResult(intent="web_search", detail=query, is_action=False)
 
-    def _handle_browse_open(state, text, browser=None, **_kw):
+    def _handle_browse_open(state, text, **_kw):
         low = text.lower()
         target = text
         for prefix in ("browse to ", "open page ", "go to website ", "browse "):
             if prefix in low:
                 target = text[low.find(prefix) + len(prefix) :].strip()
                 break
-        if browser is None:
-            info.open_website(target)
-        else:
-            a11y = getattr(state, "accessibility", None)
-            web_actions.browse_open(browser, target, large_target=bool(getattr(a11y, "large_target", False)))
+        web_actions.browse_open(target)
         cmd_mod._action_done(state, "browse_open", target)
         return ActionResult(intent="browse_open", detail=target, is_action=False)
 
-    def _handle_browse_scroll(state, text, browser=None, **_kw):
+    def _handle_browse_scroll(state, text, **_kw):
         low = text.lower()
         if "top" in low:
             direction = "top"
@@ -1246,32 +1243,35 @@ def register_all_intents(cmd_mod: Any) -> None:
             direction = "up"
         else:
             direction = "down"
-        web_actions.browse_scroll(browser, direction)
+        web_actions.browse_scroll(direction)
         return ActionResult(intent="BROWSE_SCROLL", detail=direction)
 
-    def _handle_browse_click(state, text, browser=None, **_kw):
+    def _handle_browse_click(state, text, **_kw):
         low = text.lower()
         target = text
         for prefix in ("click link ", "open link ", "click result ", "open result ", "click on ", "click ", "open "):
             if low.startswith(prefix):
                 target = text[len(prefix) :].strip()
                 break
-        a11y = getattr(state, "accessibility", None)
-        clicked = web_actions.browse_click(browser, target, large_target=bool(getattr(a11y, "large_target", False)))
+        clicked = web_actions.browse_click(target)
         return ActionResult(intent="browse_click", detail=clicked or target, ok=clicked is not None)
 
-    def _handle_browse_back(state, text, browser=None, **_kw):
-        a11y = getattr(state, "accessibility", None)
-        ok = web_actions.browse_back(browser, large_target=bool(getattr(a11y, "large_target", False)))
+    def _handle_browse_back(state, text, **_kw):
+        ok = web_actions.browse_back()
         return ActionResult(intent="BROWSE_BACK", ok=ok)
 
-    def _handle_browse_forward(state, text, browser=None, **_kw):
-        a11y = getattr(state, "accessibility", None)
-        ok = web_actions.browse_forward(browser, large_target=bool(getattr(a11y, "large_target", False)))
+    def _wants_browser_back(t: str) -> bool:
+        if not any(phrase in t for phrase in ("go back", "browser back", "previous page")):
+            return False
+        place = re.search(r"\bgo back to\s+(.+)", t)
+        return place is None or bool(re.search(r"\b(?:page|site|website|results?)\b", place.group(1)))
+
+    def _handle_browse_forward(state, text, **_kw):
+        ok = web_actions.browse_forward()
         return ActionResult(intent="BROWSE_FORWARD", ok=ok)
 
-    def _handle_browse_read(state, text, browser=None, **_kw):
-        web_actions.browse_read(browser)
+    def _handle_browse_read(state, text, **_kw):
+        web_actions.browse_read()
         return ActionResult(intent="BROWSE_READ")
 
     def _handle_open_email(state, text, **_kw):
@@ -1300,13 +1300,33 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="GOLD_PRICE", description="Current gold price, buy signals and purchase calculation", risk=Risk.LOW, priority=65, category="Info & Web", matcher=lambda t: "gold" in t and any(w in t for w in ("price", "buy", "opportunity", "score", "check", "rate", "cost", "calculate", "target", "city", "gram", "pavan", "tola")), handler=_handle_gold_price))
     REGISTRY.register(Intent(name="BROWSE_OPEN", description="Open a site in Nikki's hands-free browser", risk=Risk.LOW, priority=72, category="Accessibility", matcher=lambda t: t.startswith(("browse to ", "browse ", "open page ", "go to website ")), handler=_handle_browse_open))
     REGISTRY.register(Intent(name="BROWSE_SCROLL", description="Scroll the current page hands-free", risk=Risk.LOW, priority=78, category="Accessibility", matcher=lambda t: any(p in t for p in ("scroll down", "scroll up", "scroll to top", "scroll to bottom")), handler=_handle_browse_scroll))
-    REGISTRY.register(Intent(name="BROWSE_BACK", description="Go back to the previous web page", risk=Risk.LOW, priority=78, category="Accessibility", matcher=["go back", "browser back", "previous page"], handler=_handle_browse_back))
+    REGISTRY.register(Intent(name="BROWSE_BACK", description="Go back to the previous web page", risk=Risk.LOW, priority=78, category="Accessibility", matcher=_wants_browser_back, handler=_handle_browse_back))
     REGISTRY.register(Intent(name="BROWSE_FORWARD", description="Go forward to the next web page", risk=Risk.LOW, priority=78, category="Accessibility", matcher=["go forward", "browser forward", "next page"], handler=_handle_browse_forward))
     REGISTRY.register(Intent(name="BROWSE_READ", description="Read the current page title and clickable links", risk=Risk.LOW, priority=78, category="Accessibility", matcher=["read this page", "read the page", "read the links", "what's on this page", "list links"], handler=_handle_browse_read))
     REGISTRY.register(Intent(name="BROWSE_CLICK", description="Click a link or result on the active browser page", risk=Risk.LOW, priority=74, category="Accessibility", matcher=lambda t: t.startswith(("click link ", "open link ", "click result ", "open result ")) or any(p in t for p in ("first link", "second link", "third link", "first result", "second result", "third result")), handler=_handle_browse_click))
     REGISTRY.register(Intent(name="OPEN_WEBSITE", description="Open a specific website", risk=Risk.LOW, priority=65, category="Info & Web", matcher=lambda t: "website" in t or bool(_DOMAIN_RE.search(t)), handler=_handle_open_website))
     REGISTRY.register(Intent(name="WEB_SEARCH", description="Search Google or web", risk=Risk.LOW, priority=55, category="Info & Web", matcher=lambda t: "search" in t or "google" in t, handler=_handle_web_search))
     REGISTRY.register(Intent(name="OPEN_EMAIL", description="Open your email client", risk=Risk.MEDIUM, priority=65, category="Info & Web", matcher=lambda t: "open" in t and any(w in t for w in ("email", "mail", "gmail", "outlook")), handler=_handle_open_email))
+
+    def _track_app_session(target: str, win: Any = None, *, action: str = "", step: str = "", closed: bool = False) -> None:
+        try:
+            from nikki.agent import session_tracker
+
+            tracker = session_tracker.shared()
+            if closed:
+                tracker.mark_closed(target, hwnd=int(getattr(win, "hwnd", 0) or 0))
+                return
+            tracker.record_window(
+                target or getattr(win, "process", "") or getattr(win, "title", ""),
+                hwnd=int(getattr(win, "hwnd", 0) or 0),
+                pid=int(getattr(win, "pid", 0) or 0),
+                title=str(getattr(win, "title", "") or ""),
+                process=str(getattr(win, "process", "") or ""),
+                action=action,
+                step=step,
+            )
+        except Exception:
+            pass
 
     def _handle_open_app(state, text, **_kw):
         t_l = text.lower()
@@ -1315,7 +1335,23 @@ def register_all_intents(cmd_mod: Any) -> None:
             tts.say(f"Opening your {target} folder.")
             cmd_mod._action_done(state, "open_folder", target)
             return ActionResult(intent="open_app", detail=target, is_action=False, ok=True)
-        elif app_launcher.open_app(target):
+        from nikki.agent import drivers
+
+        opened = False
+        if drivers.native_selected():
+            try:
+                drv = drivers.get_driver()
+                if getattr(drv, "name", "") != "rust":
+                    raise RuntimeError("Native Rust driver is not active.")
+                drv.open_app(target)
+                opened = True
+            except Exception as exc:
+                tts.say(f"I couldn't open {target} with the native engine ({exc}).")
+                cmd_mod._action_done(state, "open_app", target, ok=False)
+                return ActionResult(intent="open_app", detail=target, is_action=False, ok=False)
+        else:
+            opened = bool(app_launcher.open_app(target))
+        if opened:
             from nikki.perception import win32_windows
 
             win = None
@@ -1324,6 +1360,7 @@ def register_all_intents(cmd_mod: Any) -> None:
                 win = matches[0] if matches else None
             except Exception:
                 win = None
+            _track_app_session(target, win, action="open", step=f"Opened {target}")
             if win is not None:
                 tts.say(f"Opening {target}.")
                 cmd_mod._action_done(state, "open_app", target)
@@ -1332,7 +1369,7 @@ def register_all_intents(cmd_mod: Any) -> None:
                     detail=target,
                     is_action=False,
                     ok=True,
-                    data={"verified": True, "window_ready": True, "title": win.title},
+                    data={"verified": True, "window_ready": True, "title": win.title, "hwnd": win.hwnd},
                 )
             tts.say(f"I asked Windows to open {target}, though I haven't seen its window yet.")
             cmd_mod._action_done(state, "open_app", target)
@@ -1379,6 +1416,11 @@ def register_all_intents(cmd_mod: Any) -> None:
         cleaned = text.strip().lower()
         if any(p in cleaned for p in ("sleep", "bed", "work", "routine", "focus mode", "disturb")):
             return None
+        from nikki.agent import session_tracker
+
+        ret = session_tracker.parse_return_request(cleaned)
+        if ret is not None and not ret.get("followup"):
+            return {"target": ret["display_name"] if ret["kind"] == "app" else "__previous__"}
         m = _WINDOW_FOCUS_CMD_RE.match(cleaned) or _BRING_FRONT_RE.match(cleaned)
         if not m:
             return None
@@ -1447,18 +1489,61 @@ def register_all_intents(cmd_mod: Any) -> None:
         if not target:
             tts.say("Which app would you like me to switch to?")
             return ActionResult(intent="WINDOW_FOCUS", ok=False)
-        if win32_windows.focus_app(target):
-            tts.say(f"Switched to {target}.")
+        from nikki.agent import session_tracker
+        from nikki.automation import window_controller
+
+        tracker = session_tracker.shared()
+        if target == "__previous__":
+            session, status = tracker.resolve_previous()
+            if session is None:
+                msg = "I don't have a previous application to switch back to."
+                tts.say(msg)
+                return ActionResult(intent="WINDOW_FOCUS", ok=False, speech=msg)
+            if status == "closed":
+                msg = f"{session.display_name} appears to be closed. Say 'open {session.display_name}' if you want me to reopen it."
+                tts.say(msg)
+                return ActionResult(intent="WINDOW_FOCUS", detail=session.display_name, ok=False, speech=msg)
+            ok = window_controller.focus_handle(session.hwnd) if session.hwnd else False
+            if not ok:
+                ok, msg = window_controller.focus_target(session.display_name)
+            else:
+                msg = f"Switched back to {session.display_name}."
+            if ok:
+                _track_app_session(session.display_name, session, action="return", step=f"Returned to {session.display_name}")
+                tts.say(msg)
+                cmd_mod._action_done(state, "focus_window", session.display_name)
+                return ActionResult(intent="WINDOW_FOCUS", detail=session.display_name, is_action=True, ok=True, speech=msg)
+            tts.say(msg)
+            return ActionResult(intent="WINDOW_FOCUS", detail=session.display_name, is_action=True, ok=False, speech=msg)
+
+        # Prefer tracked window handle when available and still live.
+        session, _status = tracker.resolve_window(target)
+        if session is not None and session.hwnd and session.status != "closed":
+            ok = window_controller.focus_handle(session.hwnd)
+            msg = f"Switched to {session.display_name}." if ok else f"I couldn't bring {session.display_name} to the front."
+            if ok:
+                _track_app_session(session.display_name, session, action="focus", step=f"Switched to {session.display_name}")
+                tts.say(msg)
+                cmd_mod._action_done(state, "focus_window", session.display_name)
+                return ActionResult(intent="WINDOW_FOCUS", detail=session.display_name, is_action=True, ok=True, speech=msg)
+
+        ok, msg = window_controller.focus_target(target)
+        if ok:
+            wins = win32_windows.find_windows(target)
+            _track_app_session(target, wins[0] if wins else None, action="focus", step=f"Switched to {target}")
+            tts.say(msg)
             cmd_mod._action_done(state, "focus_window", target)
-            return ActionResult(intent="WINDOW_FOCUS", detail=target, is_action=True, ok=True)
-        tts.say(f"I couldn't find an open window for {target}.")
-        return ActionResult(intent="WINDOW_FOCUS", detail=target, is_action=True, ok=False)
+            return ActionResult(intent="WINDOW_FOCUS", detail=target, is_action=True, ok=True, speech=msg)
+        tts.say(msg)
+        return ActionResult(intent="WINDOW_FOCUS", detail=target, is_action=True, ok=False, speech=msg)
 
     def _handle_window_close(state, text, match_info=None, **_kw):
         target = (match_info or {}).get("target") or ""
         if not target:
             m = _match_window_close(text)
             target = m.get("target") if m else ""
+        from nikki.automation import window_controller
+
         if target in ("window", "this window", "current window", "the window", "active window"):
             try:
                 import win32gui
@@ -1471,18 +1556,22 @@ def register_all_intents(cmd_mod: Any) -> None:
                 pass
             tts.say("I couldn't close the current window.")
             return ActionResult(intent="WINDOW_CLOSE", ok=False)
-        if win32_windows.close_app(target):
-            tts.say(f"Closed {target}.")
+        ok, msg = window_controller.close_target(target)
+        if ok:
+            _track_app_session(target, closed=True)
+            tts.say(msg)
             cmd_mod._action_done(state, "close_window", target)
-            return ActionResult(intent="WINDOW_CLOSE", detail=target, is_action=True, ok=True)
-        tts.say(f"I couldn't find an open window for {target}.")
-        return ActionResult(intent="WINDOW_CLOSE", detail=target, is_action=True, ok=False)
+            return ActionResult(intent="WINDOW_CLOSE", detail=target, is_action=True, ok=True, speech=msg)
+        tts.say(msg)
+        return ActionResult(intent="WINDOW_CLOSE", detail=target, is_action=True, ok=False, speech=msg)
 
     def _handle_window_minimize(state, text, match_info=None, **_kw):
         target = (match_info or {}).get("target") or ""
         if not target:
             m = _match_window_minimize(text)
             target = m.get("target") if m else ""
+        from nikki.automation import window_controller
+
         if target in ("window", "this window", "current window", "the window", "active window"):
             try:
                 import win32gui
@@ -1495,16 +1584,115 @@ def register_all_intents(cmd_mod: Any) -> None:
                 pass
             tts.say("I couldn't minimize the current window.")
             return ActionResult(intent="WINDOW_MINIMIZE", ok=False)
-        if win32_windows.minimize_app(target):
-            tts.say(f"Minimized {target}.")
+        ok, msg = window_controller.minimize_target(target)
+        if ok:
+            tts.say(msg)
             cmd_mod._action_done(state, "minimize_window", target)
-            return ActionResult(intent="WINDOW_MINIMIZE", detail=target, is_action=True, ok=True)
-        tts.say(f"I couldn't find an open window for {target}.")
-        return ActionResult(intent="WINDOW_MINIMIZE", detail=target, is_action=True, ok=False)
+            return ActionResult(intent="WINDOW_MINIMIZE", detail=target, is_action=True, ok=True, speech=msg)
+        tts.say(msg)
+        return ActionResult(intent="WINDOW_MINIMIZE", detail=target, is_action=True, ok=False, speech=msg)
 
     REGISTRY.register(Intent(name="OPEN_APP", description="Open an installed app or common folder", risk=Risk.MEDIUM, priority=40, category="Apps", matcher=lambda t: bool(_OPEN_RE.match(t)) and "youtube" not in t and "book" not in t and not any(w in t for w in ("email", "mail", "gmail", "outlook")), handler=_handle_open_app))
     REGISTRY.register(Intent(name="CREATE_PROJECT", description="Create a new code project folder", risk=Risk.MEDIUM, priority=65, category="Apps", matcher=lambda t: bool(_CREATE_PROJECT_RE.match(t)), handler=_handle_create_project))
     REGISTRY.register(Intent(name="OPEN_ROUTINE", description="Open your routine working apps", risk=Risk.MEDIUM, priority=65, category="Apps", matcher=["one more last time", "start my routine", "open my apps"], handler=_handle_open_routine))
+    _SESSION_RECAP_RE = re.compile(
+        r"^(?:(?:hey|nikki|please)[,\s]+)*(?:what\s+(?:apps?\s+)?(?:did\s+you|have\s+you)\s+(?:open|opened|do|done)(?:\s+so\s+far)?|"
+        r"what\s+apps?\s+have\s+we\s+(?:used|opened)|what\s+are\s+we\s+(?:working\s+on|doing)(?:\s+right\s+now)?|"
+        r"where\s+did\s+we\s+leave\s+off)[\s.?!]*$",
+        re.IGNORECASE,
+    )
+
+    def _match_open_and_continue(text: str) -> dict[str, Any] | None:
+        from nikki.agent import session_tracker
+
+        return session_tracker.parse_open_and_continue(text)
+
+    def _handle_open_and_continue(state, text, match_info=None, **_kw):
+        from nikki.agent import drivers, session_tracker
+        from nikki.automation import window_controller
+
+        parsed = match_info or session_tracker.parse_open_and_continue(text) or {}
+        tracker = session_tracker.shared()
+        kind = parsed.get("kind") or "app"
+        label = str(parsed.get("display_name") or "").strip()
+
+        if kind == "previous":
+            session, status = tracker.resolve_previous()
+            if session is None:
+                msg = "I don't have a previous app session to continue yet."
+                tts.say(msg)
+                return ActionResult(intent="OPEN_AND_CONTINUE", ok=False, speech=msg)
+            label = session.display_name
+        elif kind == "browser":
+            session = next(
+                (s for s in tracker.all_sessions() if s.app_key in ("chrome", "edge", "firefox", "brave") and s.status != "closed"),
+                None,
+            )
+            if session is not None:
+                session, status = tracker.resolve_window(session.app_key)
+                label = session.display_name if session else "Chrome"
+            else:
+                session, status = tracker.resolve_window("Chrome")
+                label = "Chrome"
+        else:
+            session, status = tracker.resolve_window(label)
+
+        if session is not None and status in ("alive", "rebound") and session.hwnd:
+            if drivers.native_selected():
+                ok = window_controller.focus_handle(session.hwnd)
+            else:
+                ok = bool(win32_windows.focus_window(session.hwnd))
+            if ok:
+                _track_app_session(session.display_name, session, action="continue", step=f"Returned to {session.display_name}")
+                last_info = (
+                    f" Last step: {session.steps[-1]}." if session.steps
+                    else (f" Last task: {session.last_task}." if session.last_task else "")
+                )
+                msg = f"Switched back to {session.display_name} without opening a duplicate.{last_info} Ready to continue."
+                tts.say(msg)
+                cmd_mod._action_done(state, "open_and_continue", session.display_name)
+                return ActionResult(intent="OPEN_AND_CONTINUE", detail=session.display_name, is_action=True, ok=True, speech=msg)
+
+        # App is closed or not open yet — open cleanly via the selected backend.
+        opened = False
+        if drivers.native_selected():
+            try:
+                drv = drivers.get_driver()
+                if getattr(drv, "name", "") != "rust":
+                    raise RuntimeError("Native Rust driver is not active.")
+                drv.open_app(label)
+                opened = True
+            except Exception as exc:
+                msg = f"I couldn't open {label} with the native engine ({exc})."
+                tts.say(msg)
+                return ActionResult(intent="OPEN_AND_CONTINUE", detail=label, ok=False, speech=msg)
+        else:
+            opened = bool(app_launcher.open_app(label))
+        if not opened:
+            msg = f"I couldn't find or open {label}."
+            tts.say(msg)
+            return ActionResult(intent="OPEN_AND_CONTINUE", detail=label, ok=False, speech=msg)
+        wins = []
+        try:
+            wins = win32_windows.find_windows(label)
+        except Exception:
+            wins = []
+        _track_app_session(label, wins[0] if wins else None, action="reopen", step=f"Opened {label}")
+        prev_note = f" Previously: {session.steps[-1]}." if (session and session.steps) else ""
+        msg = f"Opened {label}.{prev_note} Tell me what you'd like to do next."
+        tts.say(msg)
+        cmd_mod._action_done(state, "open_and_continue", label)
+        return ActionResult(intent="OPEN_AND_CONTINUE", detail=label, is_action=True, ok=True, speech=msg)
+
+    def _handle_session_recap(state, text, **_kw):
+        from nikki.agent import session_tracker
+
+        msg = session_tracker.shared().describe_history()
+        tts.say(msg)
+        return ActionResult(intent="SESSION_RECAP", ok=True, speech=msg, data={"for_model": msg})
+
+    REGISTRY.register(Intent(name="OPEN_AND_CONTINUE", description="Open or return to an app/browser and continue the previous task", risk=Risk.LOW, priority=82, category="Apps", matcher=_match_open_and_continue, handler=_handle_open_and_continue))
+    REGISTRY.register(Intent(name="SESSION_RECAP", description="Summarize what apps Nikki opened and what actions it performed", risk=Risk.LOW, priority=82, category="Apps", matcher=lambda t: bool(_SESSION_RECAP_RE.match(t.strip())), handler=_handle_session_recap))
     REGISTRY.register(Intent(name="WINDOW_FOCUS", description="Switch to or focus an open application window", risk=Risk.LOW, priority=70, category="Apps", matcher=_match_window_focus, handler=_handle_window_focus))
     REGISTRY.register(Intent(name="WINDOW_CLOSE", description="Close an application window or the active window", risk=Risk.MEDIUM, priority=70, category="Apps", matcher=_match_window_close, handler=_handle_window_close, confirm_prompt=lambda t, m: f"Should I close {m.get('target', 'the window')}?"))
     REGISTRY.register(Intent(name="WINDOW_MINIMIZE", description="Minimize an application window or the active window", risk=Risk.LOW, priority=70, category="Apps", matcher=_match_window_minimize, handler=_handle_window_minimize))
@@ -1593,6 +1781,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         if not target:
             m = _match_window_maximize(text)
             target = m.get("target") if m else "window"
+        from nikki.automation import window_controller
+
         if target in ("window", "this window", "current window", "the window", "active window", ""):
             try:
                 import win32gui
@@ -1605,12 +1795,15 @@ def register_all_intents(cmd_mod: Any) -> None:
                 pass
             tts.say("I couldn't maximize the current window.")
             return ActionResult(intent="WINDOW_MAXIMIZE", ok=False)
-        if win32_windows.maximize_app(target):
-            tts.say(f"Maximized {target}.")
+        ok, msg = window_controller.maximize_target(target)
+        if ok:
+            wins = win32_windows.find_windows(target)
+            _track_app_session(target, wins[0] if wins else None, action="maximize", step=f"Maximized {target}")
+            tts.say(msg)
             cmd_mod._action_done(state, "maximize_window", target)
-            return ActionResult(intent="WINDOW_MAXIMIZE", detail=target, is_action=True, ok=True)
-        tts.say(f"I couldn't find an open window for {target}.")
-        return ActionResult(intent="WINDOW_MAXIMIZE", detail=target, is_action=True, ok=False)
+            return ActionResult(intent="WINDOW_MAXIMIZE", detail=target, is_action=True, ok=True, speech=msg)
+        tts.say(msg)
+        return ActionResult(intent="WINDOW_MAXIMIZE", detail=target, is_action=True, ok=False, speech=msg)
 
     def _handle_window_restore(state, text, match_info=None, **_kw):
         if denied := _deny_if_missing("win_control", "WINDOW_RESTORE", "Window control permission is disabled."):
@@ -1619,12 +1812,18 @@ def register_all_intents(cmd_mod: Any) -> None:
         if not target:
             m = _match_window_restore(text)
             target = m.get("target") if m else "window"
-        if win32_windows.restore_app(target):
-            tts.say(f"Restored {target}.")
+        from nikki.automation import window_controller
+
+        ok, msg = window_controller.restore_target(target)
+        if ok:
+            wins = win32_windows.find_windows(target) if target != "window" else []
+            if wins:
+                _track_app_session(target, wins[0], action="restore", step=f"Restored {target}")
+            tts.say(msg)
             cmd_mod._action_done(state, "restore_window", target)
-            return ActionResult(intent="WINDOW_RESTORE", detail=target, is_action=True, ok=True)
-        tts.say(f"I couldn't find an open window for {target}.")
-        return ActionResult(intent="WINDOW_RESTORE", detail=target, is_action=True, ok=False)
+            return ActionResult(intent="WINDOW_RESTORE", detail=target, is_action=True, ok=True, speech=msg)
+        tts.say(msg)
+        return ActionResult(intent="WINDOW_RESTORE", detail=target, is_action=True, ok=False, speech=msg)
 
     def _handle_window_snap(state, text, match_info=None, **_kw):
         if denied := _deny_if_missing("win_control", "WINDOW_SNAP", "Window control permission is disabled."):
@@ -1632,12 +1831,15 @@ def register_all_intents(cmd_mod: Any) -> None:
         info = match_info or _match_window_snap(text) or {}
         target = info.get("target", "")
         side = info.get("side", "left")
-        if win32_windows.snap_app(target, side=side):
-            msg = f"Snapped {target} to the {side}."
+        from nikki.automation import window_controller
+
+        ok, msg = window_controller.snap_target(target, side=side)
+        if ok:
+            wins = win32_windows.find_windows(target)
+            _track_app_session(target, wins[0] if wins else None, action=f"snap_{side}", step=f"Snapped {target} {side}")
             tts.say(msg)
             cmd_mod._action_done(state, "snap_window", f"{target}_{side}")
             return ActionResult(intent="WINDOW_SNAP", detail=f"{target}:{side}", is_action=True, ok=True, data={"for_model": msg})
-        msg = f"I couldn't find an open window for {target} to snap."
         tts.say(msg)
         return ActionResult(intent="WINDOW_SNAP", detail=target, is_action=True, ok=False, data={"for_model": msg})
 
@@ -1978,22 +2180,24 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent=intent, ok=False, speech=speech,
                             data={"error": "permission_denied", "permission": "network_lookup"})
 
-    def _handle_play_music(state, text, browser=None, **_kw):
+    def _handle_play_music(state, text, **_kw):
         from nikki.agent.gateway import permission_speech
 
         if not info.lookup_allowed():
             return _music_refused("play_music", permission_speech("network_lookup"))
         effective_text = _resolve_contextual_song(state, text)
-        if not web_actions.play_song(browser, effective_text) and not info.lookup_allowed():
+        if not web_actions.play_song(effective_text) and not info.lookup_allowed():
             return _music_refused("play_music")
         cmd_mod._action_done(state, "play_music", effective_text)
         return ActionResult(intent="play_music", detail=effective_text, is_action=False)
 
-    def _handle_stop_music(state, text, browser=None, **_kw):
-        web_actions.toggle_playback(browser)
-        return ActionResult(intent="STOP_MUSIC")
+    def _handle_stop_music(state, text, **_kw):
+        starts = re.search(r"\b(?:resume|unpause|continue|start|play)\b", text, re.I)
+        stops = re.search(r"\b(?:pause|stop)\b", text, re.I)
+        done = web_actions.toggle_playback("play" if starts and not stops else "pause" if stops else "toggle")
+        return ActionResult(intent="STOP_MUSIC", ok=done is not False)
 
-    def _handle_youtube_search(state, text, browser=None, **_kw):
+    def _handle_youtube_search(state, text, **_kw):
         from nikki.agent.skills import play_media
 
         goal = web_goal.parse(text)
@@ -2003,21 +2207,21 @@ def register_all_intents(cmd_mod: Any) -> None:
             low = web_goal.clean(text)
             query = re.sub(r"\b(?:on|in|from|at|open|go to|search|play|watch|for|and|the)\b|\byoutube\b", " ", low)
             query = re.sub(r"\s+", " ", query).strip()
-        ok, speech, spoke = play_media.run("youtube", query, browser=browser)
+        ok, speech, spoke = play_media.run("youtube", query)
         if not ok:
             return _music_refused("youtube_search", "" if spoke else speech)
         cmd_mod._action_done(state, "youtube_search", query)
         return ActionResult(intent="youtube_search", detail=query, is_action=False)
 
-    def _handle_book_search(state, text, browser=None, **_kw):
+    def _handle_book_search(state, text, **_kw):
         t_l = text.lower()
         book = text[t_l.find("book") + 5 :].strip() or stt.listen(6) or ""
         if book:
-            web_actions.open_book_search(browser, book)
+            web_actions.open_book_search(book)
         return ActionResult(intent="BOOK_SEARCH")
 
     REGISTRY.register(Intent(name="PLAY_MUSIC", description="Play a song or music on YouTube Music", risk=Risk.LOW, priority=50, category="Music & Media", matcher=lambda t: "play" in t and any(w in t for w in ("music", "song", "youtube music")), handler=_handle_play_music))
-    REGISTRY.register(Intent(name="STOP_MUSIC", description="Toggle or stop music playback", risk=Risk.LOW, priority=60, category="Music & Media", matcher=lambda t: bool(_STOP_MUSIC_RE.search(t)) or any(re.search(rf"\b{p}\b", t) for p in ("stop music", "playback", "pause")), handler=_handle_stop_music))
+    REGISTRY.register(Intent(name="STOP_MUSIC", description="Toggle or stop music playback", risk=Risk.LOW, priority=60, category="Music & Media", matcher=lambda t: bool(_STOP_MUSIC_RE.search(t)) or bool(_PLAY_AGAIN_RE.match(t)) or any(re.search(rf"\b{p}\b", t) for p in ("stop music", "playback", "pause")), handler=_handle_stop_music))
     REGISTRY.register(Intent(name="YOUTUBE_SEARCH", description="Search YouTube for videos", risk=Risk.LOW, priority=60, category="Music & Media", matcher=lambda t: "youtube" in t, handler=_handle_youtube_search))
     REGISTRY.register(Intent(name="BOOK_SEARCH", description="Search for a book", risk=Risk.LOW, priority=60, category="Music & Media", matcher=lambda t: " book " in f" {t} " and ("read" in t or "open" in t), handler=_handle_book_search))
 
@@ -2186,15 +2390,15 @@ def register_all_intents(cmd_mod: Any) -> None:
     def _handle_happy_birthday(state, text, **_kw):
         return _delegate_conversational(state, text, "HAPPY_BIRTHDAY")
 
-    def _handle_meeting_join(state, text, browser=None, **_kw):
+    def _handle_meeting_join(state, text, **_kw):
         said_before = tts.last_said_at
-        joined = meetings.check_and_join_due(browser)
+        joined = meetings.check_and_join_due()
         if not joined and tts.last_said_at == said_before:
             tts.say("You don't have a meeting on right now. Add your meetings in data/meetings.json and I'll join them when they start.")
         return ActionResult(intent="MEETING_JOIN", detail=joined or "")
 
-    def _handle_meeting_collect(state, text, browser=None, **_kw):
-        meetings.collect_from_google_meet(browser)
+    def _handle_meeting_collect(state, text, **_kw):
+        meetings.collect_from_google_meet()
         return ActionResult(intent="MEETING_COLLECT")
 
     def _handle_joke(state, text, **_kw):
@@ -2368,7 +2572,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         "Permanently delete everything I've learned or logged about you? That's your facts, memories, habits, "
         "goals, learning, plans, past work and workflows, our conversations, my email and job application drafts, "
         "and old copies of all that. I'll keep your notes, reminders, meetings, profile, interview history and "
-        "settings, and my own browser with its sign-ins. This cannot be undone. Say yes to confirm or no to cancel."
+        "settings. This cannot be undone. Say yes to confirm or no to cancel."
     )
 
     def _left_behind(result: dict) -> str:
@@ -2394,8 +2598,8 @@ def register_all_intents(cmd_mod: Any) -> None:
             ("I cleared most of it." if result.get("failed") else
              "Done -- I've cleared everything I'd learned or logged: facts, memories, milestones, habits, goals, "
              "learning, plans, past work, our conversations and my drafts.")
-            + _left_behind(result) + " Your notes, reminders, meetings, profile, interview history, settings and "
-            "my browser's sign-ins are still there."
+            + _left_behind(result) + " Your notes, reminders, meetings, profile, interview history and "
+            "settings are still there."
         )
         return ActionResult(intent="FORGET_ALL_MEMORY")
 
@@ -3448,7 +3652,9 @@ def register_all_intents(cmd_mod: Any) -> None:
             tts.say("I don't see a window there.")
             return ActionResult(intent="GAZE_FOCUS", ok=False)
         hwnd, title = window
-        if win32_windows.focus_window(hwnd):
+        from nikki.automation import window_controller
+
+        if window_controller.focus_handle(hwnd):
             tts.say(f"Switched to {_short(title)}.")
             return ActionResult(intent="focus_window", detail=title, is_action=True)
         tts.say(f"Windows wouldn't let me bring {_short(title)} to the front.")

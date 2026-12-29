@@ -509,7 +509,7 @@ def test_def07_worker_errors_become_clear_statuses(error, status):
 
 @pytest.fixture
 def worker(monkeypatch):
-    w = bubble.BrowserWorker.__new__(bubble.BrowserWorker)
+    w = bubble.CommandWorker.__new__(bubble.CommandWorker)
     w._jobs = queue.Queue()
     w._typed_waiting = 0
     w._accepting_chat = threading.Event()
@@ -538,7 +538,7 @@ def worker(monkeypatch):
                 kind, *rest = w._jobs.get(timeout=0.05)
             except queue.Empty:
                 continue
-            w._run_job(None, kind, rest)
+            w._run_job(kind, rest)
 
     thread = threading.Thread(target=loop, daemon=True)
     w.start_loop = thread.start

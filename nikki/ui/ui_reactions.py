@@ -1005,7 +1005,6 @@ class ReactionsMixin:
 
 _REACTION_CAUSES = {
     "proximity": "I greeted you because your cursor lingered right over me.",
-    "long_listening": "I commented on the music because you had been listening for several songs.",
     "presence": "I greeted you because the camera noticed you sat down.",
     "drag": "I spoke because you picked me up and moved me around.",
     "teased": "I got grumpy because you kept dragging me around.",

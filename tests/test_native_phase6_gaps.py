@@ -10,62 +10,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from nikki.agent import drivers, results, task_runner, user_browser
+from nikki.agent import drivers, results
 from nikki.agent.adapters import WindowsAdapter
-from nikki.agent.browser_session import AgentError
+from nikki.agent.agent_common import AgentError
 from nikki.agent.drivers import rust_ctl
 from nikki.agent.schemas import ActionClass, AgentAction, ToolOutcome, Verdict
 from nikki.agent.verifier import Verifier
 
 
 # --- G-01: UserBrowserAdapter registration in both extension and uia modes ---
-
-
-@pytest.mark.parametrize(
-    "mode_val,expected_ext,expected_uia,expected_any,expected_registered",
-    [
-        ("off", False, False, False, False),
-        ("extension", True, False, True, True),
-        ("uia", False, True, True, True),
-    ],
-)
-def test_g01_shared_adapters_registers_user_browser_for_extension_and_uia(
-    monkeypatch, mode_val, expected_ext, expected_uia, expected_any, expected_registered
-):
-    monkeypatch.setenv("NIKKI_USER_BROWSER", mode_val)
-    assert user_browser.enabled() is expected_ext
-    assert user_browser.uia_enabled() is expected_uia
-    assert user_browser.any_enabled() is expected_any
-
-    class _DummyBrowser:
-        pass
-
-    class _DummyWindows:
-        def __init__(self, tools=()):
-            self.tools = tools
-
-    adapters = task_runner._shared_adapters(_DummyBrowser, _DummyWindows)
-    assert ("user_browser" in adapters) is expected_registered
-
-
-def test_g01_sync_user_browser_keeps_adapter_in_uia_and_removes_when_off(monkeypatch):
-    from nikki.agent import control
-
-    monkeypatch.setenv("NIKKI_USER_BROWSER", "uia")
-    runner = SimpleNamespace(adapters={})
-    control.sync_user_browser(runner)
-    assert "user_browser" in runner.adapters
-
-    # Calling again in uia mode must keep the registered adapter.
-    control.sync_user_browser(runner)
-    assert "user_browser" in runner.adapters
-
-    closed = []
-    runner.adapters["user_browser"].close = lambda: closed.append(True)
-    monkeypatch.setenv("NIKKI_USER_BROWSER", "off")
-    control.sync_user_browser(runner)
-    assert "user_browser" not in runner.adapters
-    assert closed == [True]
 
 
 def test_default_sidecar_path_uses_workspace_target_not_legacy_crate_target(monkeypatch, tmp_path):

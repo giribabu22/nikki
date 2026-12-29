@@ -7,7 +7,7 @@ The standalone proof of concept is a package at `poc/windows_cua/`. Its direct a
 * `agent/task_runner.py` already owns task lifetime, initial plans, replanning, cancellation, limits, checkpoints, takeover and model selection. Generic plans can advance on tool success and finish with an uncertain verdict. A drawing needs stricter evidence.
 * `agent/gateway.py` owns tool lookup, permissions, policy, preflight, broker decisions, reinspection, receipts and verification. `results.py` guards repeated delivery. Preserve that boundary even for deterministic actions.
 * WindowsAdapter delegates to ComputerDriver. WindowsDriver uses apps.app_snapshot and DesktopScene with timestamps, native rectangles, monitor scale, process, UIA, window JPEG, fallback OCR and optional detections. An app hotkey or a visible UI change alone cannot verify a drawing. Linux and macOS drivers explicitly refuse input.
-* `ai/local_brain.py` manages the local server. `ollama_manager.py` inventories and selects chat/tool models. `llm.py` can route vision through configured endpoints. Keep the slice local and opt in to a specific installed Ollama vision model only. At audit time Ollama reported vision and a projector for gemma3:4b (3.4 GB installed). Disk size does not predict peak RAM.
+* `ai/local_brain.py` manages the local server. `llm.py` can route vision through configured endpoints. Keep the slice local and opt in to a specific installed Ollama vision model only. At audit time Ollama reported vision and a projector for gemma3:4b (3.4 GB installed). Disk size does not predict peak RAM.
 
 ## Technology comparison and selection
 

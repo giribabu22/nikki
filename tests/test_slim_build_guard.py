@@ -7,11 +7,18 @@ def _bundle(tmp_path: Path) -> Path:
     dist = tmp_path / "Nikki_Slim"
     (dist / "_internal" / "PySide6").mkdir(parents=True)
     (dist / "Nikki.exe").write_bytes(b"x" * 1024)
+    (dist / "_internal" / "nikki-ctl.exe").write_bytes(b"x")
     return dist
 
 
 def test_clean_slim_bundle_passes(tmp_path):
     assert audit_slim_bundle(_bundle(tmp_path)) == []
+
+
+def test_slim_bundle_without_the_rust_engine_fails(tmp_path):
+    dist = _bundle(tmp_path)
+    (dist / "_internal" / "nikki-ctl.exe").unlink()
+    assert any("nikki-ctl" in e for e in audit_slim_bundle(dist))
 
 
 def test_heavy_package_in_slim_bundle_fails(tmp_path):

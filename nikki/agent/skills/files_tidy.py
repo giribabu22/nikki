@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Optional
 
 from nikki.agent import files
-from nikki.agent.browser_session import AgentError
+from nikki.agent.agent_common import AgentError
 from nikki.automation.file_goal import FileGoal
 
 _DATED_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}_")

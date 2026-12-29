@@ -19,8 +19,7 @@ os.environ["NIKKI_STT_BACKEND"] = "google"
 os.environ["NIKKI_STT_LANGUAGE"] = "en"
 os.environ["NIKKI_STT_DEVICE"] = "cpu"
 os.environ["NIKKI_EMBED_MODEL"] = "off"
-os.environ["NIKKI_AGENT_BROWSER"] = "local"
-os.environ.pop("NIKKI_AGENT_BROWSER_WS", None)
+os.environ["NIKKI_LLM_PROVIDER"] = ""
 atexit.register(shutil.rmtree, _TEST_DATA_DIR, ignore_errors=True)
 
 import sys
@@ -197,6 +196,58 @@ def _no_real_foreground_window(monkeypatch):
     from nikki.agent import window_guard
 
     monkeypatch.setattr(window_guard, "foreground_window", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_desktop_engine(monkeypatch, tmp_path):
+    """No test may start the real Rust engine, which moves the real mouse
+    and types into real windows: it counts as not installed, and tests
+    install their own stand-in with drivers.set_driver."""
+    if "1" in (os.getenv("NIKKI_UI_LIVE_TESTS"), os.getenv("NIKKI_LIVE_E2E")):
+        yield
+        return
+    from nikki.agent import drivers
+
+    monkeypatch.setenv("NIKKI_CTL_PATH", str(tmp_path / "no-nikki-ctl.exe"))
+    drivers.set_driver(None)
+    yield
+    drivers.set_driver(None)
+
+
+class FakeEngine:
+    """Stands in for the Rust engine: records each call and answers from `result`,
+    or raises what `fail` holds for it."""
+    name = "rust"
+    platform = "Windows"
+    available = True
+
+    def __init__(self):
+        from types import SimpleNamespace
+
+        self.calls, self.result, self.fail = [], {}, {}
+        self.client = SimpleNamespace(restart_epoch=0)
+
+    def __getattr__(self, op):
+        if op.startswith("_"):
+            raise AttributeError(op)
+
+        def run(*args, **kwargs):
+            self.calls.append((op, args, kwargs))
+            if op in self.fail:
+                raise self.fail[op]
+            given = self.result.get(op, {})
+            return {"sent": True, "verified": True, **given} if isinstance(given, dict) else given
+
+        return run
+
+
+@pytest.fixture
+def engine(_no_real_desktop_engine):
+    from nikki.agent import drivers
+
+    fake = FakeEngine()
+    drivers.set_driver(fake)
+    return fake
 
 
 @pytest.fixture(autouse=True)

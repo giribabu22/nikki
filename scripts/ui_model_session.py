@@ -109,6 +109,7 @@ tts._LIGHT_VOICE = False
 tts._OMNIVOICE_MISSING = "model session"
 
 from nikki.ai import llm
+from nikki.agent import drivers
 from nikki.automation import commands, ui_automation
 from nikki.core.state import NikkiState
 from nikki.perception import win32_windows
@@ -142,8 +143,8 @@ try:
     explorer = wait_for(lambda: next((w for w in win32_windows.find_windows(FOLDER.lower())
                                       if w.hwnd not in before), None))
     time.sleep(1.5)
-    seeded = ui_automation.type_into_control(form, "notes", f"{VALUE} synthetic note")
-    assert seeded.ok and seeded.verified, seeded
+    seeded = drivers.get_driver().type_into(str(form.hwnd), "notes", f"{VALUE} synthetic note", replace=True)
+    assert seeded.get("verified") is True, seeded
 
     state = NikkiState()
     tts.add_said_listener(state.record_spoken)

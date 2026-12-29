@@ -23,7 +23,6 @@ from nikki.ai import llm
 from nikki.ai.planner import AIPlanner
 from nikki.automation import commands, ui_automation
 from nikki.automation.command_intents import register_all_intents
-from nikki.automation.ui_automation import UIResult
 from nikki.core.state import NikkiState
 from nikki.interaction import tts
 from nikki.perception import win32_windows
@@ -51,7 +50,7 @@ def _tool_call(call_id, name, args):
 
 
 @pytest.fixture
-def world(monkeypatch):
+def world(monkeypatch, engine):
     register_all_intents(commands)
     monkeypatch.setenv("NIKKI_UI_AUTOMATION", "true")
     monkeypatch.delenv("NIKKI_UI_APPS", raising=False)
@@ -85,14 +84,18 @@ def world(monkeypatch):
     def controls_for(win):
         return notepad_controls if win.process == "notepad.exe" else explorer_controls
 
-    monkeypatch.setattr(ui_automation, "list_controls", lambda win, **k: UIResult(
-        True, "listed", True, {"window": win.title, "controls": controls_for(win), "truncated": False}))
-    monkeypatch.setattr(ui_automation, "read_control", lambda win, name=None: UIResult(
-        True, "Read Text editor.", True, {"window": win.title, "value": f"pin is {VALUE}",
-                                          "control": {"name": "Text editor", "control_type": "Document"}}))
-    monkeypatch.setattr(ui_automation, "click_control", lambda win, name, **k: UIResult(
-        True, f"Clicked {name}.", True, {"window": win.title, "title_after": win.title,
-                                         "control": {"name": name, "control_type": "MenuItem"}}))
+    roles = {"Button": "btn", "MenuItem": "menu", "TabItem": "tab", "ListItem": "item", "TreeItem": "item",
+             "Edit": "edit", "Document": "doc", "SplitButton": "ctrl"}
+
+    def observe(hwnd=""):
+        win = EXPLORER if str(hwnd) == str(EXPLORER.hwnd) else NOTEPAD
+        nodes = [{"id": f"e{i}", "name": c["name"], "role": roles[c["control_type"]]}
+                 for i, c in enumerate(controls_for(win))]
+        return SimpleNamespace(window=win.title, hwnd=win.hwnd, elements=nodes,
+                               raw={"window": {"title": win.title, "process": win.process}, "nodes": nodes})
+
+    engine.observe = observe
+    monkeypatch.setattr("nikki.core.permissions.is_granted", lambda _key: True)
 
     sent = []
 
@@ -145,8 +148,6 @@ def test_no_private_content_reaches_any_model_request(world):
     _assert_clean(state.conversation.build_history(), "conversation history")
     _assert_clean(llm._format_context(llm.build_context(state)), "the model's context line")
 
-    everything = json.dumps(world.sent, ensure_ascii=False)
-    assert "(read the text in Notepad aloud)" in everything
     tool_results = [json.loads(m["content"]) for m in world.sent[-1]["messages"] if m.get("role") == "tool"]
     listed = [c["name"] for r in tool_results for c in r.get("result", {}).get("controls", [])]
     assert "File" in listed and "(a tab)" in listed
@@ -163,3 +164,13 @@ def test_the_local_journal_never_stores_a_read_back_value(world):
     assert journal is not None
     entries = json.dumps([(e.kind, e.summary, e.data) for e in journal.recent(200)], ensure_ascii=False)
     assert VALUE not in entries
+
+
+def test_a_desktop_task_never_shows_private_names_to_the_model(world, engine):
+    from nikki.agent.drivers.rust_ctl import _format_snapshot_summary
+
+    notes = _format_snapshot_summary(engine.observe(NOTEPAD.hwnd).raw)
+    folder = _format_snapshot_summary(engine.observe(EXPLORER.hwnd).raw)
+    _assert_clean([notes, folder.replace(FOLDER, "", 1)], "the desktop task's snapshot")
+    assert "(a tab)" in notes and "'File'" in notes
+    assert "budget.xlsx" in folder and "AppData" not in folder

@@ -44,11 +44,6 @@ PACKS: dict[str, Pack] = {
          ("flatbuffers", "25.12.19"), ("attrs", "26.1.0")),
         52, needs=("camera",),
     ),
-    "browser": Pack(
-        "browser", "Browser control", "music, meetings and web tasks in your browser",
-        ("playwright",), (("playwright", "1.65.2"), ("greenlet", "3.1.1"), ("pyee", "12.0.0")),
-        43,
-    ),
 }
 
 _lock = threading.Lock()
@@ -173,20 +168,3 @@ def install(name: str, progress: Callable[[str], None] | None = None, opener=Non
         if not installed(name):
             return False, f"{PACKS[name].title} downloaded but can't be loaded on this PC."
         return True, f"{PACKS[name].title} is ready."
-
-
-
-def ensure(name: str, notify: Callable[[str, str], None] | None = None) -> None:
-    """Install the pack now if it is missing, for features the user already
-    allowed (browser control needs the browser permission). Raises
-    RuntimeError with a readable reason when it can't be had."""
-    if installed(name):
-        return
-    pack = PACKS[name]
-    if notify is not None:
-        notify(f"Getting {pack.title}", f"One-time download of about {download_mb(name)} MB.")
-    ok, message = install(name)
-    if notify is not None:
-        notify(pack.title, message)
-    if not ok:
-        raise RuntimeError(message)

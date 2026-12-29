@@ -51,32 +51,34 @@ Windows build (`packaging/nikki.spec`) explicitly excludes `phonemizer` and
 `espeakng_loader` so the distributed installer remains under MIT terms.
 Without them installed, Nikki automatically falls back to Windows' built-in voice.
 
-## Native computer-control sidecar (`native/nikki-ctl`, optional)
+## Native computer-control sidecar (`native/nikki-ctl`)
 
 - `native/Cargo.toml` is a clean-room, MIT-licensed Nikki-owned Rust workspace
   consisting of five workspace crates (`nikki-ctl`, `nikki-uia`,
   `nikki-desktop`, `nikki-browser`, and `nikki-vision`). It links **zero**
   BUADive crates and **zero** `arboard`/`tiny-skia`/`fontdue`/`rune`
   dependencies.
-- **Transitive Windows Cargo dependencies (54 reachable packages via
-  `native/Cargo.lock`, all permissive):**
-  - 42 `MIT` / `MIT OR Apache-2.0` / `Apache-2.0 OR MIT` (including the 5
-    Nikki workspace crates)
+  - Design-reference note: architectural concepts for Windows UIA/desktop
+    control were informed by prior comparison against `AliSharjeell/BUADive`
+    (MIT-declared upstream; no upstream crates or source files are bundled
+    here).
+- **Transitive Windows Cargo dependencies (51 unique reachable packages:
+  46 external + 5 workspace `nikki-*`, verified via
+  `cargo tree --manifest-path native/Cargo.toml --target x86_64-pc-windows-msvc -e normal,build`,
+  all permissive):**
+  - 40 `MIT` / `MIT OR Apache-2.0` / `Apache-2.0 OR MIT` (9 `MIT`, 29 `MIT OR Apache-2.0`,
+    2 `Apache-2.0 OR MIT`; includes the 5 Nikki workspace crates)
   - 8 `MIT`/`Apache-2.0`/`Zlib`/`0BSD`/`Unlicense` disjunctive crates
     (`adler2@2.0.1`, `bytemuck@1.25.2`, `byteorder-lite@0.1.0`,
     `memchr@2.8.4`, `miniz_oxide@0.8.9`, `miniz_oxide@0.9.1`,
     `zune-core@0.5.6`, `zune-jpeg@0.5.19`)
-  - `zlib-rs@0.6.10` (`Zlib`, via `image` PNG support)
-  - `moxcms@0.8.2`, `pxfm@0.2.5` (`BSD-3-Clause OR Apache-2.0`, via `image`)
-  - `unicode-ident@1.0.27` (`(MIT OR Apache-2.0) AND Unicode-3.0`, build-time
+  - 2 `BSD-3-Clause OR Apache-2.0` crates (`moxcms@0.8.2`, `pxfm@0.2.5`, via `image`)
+  - 1 `(MIT OR Apache-2.0) AND Unicode-3.0` crate (`unicode-ident@1.0.27`, build-time
     proc-macro dependency)
-- **Optional bundling:** On Windows, `packaging/nikki.spec` includes
-  `nikki.agent.drivers.rust_ctl` in `hiddenimports` and appends the release
-  `nikki-ctl.exe` binary to `binaries` **only** when `NIKKI_BUNDLE_CTL=1` is
-  explicitly set and the binary exists at build time. PyInstaller builds
-  succeed without it, and Nikki continues operating with its Python
-  `WindowsDriver` when absent (default `NIKKI_COMPUTER_BACKEND=python`).
-  Before setting `NIKKI_BUNDLE_CTL=1` for public releases, retain the required
-  permissive crate notices (e.g. `Zlib` for `zlib-rs`, chosen `BSD-3-Clause` or
-  `Apache-2.0` text for `moxcms`/`pxfm`, and `MIT`/`Apache-2.0` notices) and
-  complete binary signing.
+- **Bundling:** On Windows, `packaging/nikki.spec` and `packaging/nikki_slim.spec`
+  always include `nikki-ctl.exe`, because it is Nikki's only desktop and browser
+  engine there; a build stops when the binary is missing.
+  For public releases, retain the required
+  permissive crate notices (e.g. chosen `BSD-3-Clause` or `Apache-2.0` text for
+  `moxcms`/`pxfm`, `Unicode-3.0` for `unicode-ident`, and `MIT`/`Apache-2.0`
+  notices) and complete binary signing.

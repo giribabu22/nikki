@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from nikki.agent.adapters import LOCAL_SCHEMAS, OVERLAY_SCHEMAS as ADAPTERS_OVERLAY_SCHEMAS, OverlayAdapter as AdaptersOverlayAdapter
+from nikki.agent.adapters import LOCAL_SCHEMAS, OVERLAY_SCHEMAS as ADAPTERS_OVERLAY_SCHEMAS
 from nikki.agent.overlay_tools import OVERLAY_SCHEMAS, OverlayAdapter
 from nikki.agent.schemas import AgentAction
 
@@ -27,7 +27,6 @@ def test_overlay_schemas_and_exports():
     }
     assert set(OVERLAY_SCHEMAS) == expected
     assert ADAPTERS_OVERLAY_SCHEMAS is OVERLAY_SCHEMAS
-    assert AdaptersOverlayAdapter is OverlayAdapter
     assert expected <= set(LOCAL_SCHEMAS)
 
     adapter = OverlayAdapter()
@@ -175,12 +174,12 @@ def test_overlay_style_clear_close_and_disabled_gate(monkeypatch):
 
 @pytest.mark.parametrize("tool,args,expected_error", [
     ("overlay_unknown", {}, "unknown_tool"),
-    ("overlay_circle", {"x": -1, "y": 10}, "invalid_coords"),
+    ("overlay_circle", {"x": -100001, "y": 10}, "invalid_coords"),
     ("overlay_circle", {"x": True, "y": 10}, "invalid_coords"),
-    ("overlay_circle", {"x": 10, "y": 10001}, "invalid_coords"),
+    ("overlay_circle", {"x": 10, "y": 100001}, "invalid_coords"),
     ("overlay_circle", {"x": 10, "y": 20, "radius": 0}, "invalid_args"),
     ("overlay_circle", {"x": 10, "y": 20, "color": "red"}, "invalid_color"),
-    ("overlay_arrow", {"x1": 0, "y1": 0, "x2": -5, "y2": 10}, "invalid_coords"),
+    ("overlay_arrow", {"x1": 0, "y1": 0, "x2": -100005, "y2": 10}, "invalid_coords"),
     ("overlay_pointer", {"x": "bad", "y": 10}, "invalid_coords"),
     ("overlay_checklist", {"items": []}, "invalid_args"),
     ("overlay_checklist", {"items": [""]}, "invalid_args"),

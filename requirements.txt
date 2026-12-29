@@ -72,11 +72,6 @@ pycaw==20240210; sys_platform == "win32"
 # winrt-Windows.UI.Notifications.Management
 # winrt-Windows.Foundation
 
-# Browser automation for the handful of flows that genuinely need clicking
-# (YouTube Music play, Google Meet join, book search).
-# Manages its own browser binary -- no chromedriver to download/match versions.
-playwright==1.65.2
-
 # Face-gate (LBPH via opencv-contrib, not the dlib-based face_recognition
 # package -- avoids a CMake/C++ build on Windows). Hand-gesture control
 # (mediapipe) is an optional extra below.

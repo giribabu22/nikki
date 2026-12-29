@@ -978,9 +978,9 @@ def create_app(
             raw = health_getter()
             payload = dict(raw) if isinstance(raw, Mapping) else {"ok": True}
         else:
-            from nikki.ai import smol_brain
+            from nikki.ai import ollama_client
 
-            payload = {"ok": True, "runtime": smol_brain.runtime_summary()}
+            payload = {"ok": True, "runtime": ollama_client.runtime_summary()}
         if "lifecycle" not in payload:
             payload["lifecycle"] = _lifecycle_health(lifecycle_getter)
         return payload

@@ -5,7 +5,7 @@ import pytest
 from nikki.agent.approvals import ApprovalBroker
 from nikki.agent.policy_file import AgentPolicy
 from nikki.agent.store import AgentStore
-from nikki.agent.task_runner import StepChoice, TaskRunner
+from nikki.agent.task_runner import TaskRunner
 from test_agent_task_runner import FakeBrowser, Script, call, finish, run
 
 pytestmark = pytest.mark.usefixtures("web_task_permission")

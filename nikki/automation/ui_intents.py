@@ -128,25 +128,18 @@ def _matcher(parse: Callable[[str], dict[str, Any] | None]) -> Callable[[str], d
 
 
 def _rust_driver():
-    """Return the active RustControlDriver when NIKKI_COMPUTER_BACKEND=native, else None."""
+    """The Rust desktop engine. Off Windows it is a stand-in that refuses every action."""
     from nikki.agent import drivers
 
-    drv = drivers.get_driver()
-    if getattr(drv, "name", "") == "rust":
-        return drv
-    return None
+    return drivers.get_driver()
 
 
 def _not_ready() -> str | None:
     if not ui_automation.enabled():
         return OFF_MESSAGE
     drv = _rust_driver()
-    if drv is not None:
-        if not getattr(drv, "available", False):
-            return "The native Rust desktop engine (nikki-ctl.exe) is not available."
-        return None
-    if not ui_automation.available():
-        return MISSING_MESSAGE
+    if not getattr(drv, "available", False):
+        return "The native Rust desktop engine (nikki-ctl.exe) is not available."
     return None
 
 
@@ -259,32 +252,29 @@ def _list_speech(win: WindowInfo, res: ui_automation.UIResult) -> str:
 def _handle_list(state, text, source="voice", **_kw):
     def act(win, parsed):
         drv = _rust_driver()
-        if drv is not None:
-            blocked = ui_policy.check(win, read_only=True)
-            if blocked is not None:
-                res = ui_automation.UIResult(False, blocked[1], False, {"error": blocked[0], "controls": []})
-                return res, res.message, {"count": 0}
-            try:
-                obs = drv.observe(str(win.hwnd))
-                controls = [
-                    {
-                        "name": str(el.get("name") or ""),
-                        "control_type": str(el.get("role") or ""),
-                        "automation_id": str(el.get("automation_id") or ""),
-                        "is_protected": bool(el.get("is_protected")),
-                    }
-                    for el in (obs.elements or [])
-                ]
-                res = ui_automation.UIResult(
-                    True, "Listed controls.", True, {"window": obs.window or win.title, "controls": controls}
-                )
-            except Exception as exc:
-                res = ui_automation.UIResult(
-                    False, f"I couldn't inspect {ui_policy.app_label(win)} ({exc}).", False,
-                    {"error": getattr(exc, "code", type(exc).__name__), "controls": []},
-                )
-            return res, _list_speech(win, res), {"count": len(res.data.get("controls", []))}
-        res = ui_automation.list_controls(win)
+        blocked = ui_policy.check(win, read_only=True)
+        if blocked is not None:
+            res = ui_automation.UIResult(False, blocked[1], False, {"error": blocked[0], "controls": []})
+            return res, res.message, {"count": 0}
+        try:
+            obs = drv.observe(str(win.hwnd))
+            controls = [
+                {
+                    "name": str(el.get("name") or ""),
+                    "control_type": ui_policy.control_type(str(el.get("role") or "")),
+                    "automation_id": str(el.get("automation_id") or ""),
+                    "is_protected": bool(el.get("is_protected")),
+                }
+                for el in (obs.elements or [])
+            ]
+            res = ui_automation.UIResult(
+                True, "Listed controls.", True, {"window": obs.window or win.title, "controls": controls}
+            )
+        except Exception as exc:
+            res = ui_automation.UIResult(
+                False, f"I couldn't inspect {ui_policy.app_label(win)} ({exc}).", False,
+                {"error": getattr(exc, "code", type(exc).__name__), "controls": []},
+            )
         return res, _list_speech(win, res), {"count": len(res.data.get("controls", []))}
 
     return _run("UI_LIST_CONTROLS", state, text, source, parse_list, act)
@@ -292,29 +282,17 @@ def _handle_list(state, text, source="voice", **_kw):
 
 def _handle_read(state, text, source="voice", **_kw):
     def act(win, parsed):
-        drv = _rust_driver()
-        if drv is not None:
-            blocked = ui_policy.check(win, read_only=True)
-            if blocked is not None:
-                res = ui_automation.UIResult(False, blocked[1], False, {"error": blocked[0]})
-                return res, res.message, {"control": "", "chars": 0}
-            res = ui_automation.UIResult(
-                False,
-                "Reading raw field text isn't exposed by the privacy-hardened native Rust engine.",
-                False,
-                {"error": "not_supported"},
-            )
+        blocked = ui_policy.check(win, read_only=True)
+        if blocked is not None:
+            res = ui_automation.UIResult(False, blocked[1], False, {"error": blocked[0]})
             return res, res.message, {"control": "", "chars": 0}
-        res = ui_automation.read_control(win, parsed["target"])
-        value = res.data.get("value", "")
-        if not res.ok or not value:
-            speech = res.message
-        else:
-            label = parsed["target"] or ui_policy.app_label(win)
-            more = " ...and there's more." if len(value) > 300 or res.data.get("truncated") else ""
-            speech = f"{label} says: {value[:300]}{more}"
-        recorded = f"(read {parsed['target'] or 'the text'} in {ui_policy.app_label(win)} aloud)"
-        return res, speech, {"control": _control_name(res), "chars": len(value), "_record_as": recorded}
+        res = ui_automation.UIResult(
+            False,
+            "I can't read a field's raw text aloud; that stays private.",
+            False,
+            {"error": "not_supported"},
+        )
+        return res, res.message, {"control": "", "chars": 0}
 
     return _run("UI_READ_CONTROL", state, text, source, parse_read, act)
 
@@ -323,26 +301,24 @@ def _handle_click(state, text, source="voice", match_info=None, **_kw):
     def act(win, parsed):
         target = parsed["target"]
         drv = _rust_driver()
-        if drv is not None:
-            blocked = ui_policy.check(win)
-            if blocked is not None:
-                res = ui_automation.UIResult(False, blocked[1], False, {"error": blocked[0]})
-                return res, res.message, {"control": ""}
-            try:
-                out = drv.click_control(str(win.hwnd), target)
-                ctrl_name = str(out.get("control") or target)
-                verified = out.get("verified") is True
-                res = ui_automation.UIResult(
-                    True, f"Clicked {ctrl_name} in {ui_policy.app_label(win)}.", verified,
-                    {"control": {"name": ctrl_name}, "window": out.get("window", win.title)},
-                )
-            except Exception as exc:
-                res = ui_automation.UIResult(
-                    False, f"I couldn't click {target} in {ui_policy.app_label(win)} ({exc}).", False,
-                    {"error": getattr(exc, "code", type(exc).__name__)},
-                )
-            return res, res.message, {"control": _control_name(res)}
-        res = ui_automation.click_control(win, target, allow_destructive=ui_policy.is_destructive(target))
+        blocked = ui_policy.check(win)
+        if blocked is not None:
+            res = ui_automation.UIResult(False, blocked[1], False, {"error": blocked[0]})
+            return res, res.message, {"control": ""}
+        try:
+            out = drv.click_control(str(win.hwnd), target)
+            ctrl_name = str(out.get("control") or target)
+            verified = out.get("verified") is True
+            res = ui_automation.UIResult(
+                True, f"Clicked {ctrl_name} in {ui_policy.app_label(win)}." if verified
+                else f"I clicked {ctrl_name} in {ui_policy.app_label(win)}, but I couldn't confirm it worked.", verified,
+                {"control": {"name": ctrl_name}, "window": out.get("window", win.title)},
+            )
+        except Exception as exc:
+            res = ui_automation.UIResult(
+                False, f"I couldn't click {target} in {ui_policy.app_label(win)} ({exc}).", False,
+                {"error": getattr(exc, "code", type(exc).__name__)},
+            )
         return res, res.message, {"control": _control_name(res)}
 
     return _run("UI_CLICK_CONTROL", state, text, source, parse_click, act, action_name="ui_click",
@@ -352,32 +328,26 @@ def _handle_click(state, text, source="voice", match_info=None, **_kw):
 def _handle_type(state, text, source="voice", match_info=None, **_kw):
     def act(win, parsed):
         drv = _rust_driver()
-        if drv is not None:
-            blocked = ui_policy.check(win)
-            if blocked is not None:
-                res = ui_automation.UIResult(False, blocked[1], False, {"error": blocked[0]})
-                return res, res.message, {"control": "", "chars": len(parsed["text"]), "replace": parsed["replace"]}
-            try:
-                out = drv.type_into(str(win.hwnd), parsed["target"] or "", parsed["text"], replace=parsed["replace"])
-                ctrl_name = str(out.get("control") or parsed["target"] or "")
-                verified = out.get("verified") is True
-                res = ui_automation.UIResult(
-                    True, f"Typed into {ctrl_name or ui_policy.app_label(win)}.", verified,
-                    {"control": {"name": ctrl_name}},
-                )
-            except Exception as exc:
-                code = getattr(exc, "code", type(exc).__name__)
-                err_key = "has_text" if code == "value_exists" else code
-                res = ui_automation.UIResult(
-                    False, f"I couldn't type into {ui_policy.app_label(win)} ({exc}).", False,
-                    {"error": err_key},
-                )
-            speech = res.message
-            if res.data.get("error") == "has_text":
-                speech += f' Say "replace the text in {parsed["window"]} with ..." if that\'s what you want.'
-            return res, speech, {"control": _control_name(res), "chars": len(parsed["text"]),
-                                 "replace": parsed["replace"]}
-        res = ui_automation.type_into_control(win, parsed["target"], parsed["text"], replace=parsed["replace"])
+        blocked = ui_policy.check(win)
+        if blocked is not None:
+            res = ui_automation.UIResult(False, blocked[1], False, {"error": blocked[0]})
+            return res, res.message, {"control": "", "chars": len(parsed["text"]), "replace": parsed["replace"]}
+        try:
+            out = drv.type_into(str(win.hwnd), parsed["target"] or "", parsed["text"], replace=parsed["replace"])
+            ctrl_name = str(out.get("control") or parsed["target"] or "")
+            verified = out.get("verified") is True
+            res = ui_automation.UIResult(
+                True, f"Typed into {ctrl_name or ui_policy.app_label(win)}." if verified
+                else f"I sent the text to {ctrl_name or ui_policy.app_label(win)}, but I couldn't confirm it arrived.", verified,
+                {"control": {"name": ctrl_name}},
+            )
+        except Exception as exc:
+            code = getattr(exc, "code", type(exc).__name__)
+            err_key = "has_text" if code == "value_exists" else code
+            res = ui_automation.UIResult(
+                False, f"I couldn't type into {ui_policy.app_label(win)} ({exc}).", False,
+                {"error": err_key},
+            )
         speech = res.message
         if res.data.get("error") == "has_text":
             speech += f' Say "replace the text in {parsed["window"]} with ..." if that\'s what you want.'

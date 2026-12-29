@@ -56,7 +56,7 @@ def test_apps_and_hybrid_goals_parse():
 
 def test_control_decouples_files_and_apps_from_browser_agent(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    from nikki.agent import approvals, control, store as store_mod, task_runner
+    from nikki.agent import approvals, control, task_runner
     from nikki.agent.approvals import ApprovalBroker
     from nikki.agent.policy_file import AgentPolicy
     from nikki.agent.store import AgentStore

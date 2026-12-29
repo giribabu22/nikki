@@ -61,7 +61,6 @@ hiddenimports = [
     "sounddevice",
     "litert_lm",
     "onnxruntime",
-    "playwright",
     "psutil",
     "pyperclip",
     "requests",
@@ -74,7 +73,6 @@ hiddenimports = [
     "pyautogui",
     "mcp",
     "mcp.client.stdio",
-    "nikki.core.mcp.servers.agent_browser_server",
     "nikki.agent.control",
     "nikki.agent.skills.research",
     "nikki.ui.ui_agent_approval",
@@ -107,11 +105,10 @@ if sys.platform == "win32":
         "nikki.core.mcp.servers.windows_automation_server",
         "nikki.agent.drivers.rust_ctl",
     ]
-    # Opt-in bundling for the clean-room MIT Nikki workspace sidecar (see THIRD_PARTY_NOTICES.md).
-    # Set NIKKI_BUNDLE_CTL=1 to include nikki-ctl.exe in a build.
     _nikki_ctl_exe = ROOT / "native" / "target" / "release" / "nikki-ctl.exe"
-    if os.environ.get("NIKKI_BUNDLE_CTL", "").strip() == "1" and _nikki_ctl_exe.is_file():
-        binaries.append((str(_nikki_ctl_exe), "."))
+    if not _nikki_ctl_exe.is_file():
+        raise SystemExit(f"{_nikki_ctl_exe} is missing: run 'cargo build --release -p nikki-ctl' in the native folder")
+    binaries.append((str(_nikki_ctl_exe), "."))
 
 excludes = [
     "phonemizer",

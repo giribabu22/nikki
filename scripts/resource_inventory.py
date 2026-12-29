@@ -29,7 +29,6 @@ DEFAULT_PACKAGES: tuple[str, ...] = (
     "omnivoice",
     "ultralytics",
     "litert-lm-api",
-    "playwright",
     "PySide6",
     "fastapi",
     "uvicorn",
@@ -102,15 +101,6 @@ def _default_cache_dirs(repo_root: Path = REPO_ROOT) -> list[tuple[str, Path]]:
     torch_env = os.getenv("TORCH_HOME", "").strip()
     torch_dir = Path(torch_env) if torch_env else home / ".cache" / "torch"
 
-    pw_env = os.getenv("PLAYWRIGHT_BROWSERS_PATH", "").strip()
-    if pw_env and pw_env != "0":
-        pw_dir = Path(pw_env)
-    elif sys.platform == "win32":
-        local_app = os.getenv("LOCALAPPDATA", "").strip()
-        pw_dir = (Path(local_app) if local_app else home / "AppData" / "Local") / "ms-playwright"
-    else:
-        pw_dir = home / ".cache" / "ms-playwright"
-
     return [
         ("nikki_models", data_dir / "models"),
         ("nikki_kokoro", data_dir / "models" / "kokoro"),
@@ -118,7 +108,6 @@ def _default_cache_dirs(repo_root: Path = REPO_ROOT) -> list[tuple[str, Path]]:
         ("huggingface_hub", hf_hub),
         ("whisper_cache", home / ".cache" / "whisper"),
         ("torch_cache", torch_dir),
-        ("playwright_browsers", pw_dir),
     ]
 
 

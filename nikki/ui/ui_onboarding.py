@@ -43,7 +43,6 @@ OLLAMA_DOWNLOAD_URL = "https://ollama.com/download"
 
 BRAIN_READY = "ready"
 BRAIN_LOADING = "loading"
-BRAIN_INSTALLED_OFF = "installed_off"
 BRAIN_NONE = "none"
 
 ACCESS_KEYS = ("win_control", "browser_tabs", "personal_info", "screen_inspection", "network_lookup")
@@ -89,22 +88,30 @@ def mark_onboarded(marker: Path | None = None) -> None:
 def brain_state() -> tuple[str, str]:
     """Which AI brain Nikki can reach right now, as (state, plain-words
     line). Makes a short local network check, so call it off the UI thread."""
-    from nikki.ai import llm, local_brain, ollama_manager
+    from nikki.ai import cli_brain, llm, local_brain, ollama_client
 
+    signed_in = cli_brain.selected()
+    if signed_in is not None and cli_brain.ready():
+        return BRAIN_READY, f"Talking through your {signed_in.label} sign-in."
     if local_brain.enabled():
         if local_brain.ready():
             return BRAIN_READY, "Her on-device brain is running. Everything works, fully private."
         return BRAIN_LOADING, "Her on-device brain is still loading. Give it a minute; basic mode works meanwhile."
     url = os.getenv("NIKKI_LLM_BASE_URL", "").strip()
-    if url and ollama_manager.is_ollama_url(url):
+    if url and ollama_client.is_ollama_url(url):
         base = url.replace("/v1", "").rstrip("/")
-        if ollama_manager.is_running(base):
+        if ollama_client.is_running(base):
             return BRAIN_READY, "Connected to Ollama on this PC. Everything works, fully private."
-        if ollama_manager.is_installed():
-            return BRAIN_INSTALLED_OFF, "Ollama is installed but not running. Start it below to switch the brain on."
-        return BRAIN_NONE, "No AI brain is installed yet, so Nikki runs in basic mode."
+        return BRAIN_NONE, "Ollama isn't running. Open the Ollama app, then check again. Until then Nikki runs in basic mode."
     if llm.available():
-        return BRAIN_READY, "Connected to a cloud AI brain with your API key."
+        from nikki.ai import provider_auth
+
+        spec = provider_auth.active_provider_spec()
+        if spec.kind == "local":
+            return BRAIN_READY, f"Connected to {spec.label} on this PC. Everything works, fully private."
+        _key, src = provider_auth.resolve_api_key_with_source(spec.base_url, slug=spec.slug)
+        via = f" ({src})" if src else ""
+        return BRAIN_READY, f"Connected to {spec.label}{via}."
     return BRAIN_NONE, "No AI brain is connected yet, so Nikki runs in basic mode."
 
 
@@ -144,7 +151,6 @@ def _ask_with_popup(parent: QWidget, title: str, text: str,
 class _Signals(QObject):
     mic_tested = Signal(str)
     brain_checked = Signal(str, str)
-    ollama_started = Signal(bool, str)
 
 
 _STYLE = (
@@ -205,7 +211,6 @@ class OnboardingWizard(QDialog):
 
         self._signals.mic_tested.connect(self._on_mic_tested)
         self._signals.brain_checked.connect(self._on_brain_checked)
-        self._signals.ollama_started.connect(self._on_ollama_started)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 18, 22, 18)
@@ -412,10 +417,6 @@ class OnboardingWizard(QDialog):
             advice.setStyleSheet(_WARN)
             cl.addWidget(advice)
         row = QHBoxLayout()
-        self._ollama_start_btn = QPushButton("▶ Start Ollama")
-        self._ollama_start_btn.clicked.connect(self._on_start_ollama)
-        self._ollama_start_btn.hide()
-        row.addWidget(self._ollama_start_btn)
         self._ollama_get_btn = QPushButton("⬇ Get Ollama (free, private)")
         self._ollama_get_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(OLLAMA_DOWNLOAD_URL)))
         self._ollama_get_btn.setVisible(not self._low_ram)
@@ -693,34 +694,10 @@ class OnboardingWizard(QDialog):
         threading.Thread(target=run, name="onboarding-brain-check", daemon=True).start()
 
     def _on_brain_checked(self, state: str, line: str) -> None:
-        icon = {BRAIN_READY: "🟢", BRAIN_LOADING: "🟡", BRAIN_INSTALLED_OFF: "🟠"}.get(state, "⚪")
+        icon = {BRAIN_READY: "🟢", BRAIN_LOADING: "🟡"}.get(state, "⚪")
         self._brain_lbl.setText(f"{icon}  {line}")
         self._brain_lbl.setStyleSheet(_OK if state == BRAIN_READY else _WARN)
-        self._ollama_start_btn.setVisible(state == BRAIN_INSTALLED_OFF)
         self._ollama_get_btn.setVisible(state == BRAIN_NONE and not self._low_ram)
-
-    def _on_start_ollama(self) -> None:
-        self._ollama_start_btn.setEnabled(False)
-        self._brain_lbl.setText("Starting Ollama…")
-
-        def run() -> None:
-            from nikki.ai import ollama_manager
-
-            try:
-                ok, msg = ollama_manager.start_ollama()
-            except Exception as exc:
-                ok, msg = False, str(exc)
-            self._signals.ollama_started.emit(ok, msg)
-
-        threading.Thread(target=run, name="onboarding-ollama-start", daemon=True).start()
-
-    def _on_ollama_started(self, ok: bool, msg: str) -> None:
-        self._ollama_start_btn.setEnabled(True)
-        if ok:
-            self._check_brain()
-        else:
-            self._brain_lbl.setText(f"❌ Couldn't start Ollama: {msg}")
-            self._brain_lbl.setStyleSheet(_BAD)
 
     def _on_add_key(self) -> None:
         if self._open_setup is not None:

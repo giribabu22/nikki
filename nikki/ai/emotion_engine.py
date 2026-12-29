@@ -33,7 +33,7 @@ context comes from the existing stores through `context_fn` -- this module
 keeps no memory of its own beyond the last few causes.
 
 Pure and Qt-free: the bus is only touched by subscribe_to, and listeners
-(BrowserWorker republishes each update as "emotion_update") are called on
+(CommandWorker republishes each update as "emotion_update") are called on
 whatever thread caused it, outside the lock. They hear every reaction --
 including a refresh of the same mood, and a cue that was too weak to change
 the feeling (`acknowledged`), so the body can still answer a hello while

@@ -1,21 +1,19 @@
 """Regression tests for Nikki x BUADive Python security remediation (F-01..F-14)."""
 from __future__ import annotations
 
-import os
 from types import SimpleNamespace
 
 import pytest
 
-from nikki.agent import apps, approvals, drivers, policy_file, window_guard
+from nikki.agent import approvals, drivers, policy_file, window_guard
 from nikki.agent.adapters import WindowsAdapter
-from nikki.agent.browser_session import AgentError
+from nikki.agent.agent_common import AgentError
 from nikki.agent.drivers.rust_ctl import RustControlDriver
 from nikki.agent.policy import classify
 from nikki.agent.policy_file import AgentPolicy
 from nikki.agent.schemas import AgentAction
 from nikki.agent.task_runner import TaskRunner
-from nikki.perception import proactive_vision, win32_windows
-from nikki.perception.win32_windows import WindowInfo
+from nikki.perception import proactive_vision
 
 
 # --- F-01: Sensitive/admin/shell/password-manager app_open blocklist ---
@@ -259,91 +257,6 @@ def test_f05_rust_driver_rejects_partial_expected_target():
 
 # --- F-07: Clipboard owner and sequence-number checks ---
 
-def test_f07_clipboard_read_blocks_protected_owner_and_sequence_race(monkeypatch):
-    import pyperclip
-
-    monkeypatch.setattr(os, "name", "nt")
-    monkeypatch.setattr(window_guard, "inspect_foreground", lambda block_private=True: window_guard.SensitiveStatus(sensitive=False, blocked=False))
-    paste_called = []
-    monkeypatch.setattr(pyperclip, "paste", lambda: paste_called.append(True) or "SUPER_SECRET")
-
-    # Protected owner (Bitwarden) blocks before calling paste().
-    monkeypatch.setattr(apps, "_clipboard_sequence_number", lambda: 10)
-    monkeypatch.setattr(apps, "_clipboard_owner_window", lambda: WindowInfo(5, "Vault", "bitwarden.exe", 555, "Chrome_WidgetWin_1", False))
-    with pytest.raises(AgentError) as exc_own:
-        apps.clipboard_read()
-    assert exc_own.value.code == "blocked_window"
-    assert paste_called == []
-
-    # Unverified/null owner blocks before calling paste().
-    monkeypatch.setattr(apps, "_clipboard_owner_window", lambda: window_guard._unreadable_window())
-    with pytest.raises(AgentError) as exc_null:
-        apps.clipboard_read()
-    assert exc_null.value.code == "blocked_window"
-    assert paste_called == []
-
-    # Sequence change during read discards content and raises blocked_window.
-    seqs = iter([10, 11])
-    monkeypatch.setattr(apps, "_clipboard_sequence_number", lambda: next(seqs))
-    monkeypatch.setattr(apps, "_clipboard_owner_window", lambda: WindowInfo(6, "notes.txt - Notepad", "notepad.exe", 666, "Notepad", False))
-    with pytest.raises(AgentError) as exc_race:
-        apps.clipboard_read()
-    assert exc_race.value.code == "blocked_window"
-
-
-def test_f07_clipboard_write_skips_readback_on_sequence_change_or_foreign_owner(monkeypatch):
-    import pyperclip
-
-    monkeypatch.setattr(os, "name", "nt")
-    monkeypatch.setattr(window_guard, "inspect_foreground", lambda block_private=True: window_guard.SensitiveStatus(sensitive=False, blocked=False))
-    monkeypatch.setattr(pyperclip, "copy", lambda s: None)
-    paste_called = []
-    monkeypatch.setattr(pyperclip, "paste", lambda: paste_called.append(True) or "FOREIGN_SECRET")
-
-    # (a) NULL / unreadable owner (hwnd == 0, pid == 0) skips paste() and returns verified=False.
-    seqs = iter([5, 6, 6])
-    monkeypatch.setattr(apps, "_clipboard_sequence_number", lambda: next(seqs))
-    monkeypatch.setattr(apps, "_clipboard_owner_window", lambda: window_guard._unreadable_window())
-    res_null = apps.clipboard_write("hello")
-    assert res_null == {"length": 5, "verified": False}
-    assert paste_called == []
-
-    # (b) owner.pid == 0, foreign PID, or protected owner skips paste() and returns verified=False.
-    for owner in (
-        WindowInfo(9, "Notes", "notepad.exe", 0, "Notepad", False),
-        WindowInfo(9, "Notes", "notepad.exe", os.getpid() + 123, "Notepad", False),
-        WindowInfo(9, "Private - InPrivate", "msedge.exe", os.getpid() + 999, "Chrome_WidgetWin_1", False),
-    ):
-        seqs = iter([5, 6, 6])
-        monkeypatch.setattr(apps, "_clipboard_sequence_number", lambda s=seqs: next(s))
-        monkeypatch.setattr(apps, "_clipboard_owner_window", lambda o=owner: o)
-        res_own = apps.clipboard_write("hello")
-        assert res_own == {"length": 5, "verified": False}
-        assert paste_called == []
-
-    # (c) seq_after == seq_before skips paste() and returns verified=False.
-    monkeypatch.setattr(apps, "_clipboard_sequence_number", lambda: 5)
-    monkeypatch.setattr(apps, "_clipboard_owner_window", lambda: WindowInfo(9, "Nikki", "python.exe", os.getpid(), "Static", False))
-    res_same = apps.clipboard_write("hello")
-    assert res_same == {"length": 5, "verified": False}
-    assert paste_called == []
-
-    # (d) Sequence change before read-back skips paste().
-    seqs = iter([5, 6, 7])
-    monkeypatch.setattr(apps, "_clipboard_sequence_number", lambda: next(seqs))
-    monkeypatch.setattr(apps, "_clipboard_owner_window", lambda: WindowInfo(9, "Nikki", "python.exe", os.getpid(), "Static", False))
-    res_seq = apps.clipboard_write("hello")
-    assert res_seq == {"length": 5, "verified": False}
-    assert paste_called == []
-
-    # (e) Sequence change AFTER read-back discards read-back and returns verified=False.
-    seqs = iter([5, 6, 6, 7])
-    monkeypatch.setattr(apps, "_clipboard_sequence_number", lambda: next(seqs))
-    monkeypatch.setattr(apps, "_clipboard_owner_window", lambda: WindowInfo(9, "Nikki", "python.exe", os.getpid(), "Static", False))
-    res_post = apps.clipboard_write("hello")
-    assert res_post == {"length": 5, "verified": False}
-
-
 # --- F-08: window_manage requires approval under desktop_needs_approval=True ---
 
 def test_f08_window_manage_focus_requires_approval_when_strict():
@@ -388,20 +301,6 @@ def test_f09_verify_control_target_fails_closed_and_blocks_cross_window_name(mon
 
 # --- F-13: _ocr_fallback and proactive_vision._grab fail closed ---
 
-def test_f13_ocr_fallback_skips_screen_inspector_when_protected_in_view(monkeypatch):
-    from nikki.perception import ocr, screen_inspector
-
-    win = WindowInfo(11, "notes.txt - Notepad", "notepad.exe", 888, "Notepad", False)
-    monkeypatch.setattr(win32_windows, "visible_rect", lambda hwnd: (0, 0, 500, 400))
-    monkeypatch.setattr(apps, "_protected_in_view", lambda w, rect: True)
-    monkeypatch.setattr(ocr, "available", lambda: True)
-    inspected = []
-    monkeypatch.setattr(screen_inspector, "inspect_screen", lambda: inspected.append(True))
-
-    assert apps._ocr_fallback("Notepad", win) == ""
-    assert inspected == []
-
-
 def test_f13_proactive_vision_grab_returns_none_without_work_window(monkeypatch):
     from nikki.perception import capture
 
@@ -412,18 +311,6 @@ def test_f13_proactive_vision_grab_returns_none_without_work_window(monkeypatch)
 
 
 # --- F-14: _default_windows_backend never auto-selects debug/any exe ---
-
-def test_f14_default_windows_backend_is_always_python(monkeypatch, tmp_path):
-    from nikki.agent.drivers import rust_ctl
-
-    fake_debug = tmp_path / "target" / "debug" / "nikki-ctl.exe"
-    fake_debug.parent.mkdir(parents=True)
-    fake_debug.write_bytes(b"")
-    monkeypatch.delenv(drivers.BACKEND_ENV, raising=False)
-    monkeypatch.setattr(rust_ctl, "default_sidecar_path", lambda: fake_debug)
-    assert drivers._default_windows_backend() == "python"
-    assert drivers.selected_backend() == "python"
-
 
 # --- F-15: Clipboard approval policy under desktop_needs_approval=True ---
 

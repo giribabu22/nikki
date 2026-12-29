@@ -51,7 +51,7 @@ written to the real .env or data/; live runs check both before and after.
 
 WATCHED_MODULES = (
     "mcp", "nikki.core.mcp.client", "nikki.core.mcp.connection_manager", "sounddevice", "onnxruntime",
-    "faster_whisper", "kokoro_onnx", "cv2", "playwright", "fastapi", "uvicorn", "torch", "mediapipe",
+    "faster_whisper", "kokoro_onnx", "cv2", "fastapi", "uvicorn", "torch", "mediapipe",
 )
 
 IMPORTTIME_KEYS = (
@@ -82,7 +82,7 @@ MEASURE_ENV = {"NIKKI_AUTO_RESTART": "false", "NIKKI_DEBUG": "true", "PYTHONIOEN
                "PYTHONUNBUFFERED": "1", "HF_HUB_OFFLINE": "1"}
 LIGHTWEIGHT_ENV = {
     "NIKKI_PERFORMANCE_PROFILE": "low", "NIKKI_LLM_BACKEND": "cloud", "NIKKI_LLM_API_KEY": "",
-    "NIKKI_LLM_BASE_URL": "", "NIKKI_AI_FIRST": "false", "NIKKI_SMOLLM": "false", "NIKKI_STT_DEVICE": "cpu",
+    "NIKKI_LLM_BASE_URL": "", "NIKKI_AI_FIRST": "false", "NIKKI_STT_DEVICE": "cpu",
     "NIKKI_OPEN_APP": "false", "NIKKI_UI_AUTOMATION": "false", "NIKKI_APP_AWARENESS": "false",
     "NIKKI_ACTIVITY_INSIGHTS": "false", "NIKKI_EMBED_RECALL": "false", "NIKKI_LOCAL_API": "false",
     "NIKKI_PASSIVE_MEMORY": "false", "NIKKI_PRESENCE_SCAN": "false", "NIKKI_VOICE_INTERRUPT": "false",

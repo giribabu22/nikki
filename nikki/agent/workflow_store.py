@@ -27,6 +27,75 @@ _STOPWORDS = frozenset({
 })
 _SUCCESS_STATUSES = frozenset({"completed", "succeeded", "success", "verified", "ok"})
 _FAILURE_STATUSES = frozenset({"failed", "error", "aborted"})
+_EXTRA_SECRET_RE = re.compile(
+    r"(?:\b(?:api[_ -]?key|bearer|private[_ -]?key|access[_ -]?key|auth[_ -]?token|passwd|passcode|password)\b"
+    r"|\b(?:sk|pk|ghp|gho|glpat|xoxb|xoxp|xoxa)[-_][A-Za-z0-9_-]{12,}"
+    r"|\bAKIA[0-9A-Z]{16}\b"
+    r"|\bAIza[0-9A-Za-z_-]{20,}\b"
+    r"|(?<!\d)(?:\d[ -]?){13,19}(?!\d))",
+    re.IGNORECASE,
+)
+
+
+def contains_secret(text: Any) -> bool:
+    """Return True if text appears to contain credentials, tokens, or card numbers."""
+    raw = str(text or "")
+    if not raw.strip():
+        return False
+    if _EXTRA_SECRET_RE.search(raw):
+        return True
+    try:
+        from nikki.agent.approvals import _SECRET_WORDS
+
+        return bool(_SECRET_WORDS.search(raw))
+    except Exception:
+        return False
+
+
+def args_contain_secret(args: Mapping[str, Any] | None) -> bool:
+    """Return True if any key or string value in tool args looks secret-bearing."""
+    if not isinstance(args, Mapping):
+        return False
+    for k, v in args.items():
+        if contains_secret(k):
+            return True
+        if isinstance(v, str) and contains_secret(v):
+            return True
+        if isinstance(v, Mapping) and args_contain_secret(v):
+            return True
+        if isinstance(v, (list, tuple)):
+            for item in v:
+                if isinstance(item, str) and contains_secret(item):
+                    return True
+                if isinstance(item, Mapping) and args_contain_secret(item):
+                    return True
+    return False
+
+
+def is_safe_to_store(
+    goal: str,
+    steps: Sequence[PlanStep | Mapping[str, Any]],
+    *,
+    executed_steps: Sequence[Mapping[str, Any]] = (),
+) -> bool:
+    """Gate auto-recording so secrets and failed/unverified templates are never persisted."""
+    if not str(goal or "").strip() or contains_secret(goal):
+        return False
+    if not steps:
+        return False
+    for step in steps:
+        brief = step.brief if isinstance(step, PlanStep) else str(step.get("brief") or "")
+        if not brief.strip() or contains_secret(brief):
+            return False
+    for rec in executed_steps:
+        if not isinstance(rec, Mapping):
+            continue
+        cls = str(rec.get("class") or "").lower()
+        if cls in {"forbidden", "destructive"}:
+            return False
+        if contains_secret(rec.get("brief") or "") or contains_secret(rec.get("summary") or ""):
+            return False
+    return True
 
 
 def _normalize_step(step: PlanStep | Mapping[str, Any], index: int) -> dict[str, Any]:
@@ -219,7 +288,13 @@ class WorkflowStore:
                 "SELECT * FROM workflows ORDER BY success_count DESC, updated_at DESC LIMIT ?",
                 (int(limit),),
             )
-        return [_row_to_workflow(r) for r in rows]
+        results: list[dict[str, Any]] = []
+        for r in rows:
+            try:
+                results.append(_row_to_workflow(r))
+            except (ValueError, TypeError, KeyError):
+                continue
+        return results
 
     def replay_steps(self, identifier: str) -> list[PlanStep]:
         wf = self.get_workflow(identifier)
@@ -233,6 +308,7 @@ class WorkflowStore:
         *,
         min_score: float = 0.4,
         enabled_only: bool = True,
+        require_reliable: bool = False,
     ) -> Optional[dict[str, Any]]:
         goal_norm = " ".join((goal or "").strip().lower().split())
         if not goal_norm:
@@ -241,6 +317,10 @@ class WorkflowStore:
         best: tuple[float, int, dict[str, Any]] | None = None
 
         for wf in self.list_workflows(enabled_only=enabled_only, limit=500):
+            if require_reliable and wf["failure_count"] > wf["success_count"]:
+                continue
+            if not wf["steps"]:
+                continue
             trigger = " ".join(wf["trigger"].lower().split())
             name = " ".join(wf["name"].lower().split())
             template_plain = " ".join(_PLACEHOLDER_RE.sub(" ", wf["goal_template"].lower()).split())

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from nikki.agent import files
-from nikki.agent.browser_session import AgentError
+from nikki.agent.agent_common import AgentError
 from nikki.agent.policy import classify
 from nikki.agent.policy_file import AgentPolicy
 from nikki.agent.schemas import ActionClass, AgentAction

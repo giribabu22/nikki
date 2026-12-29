@@ -187,9 +187,6 @@ REACTIONS = {
             "animation": "dance",
         },
     ],
-    "long_listening": [
-        {"lines": MUSIC_LINES, "cooldown_s": 60, "condition": "music_ok", "mood": "playful"},
-    ],
     "presence": [
         {"lines": PRESENCE_LINES, "cooldown_s": 180, "condition": "idle_and_not_dragging", "mood": "happy"},
     ],

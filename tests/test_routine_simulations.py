@@ -33,7 +33,7 @@ def _headless_bubble(monkeypatch, tmp_path):
         fidget_chance_factor=lambda: 1.0,
     )
 
-    worker = ui.BrowserWorker.__new__(ui.BrowserWorker)
+    worker = ui.CommandWorker.__new__(ui.CommandWorker)
     worker.bus = bus
     worker.state = state
     worker._jobs = queue.Queue()

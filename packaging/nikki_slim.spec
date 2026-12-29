@@ -4,8 +4,8 @@
 Bundled: the app, Qt, speech recognition (faster-whisper on CTranslate2) and
 onnxruntime. Not bundled, fetched after install with no Python needed: the GPL
 voice front end (espeak-ng and its Python wrapper) and the voice, speech and
-memory model files by the in-app setup, and the camera (OpenCV), gestures
-(MediaPipe) and browser (Playwright) add-ons the first time they are used
+memory model files by the in-app setup, and the camera (OpenCV) and gestures
+(MediaPipe) add-ons the first time they are used
 (nikki/core/packs.py). PyAV is left out: Nikki gives faster-whisper raw
 samples, never files to decode (interaction/stt.py stubs the import)."""
 
@@ -35,6 +35,8 @@ datas = [
 for _pkg in ("speech_recognition", "mcp", "faster_whisper"):
     datas += _safe_collect_data(_pkg)
 
+binaries = []
+
 hiddenimports = [
     "pyaudio",
     "PySide6.QtQuick3D",
@@ -62,7 +64,6 @@ hiddenimports = [
     "dlinfo",
     "mcp",
     "mcp.client.stdio",
-    "nikki.core.mcp.servers.agent_browser_server",
     "nikki.agent.control",
     "nikki.agent.skills.research",
     "nikki.ui.ui_agent_approval",
@@ -90,7 +91,12 @@ if sys.platform == "win32":
         "win32process",
         "win32con",
         "nikki.core.mcp.servers.windows_automation_server",
+        "nikki.agent.drivers.rust_ctl",
     ]
+    _nikki_ctl_exe = ROOT / "native" / "target" / "release" / "nikki-ctl.exe"
+    if not _nikki_ctl_exe.is_file():
+        raise SystemExit(f"{_nikki_ctl_exe} is missing: run 'cargo build --release -p nikki-ctl' in the native folder")
+    binaries.append((str(_nikki_ctl_exe), "."))
 
 excludes = [
     "cv2",
@@ -161,7 +167,7 @@ if sys.platform == "win32":
 a = Analysis(
     [str(ROOT / "main.py")],
     pathex=[str(ROOT)],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import plistlib
 import shlex
 import shutil
@@ -10,7 +9,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-FOLLOW_OS = ("", "default", "system", "os")
 
 _WIN_PROGIDS = {
     "chromehtml": ("Google Chrome", "chrome"),
@@ -73,24 +71,6 @@ class DefaultBrowser:
     @property
     def drivable(self) -> bool:
         return bool(self.target)
-
-
-def is_path(channel: Optional[str]) -> bool:
-    return bool(channel) and (os.path.isabs(channel) or channel.lower().endswith(".exe"))
-
-
-def launch_options(channel: Optional[str]) -> dict:
-    if not channel:
-        return {}
-    if is_path(channel):
-        return {"executable_path": channel}
-    return {"channel": channel}
-
-
-def slug(channel: str) -> str:
-    if is_path(channel):
-        return Path(channel).stem.lower().replace(" ", "-")
-    return channel
 
 
 def _exe_from_command(command: str) -> Optional[str]:
@@ -198,24 +178,3 @@ def detect() -> Optional[DefaultBrowser]:
         return _linux()
     except Exception:
         return None
-
-
-def fallback() -> Optional[str]:
-    return "msedge" if sys.platform == "win32" else None
-
-
-def resolve() -> Optional[str]:
-    found = detect()
-    if found is not None and found.drivable:
-        return found.target
-    return fallback()
-
-
-def describe() -> str:
-    found = detect()
-    if found is None:
-        return "couldn't read the default browser"
-    if found.drivable:
-        return f"{found.name} (your default browser)"
-    backup = fallback() or "Playwright's Chromium"
-    return f"{found.name} is your default but can't be driven, so {backup} is used"

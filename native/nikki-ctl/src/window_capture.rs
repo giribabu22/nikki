@@ -1,9 +1,141 @@
 //! Window-only capture: never fall back to a desktop BitBlt on PrintWindow failure.
 use anyhow::{bail, Result};
 use base64::Engine;
-use nikki_vision::{CvTransitionReport, LumaFrame};
+use image::codecs::jpeg::JpegEncoder;
+use image::codecs::png::{CompressionType, FilterType as PngFilterType, PngEncoder};
+use image::{ColorType, ImageEncoder};
+use nikki_vision::{
+    analyze_bgra_content, classify_encoding, crop_downscale_bgra_to_rgb, dhash64_from_luma,
+    dhash_distance, dhash_hex, dirty_regions_from_mask, sha256_hex, CachedWindowFrame,
+    CvTransitionReport, EncodingKind, FrameCache, LumaFrame,
+};
 use serde_json::{json, Value};
-use std::time::{Duration, Instant};
+use std::io::Write;
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const MAX_INLINE_B64_BYTES: usize = 48_000;
+const FRAME_CACHE_CAPACITY: usize = 16;
+const MAX_DIRTY_REGIONS: usize = 4;
+
+static FRAME_CACHE: OnceLock<Mutex<FrameCache>> = OnceLock::new();
+static FILE_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn frame_cache() -> &'static Mutex<FrameCache> {
+    FRAME_CACHE.get_or_init(|| Mutex::new(FrameCache::new(FRAME_CACHE_CAPACITY)))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureMode {
+    InlineJpeg,
+    FullPngFile,
+    FullJpegFile,
+    AutoFile,
+}
+
+impl CaptureMode {
+    pub fn parse(raw: Option<&str>) -> Result<Self> {
+        match raw.map(str::trim).filter(|s| !s.is_empty()) {
+            None | Some("inline_jpeg") => Ok(Self::InlineJpeg),
+            Some("full_png_file") => Ok(Self::FullPngFile),
+            Some("full_jpeg_file") => Ok(Self::FullJpegFile),
+            Some("auto_file") => Ok(Self::AutoFile),
+            Some(_) => bail!("invalid_args:Unsupported screenshot mode."),
+        }
+    }
+
+    pub fn is_file(self) -> bool {
+        !matches!(self, Self::InlineJpeg)
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ScreenshotOptions {
+    pub mode: Option<String>,
+    pub out_dir: Option<String>,
+    pub max_edge: Option<u32>,
+    pub quality: Option<u8>,
+    pub region: Option<[i32; 4]>,
+}
+
+impl ScreenshotOptions {
+    pub fn validate(&self) -> Result<CaptureMode> {
+        let mode = CaptureMode::parse(self.mode.as_deref())?;
+        if let Some(edge) = self.max_edge
+            && !(128..=4096).contains(&edge)
+        {
+            bail!("invalid_args:Screenshot max_edge must be in 128..=4096.");
+        }
+        if let Some(q) = self.quality
+            && !(30..=95).contains(&q)
+        {
+            bail!("invalid_args:Screenshot quality must be in 30..=95.");
+        }
+        if let Some([l, t, r, b]) = self.region
+            && (l < 0 || t < 0 || r <= l || b <= t || r > 32_768 || b > 32_768)
+        {
+            bail!("invalid_args:Screenshot region must be a valid non-empty window rect.");
+        }
+        if mode.is_file() {
+            let dir = self
+                .out_dir
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| anyhow::anyhow!("invalid_args:File screenshot mode requires out_dir."))?;
+            validate_out_dir(dir)?;
+        } else if self.out_dir.is_some() {
+            bail!("invalid_args:inline_jpeg screenshot mode does not accept out_dir.");
+        }
+        Ok(mode)
+    }
+}
+
+/// Validates a caller-supplied output directory for file-mode screenshots.
+/// Rejects relative paths, `..` traversal, UNC/device prefixes, and symlinks/reparse points.
+pub fn validate_out_dir(raw: &str) -> Result<PathBuf> {
+    if raw.is_empty() || raw.len() > 260 || raw.contains('\0') {
+        bail!("invalid_args:Invalid screenshot output directory.");
+    }
+    if raw.starts_with(r"\\") || raw.starts_with("//") {
+        bail!("invalid_args:Network or device paths are not allowed for screenshots.");
+    }
+    let path = Path::new(raw);
+    if !path.is_absolute() {
+        bail!("invalid_args:Screenshot output directory must be absolute.");
+    }
+    for comp in path.components() {
+        if matches!(comp, Component::ParentDir) {
+            bail!("invalid_args:Screenshot output directory must not contain '..'.");
+        }
+    }
+    let mut prefix = PathBuf::new();
+    for comp in path.components() {
+        prefix.push(comp.as_os_str());
+        if matches!(comp, Component::Prefix(_)) {
+            continue;
+        }
+        let meta = std::fs::symlink_metadata(&prefix)
+            .map_err(|_| anyhow::anyhow!("invalid_args:Screenshot output directory does not exist."))?;
+        if meta.file_type().is_symlink() {
+            bail!("invalid_args:Screenshot output directory must not be a symlink.");
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+            if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+                bail!("invalid_args:Screenshot output directory must not be a reparse point.");
+            }
+        }
+        if !meta.is_dir() {
+            bail!("invalid_args:Screenshot output path is not a directory.");
+        }
+    }
+    Ok(path.to_path_buf())
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransitionGuard {
@@ -14,7 +146,7 @@ pub enum TransitionGuard {
 }
 
 #[cfg(windows)]
-fn capture_window_bgra(hwnd: isize) -> Result<(u32, u32, Vec<u8>)> {
+pub(crate) fn capture_window_bgra(hwnd: isize) -> Result<(u32, u32, Vec<u8>)> {
     use windows::Win32::Foundation::{HANDLE, HWND, RECT};
     use windows::Win32::Graphics::Gdi::*;
     use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
@@ -60,22 +192,210 @@ fn capture_window_bgra(hwnd: isize) -> Result<(u32, u32, Vec<u8>)> {
 }
 
 #[cfg(not(windows))]
-fn capture_window_bgra(_hwnd: isize) -> Result<(u32, u32, Vec<u8>)> {
+pub(crate) fn capture_window_bgra(_hwnd: isize) -> Result<(u32, u32, Vec<u8>)> {
     bail!("not_supported:Window capture requires Windows.")
 }
 
+fn encode_fast_png(width: u32, height: u32, rgb: &[u8]) -> Result<Vec<u8>> {
+    let mut out = Vec::with_capacity((width as usize * height as usize).min(262_144));
+    let encoder = PngEncoder::new_with_quality(&mut out, CompressionType::Fast, PngFilterType::Sub);
+    encoder.write_image(rgb, width, height, ColorType::Rgb8.into())?;
+    Ok(out)
+}
+
+fn encode_jpeg(width: u32, height: u32, rgb: &[u8], quality: u8) -> Result<Vec<u8>> {
+    let mut out = Vec::with_capacity((width as usize * height as usize / 4).max(4_096));
+    let mut encoder = JpegEncoder::new_with_quality(&mut out, quality.clamp(30, 95));
+    encoder.encode(rgb, width, height, ColorType::Rgb8.into())?;
+    Ok(out)
+}
+
+/// Encodes an inline JPEG fitting inside `MAX_INLINE_B64_BYTES` using a crisp adaptive ladder.
+/// Simple UI windows often fit at `640px` q70 instead of the old hardcoded `426x240` q65.
+fn encode_inline_adaptive_jpeg(
+    src_w: u32,
+    src_h: u32,
+    bgra: &[u8],
+    region: Option<[i32; 4]>,
+    requested_max_edge: Option<u32>,
+    requested_quality: Option<u8>,
+) -> Result<(u32, u32, Vec<u8>, String)> {
+    let q_hi = requested_quality.unwrap_or(70);
+    let ladder: [(u32, u8); 4] = match requested_max_edge {
+        Some(edge) => [
+            (edge, q_hi),
+            (edge.min(512), q_hi.min(64)),
+            (edge.min(426), q_hi.min(58)),
+            (edge.min(360), q_hi.min(50)),
+        ],
+        None => [(640, q_hi), (512, q_hi.min(64)), (426, q_hi.min(60)), (360, q_hi.min(50))],
+    };
+
+    for (max_edge, quality) in ladder {
+        let (w, h, rgb) = crop_downscale_bgra_to_rgb(src_w, src_h, bgra, region, Some(max_edge))?;
+        let jpeg = encode_jpeg(w, h, &rgb, quality)?;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&jpeg);
+        if encoded.len() <= MAX_INLINE_B64_BYTES {
+            return Ok((w, h, jpeg, encoded));
+        }
+    }
+    bail!("response_too_large:Screenshot exceeds bounded IPC payload.")
+}
+
+fn write_unique_capture_file(dir: &Path, ext: &str, bytes: &[u8]) -> Result<PathBuf> {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    for _ in 0..8 {
+        let seq = FILE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let path = dir.join(format!("nikki-shot-{stamp}-{seq}.{ext}"));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut file) => {
+                file.write_all(bytes)?;
+                file.flush()?;
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
+    bail!("capture_failed:Could not allocate unique screenshot file.")
+}
+
+/// Computes cache diff metadata against the previous cached frame for `hwnd`.
+fn update_frame_cache(
+    hwnd: isize,
+    orig_w: u32,
+    orig_h: u32,
+    bgra: &[u8],
+    sha256: &str,
+    encoding: EncodingKind,
+) -> (String, bool, usize, Vec<nikki_vision::DirtyRegion>) {
+    let Ok(luma) = LumaFrame::from_bgra_scaled(hwnd, (0, 0, orig_w as i32, orig_h as i32), orig_w, orig_h, bgra)
+    else {
+        return (String::new(), false, 0, Vec::new());
+    };
+    let dhash = dhash64_from_luma(&luma.luma);
+    let dhash_str = dhash_hex(dhash);
+
+    let mut guard = frame_cache().lock().unwrap_or_else(|e| e.into_inner());
+    let prev = guard.replace(CachedWindowFrame {
+        hwnd,
+        width: orig_w,
+        height: orig_h,
+        dhash,
+        luma: luma.clone(),
+        sha256: sha256.to_string(),
+        encoding,
+    });
+    drop(guard);
+
+    let Some(prev) = prev else {
+        return (dhash_str, false, 0, Vec::new());
+    };
+    if prev.width != orig_w || prev.height != orig_h {
+        return (dhash_str, false, 0, Vec::new());
+    }
+    let delta = luma.diff(&prev.luma);
+    let same_hash = prev.sha256 == sha256 || (dhash_distance(prev.dhash, dhash) == 0 && delta.changed_tiles == 0);
+    let regions = if delta.dirty_mask != 0 {
+        dirty_regions_from_mask(delta.dirty_mask, orig_w, orig_h, 12, MAX_DIRTY_REGIONS)
+    } else {
+        Vec::new()
+    };
+    (dhash_str, same_hash, delta.changed_tiles, regions)
+}
+
+#[allow(dead_code)]
 pub fn capture(hwnd: isize) -> Result<Value> {
-    let (width, height, bytes) = capture_window_bgra(hwnd)?;
-    let rgb: Vec<u8> = bytes.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]]).collect();
-    let image = image::RgbImage::from_raw(width, height, rgb)
-        .ok_or_else(|| anyhow::anyhow!("capture_failed:Invalid image buffer."))?;
-    let small = image::DynamicImage::ImageRgb8(image).thumbnail(426, 240);
-    let mut jpeg = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 65).encode_image(&small)?;
-    let encoded = base64::engine::general_purpose::STANDARD.encode(&jpeg);
-    if encoded.len() > 48_000 { bail!("response_too_large:Screenshot exceeds bounded IPC payload."); }
-    Ok(json!({"screenshot_b64": encoded, "mime_type": "image/jpeg", "bytes": jpeg.len(),
-        "width": small.width(), "height": small.height(), "hwnd": hwnd}))
+    capture_with_options(hwnd, &ScreenshotOptions::default())
+}
+
+pub fn capture_with_options(hwnd: isize, opts: &ScreenshotOptions) -> Result<Value> {
+    let mode = opts.validate()?;
+    let t_cap = Instant::now();
+    let (orig_w, orig_h, bgra) = capture_window_bgra(hwnd)?;
+    let capture_ms = t_cap.elapsed().as_millis() as u64;
+    let t_enc = Instant::now();
+
+    if !mode.is_file() {
+        let (w, h, jpeg, encoded) = encode_inline_adaptive_jpeg(
+            orig_w,
+            orig_h,
+            &bgra,
+            opts.region,
+            opts.max_edge,
+            opts.quality,
+        )?;
+        let encode_ms = t_enc.elapsed().as_millis() as u64;
+        let sha256 = sha256_hex(&jpeg);
+        let (dhash, unchanged, dirty_tiles, dirty_regions) =
+            update_frame_cache(hwnd, orig_w, orig_h, &bgra, &sha256, EncodingKind::Jpeg);
+        return Ok(json!({
+            "screenshot_b64": encoded,
+            "mime_type": "image/jpeg",
+            "encoding": "jpeg",
+            "bytes": jpeg.len(),
+            "width": w,
+            "height": h,
+            "orig_width": orig_w,
+            "orig_height": orig_h,
+            "hwnd": hwnd,
+            "sha256": sha256,
+            "dhash": dhash,
+            "unchanged": unchanged,
+            "dirty_tiles": dirty_tiles,
+            "dirty_regions": dirty_regions,
+            "capture_ms": capture_ms,
+            "encode_ms": encode_ms,
+        }));
+    }
+
+    let out_dir = validate_out_dir(opts.out_dir.as_deref().unwrap_or_default())?;
+    let encoding = match mode {
+        CaptureMode::FullPngFile => EncodingKind::Png,
+        CaptureMode::FullJpegFile => EncodingKind::Jpeg,
+        CaptureMode::AutoFile => classify_encoding(analyze_bgra_content(orig_w, orig_h, &bgra)),
+        CaptureMode::InlineJpeg => unreachable!(),
+    };
+    let (w, h, rgb) = crop_downscale_bgra_to_rgb(orig_w, orig_h, &bgra, opts.region, opts.max_edge)?;
+    let (bytes, mime, ext, enc_label) = match encoding {
+        EncodingKind::Png => (encode_fast_png(w, h, &rgb)?, "image/png", "png", "png"),
+        EncodingKind::Jpeg => (
+            encode_jpeg(w, h, &rgb, opts.quality.unwrap_or(82))?,
+            "image/jpeg",
+            "jpg",
+            "jpeg",
+        ),
+    };
+    let encode_ms = t_enc.elapsed().as_millis() as u64;
+    let sha256 = sha256_hex(&bytes);
+    let path = write_unique_capture_file(&out_dir, ext, &bytes)?;
+    let (dhash, unchanged, dirty_tiles, dirty_regions) =
+        update_frame_cache(hwnd, orig_w, orig_h, &bgra, &sha256, encoding);
+
+    Ok(json!({
+        "path": path.to_string_lossy(),
+        "mime_type": mime,
+        "encoding": enc_label,
+        "bytes": bytes.len(),
+        "width": w,
+        "height": h,
+        "orig_width": orig_w,
+        "orig_height": orig_h,
+        "hwnd": hwnd,
+        "sha256": sha256,
+        "dhash": dhash,
+        "unchanged": unchanged,
+        "dirty_tiles": dirty_tiles,
+        "dirty_regions": dirty_regions,
+        "capture_ms": capture_ms,
+        "encode_ms": encode_ms,
+    }))
 }
 
 fn bgra_to_cv_luma(width: u32, height: u32, bgra: &[u8]) -> Result<Vec<u8>> {
@@ -246,6 +566,49 @@ mod tests {
 
     fn solid_frame(hwnd: isize, val: u8) -> LumaFrame {
         LumaFrame::from_luma(hwnd, (0, 0, 96, 54), vec![val; CV_W * CV_H])
+    }
+
+    #[test]
+    fn screenshot_options_validation_enforces_safe_paths_and_bounds() {
+        assert_eq!(ScreenshotOptions::default().validate().unwrap(), CaptureMode::InlineJpeg);
+        assert!(ScreenshotOptions { mode: Some("bogus".into()), ..Default::default() }.validate().is_err());
+        assert!(ScreenshotOptions { mode: Some("full_png_file".into()), ..Default::default() }.validate().is_err());
+        assert!(ScreenshotOptions { max_edge: Some(64), ..Default::default() }.validate().is_err());
+        assert!(ScreenshotOptions { quality: Some(99), ..Default::default() }.validate().is_err());
+        assert!(ScreenshotOptions { region: Some([50, 50, 20, 80]), ..Default::default() }.validate().is_err());
+        assert!(validate_out_dir("relative/dir").is_err());
+        assert!(validate_out_dir(r"C:\tmp\..\Windows").is_err());
+        assert!(validate_out_dir(r"\\server\share\dir").is_err());
+
+        let tmp = std::env::temp_dir();
+        assert!(ScreenshotOptions {
+            mode: Some("auto_file".into()),
+            out_dir: Some(tmp.to_string_lossy().into_owned()),
+            max_edge: Some(1280),
+            quality: Some(80),
+            region: Some([0, 0, 640, 480]),
+        }.validate().is_ok());
+    }
+
+    #[test]
+    fn inline_adaptive_jpeg_fits_budget_and_fast_png_decodes() {
+        let mut bgra = Vec::with_capacity(800 * 600 * 4);
+        for y in 0..600u32 {
+            for x in 0..800u32 {
+                let is_box = (100..300).contains(&x) && (100..250).contains(&y);
+                let (r, g, b) = if is_box { (20u8, 120u8, 220u8) } else { (245u8, 245u8, 245u8) };
+                bgra.extend_from_slice(&[b, g, r, 255]);
+            }
+        }
+        let (w, h, jpeg, b64) = encode_inline_adaptive_jpeg(800, 600, &bgra, None, None, None).unwrap();
+        assert!(b64.len() <= MAX_INLINE_B64_BYTES);
+        assert!(w >= 512 && h > 240, "expected crisper adaptive UI capture, got {w}x{h}");
+        assert!(!jpeg.is_empty());
+
+        let (pw, ph, rgb) = crop_downscale_bgra_to_rgb(800, 600, &bgra, None, None).unwrap();
+        let png = encode_fast_png(pw, ph, &rgb).unwrap();
+        assert!(png.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]));
+        assert!(png.len() < 20_000, "flat UI PNG should compress tightly, got {} bytes", png.len());
     }
 
     #[test]

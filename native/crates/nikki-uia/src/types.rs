@@ -106,6 +106,8 @@ pub struct WindowInfo {
     pub is_minimized: bool,
     pub is_maximized: bool,
     pub is_foreground: bool,
+    #[serde(default)]
+    pub is_hung: bool,
 }
 
 /// Supported UI Automation interaction patterns.
@@ -173,6 +175,16 @@ pub struct UiNode {
     pub is_protected: bool,
     #[serde(skip)]
     pub runtime_id: Vec<i32>,
+}
+
+/// Visible controls of the web page shown in a browser window.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageSnapshot {
+    pub url: String,
+    pub title: String,
+    pub rect: Rect,
+    pub nodes: Vec<UiNode>,
+    pub truncated: bool,
 }
 
 /// Snapshot of a window's UI Automation control tree.

@@ -1,21 +1,14 @@
 from __future__ import annotations
 
-import json
-import re
 
 import pytest
 
-from agent_harness import BASE, Harness
 from nikki.agent import files
-from nikki.agent.adapters import BrowserAdapter, WindowsAdapter, to_outcome
-from nikki.agent.approvals import ApprovalBroker
-from nikki.agent.browser_session import AgentError
+from nikki.agent.adapters import WindowsAdapter
+from nikki.agent.agent_common import AgentError
 from nikki.agent.policy import classify
 from nikki.agent.policy_file import AgentPolicy
 from nikki.agent.schemas import ActionClass, AgentAction
-from nikki.agent.store import AgentStore
-from nikki.agent.task_runner import StepChoice, TaskRunner
-from nikki.core.mcp.servers import agent_browser_server as srv
 
 pytestmark = pytest.mark.usefixtures("web_task_permission")
 
@@ -93,52 +86,3 @@ def test_policy_allows_safe_moves_and_forbids_unsafe_ones(home):
 def test_adapter_reports_refusals_as_outcomes(home):
     out = WindowsAdapter().call(AgentAction("windows", "move_file", {"source": "nope.pdf", "destination": "Documents"}))
     assert not out.ok and out.error == "no_file"
-
-
-class ServerAdapter(BrowserAdapter):
-    def __init__(self, harness):
-        self.h = harness
-
-    def call(self, action):
-        return to_outcome(json.loads(self.h.run(getattr(srv, action.tool)(**dict(action.args)))))
-
-
-def test_download_then_move_flow_is_verified_end_to_end(home, tmp_path, monkeypatch):
-    h = Harness(tmp_path)
-    h.browser.downloads = _downloads(home)
-    monkeypatch.setattr(srv, "_browser", h.browser)
-    store = AgentStore(tmp_path / "agent.db", key=b"k" * 32)
-    broker = ApprovalBroker(store)
-    broker.add_presenter(lambda req: broker.decide(req.approval_id, True, "dialog"))
-    messages = []
-
-    def ref_of(name):
-        page = messages[-1][1]["content"]
-        return re.search(rf'(e\d+) \w+ "{re.escape(name)}"', page).group(1)
-
-    plan = [
-        lambda: StepChoice(tool="browser_open", args={"url": f"{BASE}/invoices.html"}),
-        lambda: StepChoice(tool="browser_download", args={"ref": ref_of("Download sample invoice")}),
-        lambda: StepChoice(tool="move_file", args={"source": "sample-invoice.pdf", "destination": "Documents/Invoices"}),
-        lambda: StepChoice(final="Saved the invoice in Documents/Invoices.", success=True),
-    ]
-
-    def model(msgs, tools):
-        messages.append(msgs)
-        return plan.pop(0)()
-
-    runner = TaskRunner(step_model=model, text_model=lambda m, n: None,
-                        adapters={"browser": ServerAdapter(h), "windows": WindowsAdapter()}, store=store, broker=broker,
-                        policy_loader=lambda: AgentPolicy(), max_steps=8)
-    try:
-        runner.start("download the sample PDF from shop.example.test and put it in Documents/Invoices")
-        assert runner.join(120)
-        view = runner.view()
-        verdicts = {s["tool"]: s["verdict"] for s in view["steps"]}
-        assert verdicts["browser_download"] == "verified" and verdicts["move_file"] == "verified", view["steps"]
-        assert view["status"] == "completed" and view["verdict"] == "verified"
-        assert (home / "Documents" / "Invoices" / "sample-invoice.pdf").read_bytes().startswith(b"%PDF")
-        assert not (_downloads(home) / "sample-invoice.pdf").exists()
-    finally:
-        h.close()
-        store.close()

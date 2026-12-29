@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from nikki.core.lifecycle import Lifecycle, State, lifecycle
-from nikki.ui.bubble import BrowserWorker
+from nikki.ui.bubble import CommandWorker
 
 
 def test_stale_completion_cannot_override_restart():
@@ -45,19 +45,19 @@ def test_concurrent_order():
 
 
 def test_real_startup_recovery_failure_is_visible(monkeypatch):
-    worker = BrowserWorker.__new__(BrowserWorker)
+    worker = CommandWorker.__new__(CommandWorker)
     store = SimpleNamespace(recover_on_startup=lambda: 1 / 0)
     worker.state = SimpleNamespace(reminders=store)
     worker._recover_reminders_on_startup()
     assert lifecycle.get("startup_recovery").state == State.FAILED
     store.recover_on_startup = lambda: SimpleNamespace(missed=[], to_deliver=[])
-    monkeypatch.setattr(BrowserWorker, "_restore_reminder_ack", lambda *a, **kw: None)
+    monkeypatch.setattr(CommandWorker, "_restore_reminder_ack", lambda *a, **kw: None)
     worker._recover_reminders_on_startup()
     assert lifecycle.get("startup_recovery").recovery == "recovered"
 
 
 def test_worker_termination_after_initialization(monkeypatch):
-    worker = BrowserWorker.__new__(BrowserWorker)
+    worker = CommandWorker.__new__(CommandWorker)
 
     def crash():
         lifecycle.set("worker", State.RUNNING)

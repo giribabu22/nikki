@@ -37,7 +37,16 @@ _FORM_TASK = re.compile(
 )
 _EXPLICIT = r"(?:web task|agent task|browser task|the agent|your agent|web research)"
 _TASK_WORD = r"(?:task|research|browsing|it|that|this)"
-_STOP = re.compile(rf"\b(?:stop|cancel|end|abort|quit|kill)\b(?:\s+(?:the|your|my|this|that))?\s*{_TASK_WORD}?\b")
+_STOP = re.compile(rf"\b(?:stop|cancel|end|abort|quit|kill)\b(?:\s+(?:the|your|my|this|that|current))+(?:\s+{_TASK_WORD})?\b|\b(?:stop|cancel|end|abort)\s+{_TASK_WORD}\b")
+_STOP_CURRENT_TASK = re.compile(
+    r"^(?:(?:ok(?:ay)?|hey|nikki|please)[,\s]+)*(?:stop|cancel|end|abort)\s+(?:the\s+)?(?:current|active|running|this)\s+task[\s.?!]*$",
+    re.IGNORECASE,
+)
+_BARE_STOP = re.compile(
+    r"^(?:(?:ok(?:ay)?|hey|nikki|please)[,\s]+)*(?:stop|cancel|end|abort|quit|kill)(?:\s+(?:now|please))?[\s.!]*$",
+    re.IGNORECASE,
+)
+_TASK_START_PREFIX = re.compile(r"^\s*(?:web task|web research|agent task|browser task)\s*:", re.IGNORECASE)
 _PAUSE = re.compile(rf"\b(?:pause|hold)\b(?:\s+(?:on|up))?(?:\s+(?:the|your|my|this|that))?\s*{_TASK_WORD}?\b|^(?:wait|hang on|hold on)\b")
 _RESUME = re.compile(
     rf"\b(?:resume|continue|carry on|keep going|go on|go ahead and continue)\b(?:\s+(?:the|your|my|this|that))?\s*{_TASK_WORD}?\b|"
@@ -270,7 +279,14 @@ def match_stop_all(text: str) -> bool:
 
 
 def match_stop(text: str) -> bool:
-    return _control_match(_STOP, text) and not match_undo(text)
+    cleaned = text.strip()
+    if _TASK_START_PREFIX.match(cleaned):
+        return False
+    if _STOP_CURRENT_TASK.match(cleaned):
+        return True
+    if _BARE_STOP.match(cleaned) and control.active_runner() is not None:
+        return True
+    return _control_match(_STOP, cleaned) and not match_undo(cleaned)
 
 
 def match_pause(text: str) -> bool:
@@ -278,7 +294,10 @@ def match_pause(text: str) -> bool:
 
 
 def match_resume(text: str) -> bool:
-    return _control_match(_RESUME, text)
+    cleaned = text.strip()
+    if _TASK_START_PREFIX.match(cleaned):
+        return False
+    return _control_match(_RESUME, cleaned)
 
 
 def match_take_control(text: str) -> bool:
@@ -710,7 +729,7 @@ def register(cmd_mod: Any) -> None:
                              risk=Risk.LOW, priority=94, category=cat, matcher=match_go_back, handler=_handle_go_back))
     REGISTRY.register(Intent(name="AGENT_STEER", description="Tell the running web task what to do next, like 'click the reviews tab'",
                              risk=Risk.LOW, priority=93, category=cat, matcher=match_steer, handler=_handle_steer))
-    REGISTRY.register(Intent(name="AGENT_TASK", description="Research, compare or do a task on the web in Nikki's own browser",
+    REGISTRY.register(Intent(name="AGENT_TASK", description="Research, compare or do a task on the web in the browser you have open",
                              risk=Risk.LOW, priority=85, category=cat, matcher=match_task, handler=_handle_task))
     REGISTRY.register(Intent(
         name="FILE_TIDY",

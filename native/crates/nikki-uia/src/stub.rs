@@ -54,7 +54,15 @@ impl UiaEngine {
         Err(UiaError::NotSupported)
     }
 
+    pub async fn read_page(&self, _hwnd: isize, _max_nodes: usize) -> Result<Option<crate::types::PageSnapshot>, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
     pub async fn query_focused(&self) -> Result<Option<UiNode>, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn has_secret_control(&self, _hwnd: isize) -> Result<bool, UiaError> {
         Err(UiaError::NotSupported)
     }
 

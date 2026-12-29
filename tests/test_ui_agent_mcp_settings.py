@@ -13,26 +13,18 @@ def _app():
 
 def test_agent_runtime_settings_save_from_ui(monkeypatch, tmp_path):
     _app()
-    monkeypatch.setenv("NIKKI_AGENT_BROWSER_CHANNEL", "chrome")
-    monkeypatch.setenv("NIKKI_AGENT_SANDBOX", "docker")
     saved = []
     panel = AgentMCPSettings(
         config_path=tmp_path / "mcp_servers.json",
         save_setting=lambda key, value: saved.append((key, value)) or True,
     )
     try:
-        panel.browser_combo.setCurrentIndex(panel.browser_combo.findData("msedge"))
-        panel.sandbox_combo.setCurrentIndex(panel.sandbox_combo.findData("local"))
-        panel.max_tabs_spin.setValue(7)
         panel.mcp_idle_spin.setValue(4)
         panel.dev_tools.setChecked(True)
         save = next(button for button in panel.findChildren(type(panel.save_server_btn))
                     if button.text() == "Save agent settings")
         save.click()
 
-        assert ("NIKKI_AGENT_BROWSER_CHANNEL", "msedge") in saved
-        assert ("NIKKI_AGENT_SANDBOX", "local") in saved
-        assert ("NIKKI_AGENT_MAX_TABS", 7) in saved
         assert ("NIKKI_MCP_IDLE_S", 240) in saved
         assert ("NIKKI_DEV_TOOLS", True) in saved
         assert "Restart Nikki" in panel.runtime_note.text()

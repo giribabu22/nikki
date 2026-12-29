@@ -55,7 +55,7 @@ class Harness:
         self.state.personality = SimpleNamespace(traits=lambda: {})
         self.state.affection.score = affection
 
-        worker = ui.BrowserWorker.__new__(ui.BrowserWorker)
+        worker = ui.CommandWorker.__new__(ui.CommandWorker)
         worker.bus, worker.state, worker._jobs = self.bus, self.state, queue.Queue()
         worker._last_exchange_at = time.monotonic()
         worker.level_meter = SimpleNamespace(start=lambda: None, stop=lambda: None)
@@ -220,7 +220,7 @@ def test_tapping_mid_reply_stops_the_rest_and_she_turns_to_listen(make, monkeypa
     assert tts.last_said == before
 
     monkeypatch.setattr(stt, "listen", lambda **_k: None)
-    h.worker._run_job(None, "tap", [])
+    h.worker._run_job("tap", [])
     assert "listening" in h.statuses
     assert not tts.interrupted()
 

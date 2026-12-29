@@ -7,7 +7,7 @@ use crate::types::{
     WindowInfo, execute_set_value, is_default_secret_token, normalize_role_tag,
     run_with_invoke_timeout, verify_live_target,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
 use std::sync::mpsc::{self, SyncSender};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -48,17 +48,100 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowRect,
-    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, SMTO_ABORTIFHUNG,
-    SendMessageTimeoutW, WM_GETTEXT,
+    GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
+    OBJID_CLIENT, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_GETOBJECT, WM_GETTEXT,
 };
 use windows_core::{AgileReference, BSTR, VARIANT};
 
 const WM_GETTEXT_TIMEOUT_MS: u32 = 30;
+const WM_GETOBJECT_WAKE_TIMEOUT_MS: u32 = 40;
+const WAKE_SETTLE_DELAY_MS: u64 = 30;
+const WAKE_CACHE_CAPACITY: usize = 128;
+const MAX_WAKE_TARGETS: usize = 4;
+const MAX_WAKE_SCAN_CHILDREN: usize = 12;
+const SPARSE_SNAPSHOT_THRESHOLD: usize = 3;
 const COMMAND_QUEUE_BOUND: usize = 64;
 const MAX_SNAPSHOT_DEPTH: usize = 24;
 const MAX_SNAPSHOT_VISITED_MIN: usize = 200;
 const MAX_SNAPSHOT_VISITED_MAX: usize = 2_000;
 const MAX_QUERY_LIMIT: usize = 200;
+const MAX_SECRET_EDIT_SCAN: i32 = 2_000;
+
+/// Bounded LRU cache of `(hwnd, pid)` pairs that have already been sent a
+/// bounded `WM_GETOBJECT` accessibility wakeup, preventing repeated wake
+/// messages while ensuring recycled HWNDs from closed apps are re-woken.
+struct WokenHwndCache {
+    entries: VecDeque<(isize, u32)>,
+    capacity: usize,
+}
+
+impl WokenHwndCache {
+    fn new(capacity: usize) -> Self {
+        let cap = capacity.max(1);
+        Self {
+            entries: VecDeque::with_capacity(cap),
+            capacity: cap,
+        }
+    }
+
+    fn contains(&self, hwnd: isize, pid: u32) -> bool {
+        hwnd != 0 && pid != 0 && self.entries.contains(&(hwnd, pid))
+    }
+
+    /// Marks `(hwnd, pid)` as most recently woken. Returns `true` if newly
+    /// inserted (or replacing a stale entry for a recycled `hwnd` with a
+    /// different `pid`), or `false` if invalid (`0`) or already cached.
+    fn mark_woken(&mut self, hwnd: isize, pid: u32) -> bool {
+        if hwnd == 0 || pid == 0 {
+            return false;
+        }
+        if let Some(pos) = self.entries.iter().position(|&entry| entry == (hwnd, pid)) {
+            self.entries.remove(pos);
+            self.entries.push_back((hwnd, pid));
+            return false;
+        }
+        // Evict any stale entry for the same HWND owned by an earlier PID.
+        self.entries.retain(|&(h, _)| h != hwnd);
+        if self.entries.len() >= self.capacity {
+            self.entries.pop_front();
+        }
+        self.entries.push_back((hwnd, pid));
+        true
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+}
+
+/// Returns `true` when `FindAllBuildCache` yielded zero matching descendants
+/// and snapshot collection should fall back to `ControlViewWalker` DFS.
+fn should_fallback_to_dfs(descendants_added: usize) -> bool {
+    descendants_added == 0
+}
+
+/// Window classes known to host lazy Chromium/Electron/WebView2/Gecko
+/// accessibility trees that expose their tree after `WM_GETOBJECT(OBJID_CLIENT)`.
+fn is_lazy_a11y_window_class(class_name: &str) -> bool {
+    matches!(
+        class_name,
+        "Chrome_WidgetWin_1"
+            | "Chrome_WidgetWin_0"
+            | "Chrome_RenderWidgetHostHWND"
+            | "MozillaWindowClass"
+    )
+}
+
+/// Pure-Rust wake gating predicate shared by snapshot and query paths.
+fn should_attempt_a11y_wake(
+    hwnd: isize,
+    result_count: usize,
+    sparse_threshold: usize,
+    already_woken: bool,
+) -> bool {
+    hwnd != 0 && result_count <= sparse_threshold && !already_woken
+}
 
 /// RAII guard for COM initialization on a thread.
 ///
@@ -104,7 +187,11 @@ impl Drop for ComGuard {
 struct WorkerState {
     automation: IUIAutomation,
     cache_request: IUIAutomationCacheRequest,
+    onscreen_condition: IUIAutomationCondition,
+    secret_cache_request: IUIAutomationCacheRequest,
+    secret_condition: IUIAutomationCondition,
     elements: HashMap<String, IUIAutomationElement>,
+    woken_hwnds: WokenHwndCache,
     next_id: u64,
     _com: ComGuard,
 }
@@ -116,13 +203,218 @@ impl WorkerState {
             unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
                 .map_err(|e| UiaError::Com(format!("CoCreateInstance(CUIAutomation) failed: {e}")))?;
         let cache_request = build_cache_request(&automation)?;
+        let onscreen_condition = unsafe {
+            let not_offscreen = VARIANT::from(false);
+            automation.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &not_offscreen)
+        }
+        .map_err(|e| UiaError::Com(format!("CreatePropertyCondition(IsOffscreen) failed: {e}")))?;
+        let secret_cache_request = build_secret_cache_request(&automation)?;
+        let secret_condition = build_secret_condition(&automation)?;
         Ok(Self {
             automation,
             cache_request,
+            onscreen_condition,
+            secret_cache_request,
+            secret_condition,
             elements: HashMap::new(),
+            woken_hwnds: WokenHwndCache::new(WAKE_CACHE_CAPACITY),
             next_id: 1,
             _com: com,
         })
+    }
+
+    /// Sends bounded `WM_GETOBJECT(OBJID_CLIENT)` with `SMTO_ABORTIFHUNG` (~40ms)
+    /// to lazy Chromium/Electron/WebView2/Gecko window and child render HWNDs.
+    ///
+    /// Returns `true` if at least one matching target was newly woken and the
+    /// caller should retry its snapshot/query after a short settle delay.
+    fn try_wake_lazy_a11y(&mut self, uia_hwnd: isize, result_count: usize, threshold: usize) -> bool {
+        if !is_valid_hwnd(uia_hwnd) {
+            return false;
+        }
+        let pid = read_window_pid(to_hwnd(uia_hwnd));
+        if pid == 0
+            || !should_attempt_a11y_wake(
+                uia_hwnd,
+                result_count,
+                threshold,
+                self.woken_hwnds.contains(uia_hwnd, pid),
+            )
+        {
+            return false;
+        }
+
+        let targets = collect_lazy_a11y_wake_targets(uia_hwnd);
+        if targets.is_empty() {
+            return false;
+        }
+
+        // Record before retry so subsequent calls never spam WM_GETOBJECT on this (HWND, PID).
+        self.woken_hwnds.mark_woken(uia_hwnd, pid);
+
+        let mut sent_any = false;
+        for target in targets {
+            sent_any |= send_wm_getobject_wake(target, WM_GETOBJECT_WAKE_TIMEOUT_MS);
+        }
+        if sent_any {
+            std::thread::sleep(Duration::from_millis(WAKE_SETTLE_DELAY_MS));
+        }
+        sent_any
+    }
+
+    fn collect_snapshot_nodes(
+        &mut self,
+        root_elem: IUIAutomationElement,
+        cap: usize,
+        visit_cap: usize,
+    ) -> Result<Vec<UiNode>, UiaError> {
+        self.reset_cache();
+        let mut nodes = Vec::new();
+
+        // Fast path: single FindAllBuildCache call filtered to on-screen descendants.
+        if let Some(mut root_node) = extract_cached_node(&root_elem)
+            && should_keep_snapshot_node(&root_node)
+        {
+            root_node.id = self.store_element(root_elem.clone());
+            nodes.push(root_node);
+        }
+
+        let used_findall = if nodes.len() < cap {
+            match unsafe {
+                root_elem.FindAllBuildCache(
+                    TreeScope_Descendants,
+                    &self.onscreen_condition,
+                    &self.cache_request,
+                )
+            } {
+                Ok(arr) => {
+                    let len = unsafe { arr.Length() }.unwrap_or(0).max(0) as usize;
+                    if len > 0 {
+                        let before_descendants = nodes.len();
+                        let scan_cap = len.min(visit_cap);
+                        for idx in 0..scan_cap {
+                            if nodes.len() >= cap {
+                                break;
+                            }
+                            let Ok(elem) = (unsafe { arr.GetElement(idx as i32) }) else {
+                                continue;
+                            };
+                            if let Some(mut node) = extract_cached_node(&elem)
+                                && should_keep_snapshot_node(&node)
+                            {
+                                node.id = self.store_element(elem);
+                                nodes.push(node);
+                            }
+                        }
+                        !should_fallback_to_dfs(nodes.len().saturating_sub(before_descendants))
+                    } else {
+                        false
+                    }
+                }
+                Err(_) => false,
+            }
+        } else {
+            true
+        };
+
+        // Fallback: ControlViewWalker DFS if FindAllBuildCache errored or yielded no nodes.
+        if !used_findall {
+            self.reset_cache();
+            nodes.clear();
+            let walker = unsafe { self.automation.ControlViewWalker() }
+                .map_err(|e| UiaError::Com(format!("ControlViewWalker failed: {e}")))?;
+            let mut visited = 0usize;
+            let mut stack: Vec<(IUIAutomationElement, usize)> = vec![(root_elem, 0)];
+
+            while let Some((elem, depth)) = stack.pop() {
+                if nodes.len() >= cap || visited >= visit_cap {
+                    break;
+                }
+                visited += 1;
+
+                let node_opt = extract_cached_node(&elem);
+                if let Some(mut node) = node_opt {
+                    let keep = should_keep_snapshot_node(&node);
+                    if keep {
+                        node.id = self.store_element(elem.clone());
+                        nodes.push(node);
+                    }
+                }
+
+                if depth >= MAX_SNAPSHOT_DEPTH || nodes.len() >= cap || visited >= visit_cap {
+                    continue;
+                }
+
+                let mut children = Vec::new();
+                let mut cur = unsafe {
+                    walker.GetFirstChildElementBuildCache(&elem, &self.cache_request)
+                }
+                .ok();
+                let mut sibling_count = 0usize;
+                while let Some(child) = cur {
+                    children.push(child.clone());
+                    sibling_count += 1;
+                    if sibling_count >= 128 {
+                        break;
+                    }
+                    cur = unsafe {
+                        walker.GetNextSiblingElementBuildCache(&child, &self.cache_request)
+                    }
+                    .ok();
+                }
+                for child in children.into_iter().rev() {
+                    stack.push((child, depth + 1));
+                }
+            }
+        }
+
+        Ok(nodes)
+    }
+
+    fn collect_query_controls(
+        &mut self,
+        root_elem: &IUIAutomationElement,
+        condition: &IUIAutomationCondition,
+        role_filter: &[String],
+        hint_low: Option<&str>,
+        cap: usize,
+    ) -> Result<Vec<UiNode>, UiaError> {
+        self.reset_cache();
+        let arr = unsafe {
+            root_elem.FindAllBuildCache(TreeScope_Descendants, condition, &self.cache_request)
+        }
+        .map_err(|e| UiaError::Com(format!("FindAllBuildCache failed: {e}")))?;
+
+        let len = unsafe { arr.Length() }.unwrap_or(0).max(0) as usize;
+        let mut results = Vec::new();
+        for idx in 0..len {
+            if results.len() >= cap {
+                break;
+            }
+            let Ok(elem) = (unsafe { arr.GetElement(idx as i32) }) else {
+                continue;
+            };
+            let Some(mut node) = extract_cached_node(&elem) else {
+                continue;
+            };
+            if node.rect.is_empty() && !node.has_focus {
+                continue;
+            }
+            if !role_filter.is_empty() && !role_filter.iter().any(|r| r == &node.role) {
+                continue;
+            }
+            if let Some(hint) = hint_low {
+                let name_matches = !node.is_protected && node.name.to_ascii_lowercase().contains(hint);
+                let aid_matches =
+                    !node.is_protected && node.automation_id.to_ascii_lowercase().contains(hint);
+                if !name_matches && !aid_matches {
+                    continue;
+                }
+            }
+            node.id = self.store_element(elem);
+            results.push(node);
+        }
+        Ok(results)
     }
 
     fn reset_cache(&mut self) {
@@ -165,55 +457,20 @@ impl WorkerState {
 
         let cap = max_nodes.clamp(1, 500);
         let visit_cap = (cap.saturating_mul(12)).clamp(MAX_SNAPSHOT_VISITED_MIN, MAX_SNAPSHOT_VISITED_MAX);
-        let walker = unsafe { self.automation.ControlViewWalker() }
-            .map_err(|e| UiaError::Com(format!("ControlViewWalker failed: {e}")))?;
+        let mut nodes = self.collect_snapshot_nodes(root_elem, cap, visit_cap)?;
 
-        let mut nodes = Vec::new();
-        let mut visited = 0usize;
-        let mut stack: Vec<(IUIAutomationElement, usize)> = vec![(root_elem, 0)];
-
-        while let Some((elem, depth)) = stack.pop() {
-            if nodes.len() >= cap || visited >= visit_cap {
-                break;
+        // Automatically wake lazy Chromium/Electron/WebView2/Gecko accessibility
+        // trees once per HWND when the snapshot comes back sparse.
+        if self.try_wake_lazy_a11y(uia_hwnd, nodes.len(), SPARSE_SNAPSHOT_THRESHOLD)
+            && let Ok(fresh_root) = unsafe {
+                self.automation
+                    .ElementFromHandleBuildCache(to_hwnd(uia_hwnd), &self.cache_request)
             }
-            visited += 1;
-
-            let node_opt = extract_cached_node(&elem);
-            if let Some(mut node) = node_opt {
-                let keep = should_keep_snapshot_node(&node);
-                if keep {
-                    node.id = self.store_element(elem.clone());
-                    nodes.push(node);
-                }
-            }
-
-            if depth >= MAX_SNAPSHOT_DEPTH || nodes.len() >= cap || visited >= visit_cap {
-                continue;
-            }
-
-            let mut children = Vec::new();
-            let mut cur = unsafe {
-                walker.GetFirstChildElementBuildCache(&elem, &self.cache_request)
-            }
-            .ok();
-            let mut sibling_count = 0usize;
-            while let Some(child) = cur {
-                children.push(child.clone());
-                sibling_count += 1;
-                if sibling_count >= 128 {
-                    break;
-                }
-                cur = unsafe {
-                    walker.GetNextSiblingElementBuildCache(&child, &self.cache_request)
-                }
-                .ok();
-            }
-            for child in children.into_iter().rev() {
-                stack.push((child, depth + 1));
-            }
+        {
+            nodes = self.collect_snapshot_nodes(fresh_root, cap, visit_cap)?;
         }
 
-        let is_sparse = nodes.len() <= 3;
+        let is_sparse = nodes.len() <= SPARSE_SNAPSHOT_THRESHOLD;
         Ok(UiSnapshot {
             window,
             open_windows: enumerate_visible_windows(),
@@ -221,6 +478,89 @@ impl WorkerState {
             captured_ms: now_epoch_ms(),
             is_sparse,
         })
+    }
+
+    fn children(&self, elem: &IUIAutomationElement) -> Vec<IUIAutomationElement> {
+        let Ok(walker) = (unsafe { self.automation.ControlViewWalker() }) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let mut cur = unsafe { walker.GetFirstChildElementBuildCache(elem, &self.cache_request) }.ok();
+        while let Some(child) = cur {
+            cur = unsafe { walker.GetNextSiblingElementBuildCache(&child, &self.cache_request) }.ok();
+            out.push(child);
+            if out.len() >= MAX_PAGE_SIBLINGS {
+                break;
+            }
+        }
+        out
+    }
+
+    fn handle_read_page(&mut self, hwnd: isize, max_nodes: usize) -> Result<Option<crate::types::PageSnapshot>, UiaError> {
+        self.reset_cache();
+        if !is_valid_hwnd(hwnd) {
+            return Ok(None);
+        }
+        let root = unsafe { self.automation.ElementFromHandleBuildCache(to_hwnd(hwnd), &self.cache_request) }
+            .map_err(|e| UiaError::Com(format!("ElementFromHandleBuildCache failed: {e}")))?;
+        let mut queue = std::collections::VecDeque::from([(root, 0usize)]);
+        let mut page: Option<(IUIAutomationElement, UiNode)> = None;
+        let mut visited = 0usize;
+        while let Some((elem, depth)) = queue.pop_front() {
+            visited += 1;
+            if visited > MAX_PAGE_CHROME_VISITED {
+                break;
+            }
+            if depth > 0 {
+                let Some(node) = extract_cached_node(&elem) else { continue };
+                if node.role == "doc" {
+                    let area = |r: &Rect| i64::from(r.right - r.left) * i64::from(r.bottom - r.top);
+                    if page.as_ref().is_none_or(|(_, best)| area(&node.rect) > area(&best.rect)) {
+                        page = Some((elem, node));
+                    }
+                    continue;
+                }
+            }
+            if depth < MAX_SNAPSHOT_DEPTH {
+                queue.extend(self.children(&elem).into_iter().map(|c| (c, depth + 1)));
+            }
+        }
+        let Some((document, doc)) = page else {
+            return Ok(None);
+        };
+        let started = std::time::Instant::now();
+        let mut nodes: Vec<UiNode> = Vec::new();
+        let mut truncated = false;
+        let mut stack: Vec<(IUIAutomationElement, usize)> = self.children(&document).into_iter().rev().map(|c| (c, 1)).collect();
+        while let Some((elem, depth)) = stack.pop() {
+            if nodes.len() >= max_nodes || started.elapsed() > MAX_PAGE_WALK {
+                truncated = true;
+                break;
+            }
+            let rect = unsafe { elem.CachedBoundingRectangle() }.map(win_rect_to_rect).unwrap_or_default();
+            if !rect.is_empty() && !overlaps(&rect, &doc.rect) {
+                continue;
+            }
+            let mut wrapped = false;
+            if let Some(mut node) = extract_cached_node(&elem)
+                && is_page_content(&node)
+                && nodes.last().is_none_or(|last| last.name != node.name || node.role != "text")
+            {
+                wrapped = matches!(node.role.as_str(), "link" | "btn" | "opt" | "tab" | "menu") && !node.name.trim().is_empty();
+                node.id = self.store_element(elem.clone());
+                nodes.push(node);
+            }
+            if depth < MAX_PAGE_DEPTH && !wrapped {
+                stack.extend(self.children(&elem).into_iter().rev().map(|c| (c, depth + 1)));
+            }
+        }
+        Ok(Some(crate::types::PageSnapshot {
+            url: doc.value.clone().unwrap_or_default(),
+            title: doc.name.clone(),
+            rect: doc.rect,
+            nodes,
+            truncated,
+        }))
     }
 
     fn handle_query_controls(
@@ -246,47 +586,80 @@ impl WorkerState {
         .map_err(|e| UiaError::Com(format!("ElementFromHandle failed: {e}")))?;
 
         let condition = build_role_condition(&self.automation, roles)?;
-        let arr = unsafe {
-            root_elem.FindAllBuildCache(TreeScope_Descendants, &condition, &self.cache_request)
-        }
-        .map_err(|e| UiaError::Com(format!("FindAllBuildCache failed: {e}")))?;
-
-        let len = unsafe { arr.Length() }.unwrap_or(0).max(0) as usize;
         let cap = limit.clamp(1, MAX_QUERY_LIMIT);
         let hint_low = name_hint
             .map(|h| h.trim().to_ascii_lowercase())
             .filter(|h| !h.is_empty());
         let role_filter: Vec<String> = roles.iter().map(|r| normalize_role_tag(r)).collect();
 
-        let mut results = Vec::new();
-        for idx in 0..len {
-            if results.len() >= cap {
-                break;
-            }
-            let Ok(elem) = (unsafe { arr.GetElement(idx as i32) }) else {
-                continue;
-            };
-            let Some(mut node) = extract_cached_node(&elem) else {
-                continue;
-            };
-            if node.rect.is_empty() && !node.has_focus {
-                continue;
-            }
-            if !role_filter.is_empty() && !role_filter.iter().any(|r| r == &node.role) {
-                continue;
-            }
-            if let Some(ref hint) = hint_low {
-                let name_matches = !node.is_protected && node.name.to_ascii_lowercase().contains(hint);
-                let aid_matches =
-                    !node.is_protected && node.automation_id.to_ascii_lowercase().contains(hint);
-                if !name_matches && !aid_matches {
-                    continue;
-                }
-            }
-            node.id = self.store_element(elem);
-            results.push(node);
+        let mut results = self.collect_query_controls(
+            &root_elem,
+            &condition,
+            &role_filter,
+            hint_low.as_deref(),
+            cap,
+        )?;
+
+        if self.try_wake_lazy_a11y(uia_hwnd, results.len(), 0)
+            && let Ok(fresh_root) = unsafe { self.automation.ElementFromHandle(to_hwnd(uia_hwnd)) }
+        {
+            results = self.collect_query_controls(
+                &fresh_root,
+                &condition,
+                &role_filter,
+                hint_low.as_deref(),
+                cap,
+            )?;
         }
         Ok(results)
+    }
+
+    fn handle_has_secret_control(&self, hwnd_raw: isize) -> Result<bool, UiaError> {
+        if hwnd_raw == 0 || !is_valid_hwnd(hwnd_raw) {
+            return Err(UiaError::StaleTarget("Window handle is invalid.".to_string()));
+        }
+        let info = window_info_from_hwnd(hwnd_raw, false);
+        let uia_hwnd = unwrap_uwp_core_window(hwnd_raw, &info);
+        let root_elem = unsafe {
+            self.automation.ElementFromHandle(to_hwnd(uia_hwnd))
+        }
+        .map_err(|e| UiaError::Com(format!("ElementFromHandle failed: {e}")))?;
+
+        // Single combined FindAllBuildCache scan: (IsPassword == true) OR (ControlType == Edit).
+        // Fails closed (Ok(true)) if count exceeds MAX_SECRET_EDIT_SCAN or on COM errors (Err).
+        let matches = unsafe {
+            root_elem.FindAllBuildCache(
+                TreeScope_Descendants,
+                &self.secret_condition,
+                &self.secret_cache_request,
+            )
+        }
+        .map_err(|e| UiaError::Com(format!("FindAllBuildCache(secret) failed: {e}")))?;
+        let len = unsafe { matches.Length() }
+            .map_err(|e| UiaError::Com(format!("Length(secret) failed: {e}")))?;
+        if len > MAX_SECRET_EDIT_SCAN {
+            return Ok(true);
+        }
+        for i in 0..len {
+            let elem = unsafe { matches.GetElement(i) }
+                .map_err(|e| UiaError::Com(format!("GetElement(secret) failed: {e}")))?;
+            if unsafe { elem.CachedIsPassword() }
+                .map(|b| b.as_bool())
+                .unwrap_or(false)
+            {
+                return Ok(true);
+            }
+            let name = unsafe { elem.CachedName() }
+                .map(|b| b.to_string())
+                .unwrap_or_default();
+            let auto_id = unsafe { elem.CachedAutomationId() }
+                .map(|b| b.to_string())
+                .unwrap_or_default();
+            if is_default_secret_token(&name) || is_default_secret_token(&auto_id) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn handle_query_focused(&mut self) -> Result<Option<UiNode>, UiaError> {
@@ -646,6 +1019,43 @@ fn build_cache_request(automation: &IUIAutomation) -> Result<IUIAutomationCacheR
     Ok(req)
 }
 
+fn build_secret_cache_request(
+    automation: &IUIAutomation,
+) -> Result<IUIAutomationCacheRequest, UiaError> {
+    let req = unsafe { automation.CreateCacheRequest() }
+        .map_err(|e| UiaError::Com(format!("CreateCacheRequest(secret) failed: {e}")))?;
+    unsafe {
+        req.SetTreeScope(TreeScope_Element)
+            .map_err(|e| UiaError::Com(format!("SetTreeScope(secret) failed: {e}")))?;
+        for prop_id in [
+            UIA_NamePropertyId,
+            UIA_AutomationIdPropertyId,
+            UIA_IsPasswordPropertyId,
+        ] {
+            req.AddProperty(prop_id).map_err(|e| {
+                UiaError::Com(format!("AddProperty(secret {:?}) failed: {e}", prop_id.0))
+            })?;
+        }
+    }
+    Ok(req)
+}
+
+fn build_secret_condition(automation: &IUIAutomation) -> Result<IUIAutomationCondition, UiaError> {
+    unsafe {
+        let pwd_var = VARIANT::from(true);
+        let pwd_cond = automation
+            .CreatePropertyCondition(UIA_IsPasswordPropertyId, &pwd_var)
+            .map_err(|e| UiaError::Com(format!("CreatePropertyCondition(IsPassword) failed: {e}")))?;
+        let edit_var = VARIANT::from(UIA_EditControlTypeId.0);
+        let edit_cond = automation
+            .CreatePropertyCondition(UIA_ControlTypePropertyId, &edit_var)
+            .map_err(|e| UiaError::Com(format!("CreatePropertyCondition(Edit) failed: {e}")))?;
+        automation
+            .CreateOrCondition(&pwd_cond, &edit_cond)
+            .map_err(|e| UiaError::Com(format!("CreateOrCondition(secret) failed: {e}")))
+    }
+}
+
 fn build_role_condition(
     automation: &IUIAutomation,
     roles: &[String],
@@ -906,6 +1316,25 @@ fn derive_node_state(elem: &IUIAutomationElement) -> Option<String> {
     None
 }
 
+const MAX_PAGE_DEPTH: usize = 60;
+const MAX_PAGE_SIBLINGS: usize = 400;
+const MAX_PAGE_CHROME_VISITED: usize = 600;
+const MAX_PAGE_WALK: std::time::Duration = std::time::Duration::from_millis(3_000);
+
+fn overlaps(a: &Rect, b: &Rect) -> bool {
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+}
+
+fn is_page_content(node: &UiNode) -> bool {
+    if node.rect.is_empty() {
+        return false;
+    }
+    let interactive = matches!(node.role.as_str(), "btn" | "edit" | "combo" | "link" | "chk" | "rad" | "tab" | "menu" | "slider" | "opt");
+    let container = matches!(node.role.as_str(), "group" | "pane" | "doc" | "list")
+        || (node.role == "item" && !node.actions.contains(&UiAction::Select));
+    interactive || node.is_protected || (!container && !node.name.trim().is_empty())
+}
+
 fn should_keep_snapshot_node(node: &UiNode) -> bool {
     if node.rect.is_empty() && !node.has_focus {
         return false;
@@ -947,6 +1376,95 @@ fn now_epoch_ms() -> u64 {
         .unwrap_or(0)
 }
 
+fn send_wm_getobject_wake(hwnd: isize, timeout_ms: u32) -> bool {
+    if !is_valid_hwnd(hwnd) {
+        return false;
+    }
+    let mut result: usize = 0;
+    let sent = unsafe {
+        SendMessageTimeoutW(
+            to_hwnd(hwnd),
+            WM_GETOBJECT,
+            WPARAM(0),
+            LPARAM(OBJID_CLIENT.0 as isize),
+            SMTO_ABORTIFHUNG,
+            timeout_ms,
+            Some(&mut result),
+        )
+    };
+    sent.0 != 0
+}
+
+struct WakeTargetCtx {
+    render_targets: Vec<isize>,
+    other_targets: Vec<isize>,
+    seen: usize,
+    max_scan: usize,
+}
+
+unsafe extern "system" fn collect_wake_targets_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    let ctx = unsafe { &mut *(lparam.0 as *mut WakeTargetCtx) };
+    if ctx.seen >= ctx.max_scan {
+        return BOOL(0);
+    }
+    let raw = hwnd.0 as isize;
+    if raw == 0 {
+        return BOOL(1);
+    }
+    let class_name = read_window_class(hwnd);
+    if class_name == "Chrome_RenderWidgetHostHWND" {
+        if !ctx.render_targets.contains(&raw) {
+            ctx.render_targets.push(raw);
+            ctx.seen += 1;
+        }
+    } else if is_lazy_a11y_window_class(&class_name) && !ctx.other_targets.contains(&raw) {
+        ctx.other_targets.push(raw);
+        ctx.seen += 1;
+    }
+    if ctx.seen >= ctx.max_scan {
+        BOOL(0)
+    } else {
+        BOOL(1)
+    }
+}
+
+/// Collects up to `MAX_WAKE_TARGETS` Chromium/Electron/WebView2/Gecko HWNDs
+/// rooted at `root_hwnd`, prioritizing `Chrome_RenderWidgetHostHWND` children.
+fn collect_lazy_a11y_wake_targets(root_hwnd: isize) -> Vec<isize> {
+    if !is_valid_hwnd(root_hwnd) {
+        return Vec::new();
+    }
+    let mut targets = Vec::new();
+    let root_class = read_window_class(to_hwnd(root_hwnd));
+    if is_lazy_a11y_window_class(&root_class) {
+        targets.push(root_hwnd);
+    }
+
+    let mut ctx = WakeTargetCtx {
+        render_targets: Vec::new(),
+        other_targets: Vec::new(),
+        seen: 0,
+        max_scan: MAX_WAKE_SCAN_CHILDREN,
+    };
+    let _ = unsafe {
+        EnumChildWindows(
+            to_hwnd(root_hwnd),
+            Some(collect_wake_targets_cb),
+            LPARAM(&mut ctx as *mut _ as isize),
+        )
+    };
+
+    for child in ctx.render_targets.into_iter().chain(ctx.other_targets) {
+        if targets.len() >= MAX_WAKE_TARGETS {
+            break;
+        }
+        if !targets.contains(&child) {
+            targets.push(child);
+        }
+    }
+    targets
+}
+
 fn read_window_title_timeout(hwnd: HWND) -> String {
     let mut buf = [0u16; 512];
     let mut result: usize = 0;
@@ -977,9 +1495,14 @@ fn read_window_class(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buf[..len as usize])
 }
 
-fn read_process_basename(hwnd: HWND) -> String {
+fn read_window_pid(hwnd: HWND) -> u32 {
     let mut pid: u32 = 0;
     unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    pid
+}
+
+fn read_process_basename(hwnd: HWND) -> String {
+    let pid = read_window_pid(hwnd);
     if pid == 0 {
         return String::new();
     }
@@ -1028,7 +1551,21 @@ pub fn window_info_from_hwnd(hwnd: isize, is_foreground: bool) -> WindowInfo {
         is_minimized: unsafe { IsIconic(h) }.as_bool(),
         is_maximized: unsafe { IsZoomed(h) }.as_bool(),
         is_foreground,
+        is_hung: unsafe { IsHungAppWindow(h) }.as_bool(),
     }
+}
+
+fn is_hidden_store_app(hwnd: HWND, class_name: &str) -> bool {
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+
+    if !matches!(class_name, "ApplicationFrameWindow" | "Windows.UI.Core.CoreWindow") {
+        return false;
+    }
+    let mut cloaked = 0u32;
+    let read = unsafe {
+        DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, (&mut cloaked as *mut u32).cast(), std::mem::size_of::<u32>() as u32)
+    };
+    read.is_ok() && cloaked != 0
 }
 
 struct EnumWindowsCtx {
@@ -1046,6 +1583,9 @@ unsafe extern "system" fn enum_windows_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
         return BOOL(1);
     }
     if !info.is_minimized && info.rect.is_empty() {
+        return BOOL(1);
+    }
+    if is_hidden_store_app(hwnd, &info.class_name) {
         return BOOL(1);
     }
     ctx.out.push(info);
@@ -1122,6 +1662,15 @@ enum UiaCommand {
     QueryFocused {
         reply: oneshot::Sender<Result<Option<UiNode>, UiaError>>,
     },
+    HasSecretControl {
+        hwnd: isize,
+        reply: oneshot::Sender<Result<bool, UiaError>>,
+    },
+    ReadPage {
+        hwnd: isize,
+        max_nodes: usize,
+        reply: oneshot::Sender<Result<Option<crate::types::PageSnapshot>, UiaError>>,
+    },
     VerifyTarget {
         element_id: String,
         expected_role: String,
@@ -1178,6 +1727,9 @@ fn dispatch_command(state: &mut WorkerState, cmd: UiaCommand) {
         } => {
             let _ = reply.send(state.handle_snapshot(hwnd, max_nodes));
         }
+        UiaCommand::ReadPage { hwnd, max_nodes, reply } => {
+            let _ = reply.send(state.handle_read_page(hwnd, max_nodes));
+        }
         UiaCommand::QueryControls {
             hwnd,
             roles,
@@ -1194,6 +1746,9 @@ fn dispatch_command(state: &mut WorkerState, cmd: UiaCommand) {
         }
         UiaCommand::QueryFocused { reply } => {
             let _ = reply.send(state.handle_query_focused());
+        }
+        UiaCommand::HasSecretControl { hwnd, reply } => {
+            let _ = reply.send(state.handle_has_secret_control(hwnd));
         }
         UiaCommand::VerifyTarget {
             element_id,
@@ -1349,8 +1904,17 @@ impl UiaEngine {
         .await
     }
 
+    pub async fn read_page(&self, hwnd: isize, max_nodes: usize) -> Result<Option<crate::types::PageSnapshot>, UiaError> {
+        self.call(|reply| UiaCommand::ReadPage { hwnd, max_nodes, reply }).await
+    }
+
     pub async fn query_focused(&self) -> Result<Option<UiNode>, UiaError> {
         self.call(|reply| UiaCommand::QueryFocused { reply }).await
+    }
+
+    pub async fn has_secret_control(&self, hwnd: isize) -> Result<bool, UiaError> {
+        self.call(|reply| UiaCommand::HasSecretControl { hwnd, reply })
+            .await
     }
 
     pub async fn verify_target(
@@ -1438,5 +2002,93 @@ impl UiaEngine {
             reply,
         })
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lazy_a11y_window_class_matches_chromium_electron_webview2_and_gecko() {
+        for cls in [
+            "Chrome_WidgetWin_1",
+            "Chrome_WidgetWin_0",
+            "Chrome_RenderWidgetHostHWND",
+            "MozillaWindowClass",
+        ] {
+            assert!(is_lazy_a11y_window_class(cls), "expected lazy a11y class {cls}");
+        }
+        for cls in [
+            "",
+            "Notepad",
+            "CabinetWClass",
+            "ApplicationFrameWindow",
+            "#32770",
+            "Edit",
+        ] {
+            assert!(
+                !is_lazy_a11y_window_class(cls),
+                "unexpected lazy a11y class {cls:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn wake_gating_respects_hwnd_sparsity_and_cache() {
+        assert!(!should_attempt_a11y_wake(0, 0, SPARSE_SNAPSHOT_THRESHOLD, false));
+        assert!(should_attempt_a11y_wake(42, 0, SPARSE_SNAPSHOT_THRESHOLD, false));
+        assert!(should_attempt_a11y_wake(42, 3, SPARSE_SNAPSHOT_THRESHOLD, false));
+        assert!(!should_attempt_a11y_wake(42, 4, SPARSE_SNAPSHOT_THRESHOLD, false));
+        assert!(!should_attempt_a11y_wake(42, 0, SPARSE_SNAPSHOT_THRESHOLD, true));
+        assert!(should_attempt_a11y_wake(99, 0, 0, false));
+        assert!(!should_attempt_a11y_wake(99, 1, 0, false));
+    }
+
+    #[test]
+    fn woken_hwnd_cache_is_bounded_lru() {
+        let mut cache = WokenHwndCache::new(3);
+        assert!(!cache.mark_woken(0, 100));
+        assert!(!cache.mark_woken(10, 0));
+        assert_eq!(cache.len(), 0);
+
+        assert!(cache.mark_woken(10, 100));
+        assert!(cache.mark_woken(20, 200));
+        assert!(cache.mark_woken(30, 300));
+        assert_eq!(cache.len(), 3);
+
+        // Re-marking (10, 100) refreshes it to MRU and reports false (already woken).
+        assert!(!cache.mark_woken(10, 100));
+        assert_eq!(cache.len(), 3);
+
+        // Inserting (40, 400) must evict LRU entry (20, 200), keeping 30, 10, 40.
+        assert!(cache.mark_woken(40, 400));
+        assert_eq!(cache.len(), 3);
+        assert!(!cache.contains(20, 200));
+        assert!(cache.contains(10, 100));
+        assert!(cache.contains(30, 300));
+        assert!(cache.contains(40, 400));
+    }
+
+    #[test]
+    fn woken_hwnd_cache_invalidates_on_pid_change() {
+        let mut cache = WokenHwndCache::new(3);
+        assert!(cache.mark_woken(42, 1001));
+        assert!(cache.contains(42, 1001));
+        assert!(!cache.contains(42, 2002));
+
+        // Recycled HWND owned by a new PID must return true and replace old entry.
+        assert!(cache.mark_woken(42, 2002));
+        assert_eq!(cache.len(), 1);
+        assert!(!cache.contains(42, 1001));
+        assert!(cache.contains(42, 2002));
+        assert!(!cache.mark_woken(42, 2002));
+    }
+
+    #[test]
+    fn snapshot_dfs_fallback_triggers_when_no_descendants_added() {
+        assert!(should_fallback_to_dfs(0));
+        assert!(!should_fallback_to_dfs(1));
+        assert!(!should_fallback_to_dfs(5));
     }
 }

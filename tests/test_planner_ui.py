@@ -31,7 +31,7 @@ def _ensure_intents():
 
 
 @pytest.fixture
-def on(monkeypatch):
+def on(monkeypatch, engine):
     monkeypatch.setenv("NIKKI_UI_AUTOMATION", "true")
     monkeypatch.delenv("NIKKI_UI_APPS", raising=False)
     monkeypatch.setattr(ui_automation, "available", lambda: True)
@@ -42,7 +42,9 @@ def on(monkeypatch):
     monkeypatch.setattr(win32_windows, "window_info", lambda hwnd: live.get(hwnd))
     spoken = []
     monkeypatch.setattr(tts, "say", lambda text, **_kw: spoken.append(text))
-    calls = []
+    calls = engine.calls
+    engine.result.update(click_control={"control": "Save"}, type_into={"control": "Text editor"}, observe=SimpleNamespace(
+        window=NOTEPAD.title, elements=[{"name": "card pin 1234. Modified.", "role": "TabItem"}, {"name": "File", "role": "MenuItem"}]))
 
     def fake(name):
         def run(*args, **kwargs):
@@ -53,7 +55,7 @@ def on(monkeypatch):
             ], "value": "secret notes", "window": NOTEPAD.title})
         return run
 
-    for name in ("list_controls", "click_control", "type_into_control", "read_control"):
+    for name in ("list_controls", "read_control"):
         monkeypatch.setattr(ui_automation, name, fake(name))
     state = SimpleNamespace(bus=None, threads=threads.ThreadStore(), muted=False, journal=None)
     return SimpleNamespace(state=state, planner=AIPlanner(state), spoken=spoken, calls=calls)

@@ -38,7 +38,9 @@ pub mod input {
 
 pub mod window {
     use crate::error::DesktopError;
-    use crate::window::WindowAction;
+    use crate::window::{WinEventFilter, WinEventWaitOutcome, WindowAction};
+    use std::sync::atomic::AtomicBool;
+    use std::time::Duration;
 
     pub fn focus_window_by_hwnd(_hwnd: isize) -> Result<(), DesktopError> {
         Err(DesktopError::NotSupported(
@@ -50,6 +52,24 @@ pub mod window {
         Err(DesktopError::NotSupported(
             "window management requires Windows",
         ))
+    }
+
+    pub struct WinEventWaiter;
+
+    impl WinEventWaiter {
+        pub fn start(_filter: WinEventFilter) -> Result<Self, DesktopError> {
+            Err(DesktopError::NotSupported(
+                "WinEvent hooks require Windows",
+            ))
+        }
+
+        pub fn wait_event(
+            &self,
+            _timeout: Duration,
+            _cancelled: &AtomicBool,
+        ) -> WinEventWaitOutcome {
+            WinEventWaitOutcome::Disconnected
+        }
     }
 }
 

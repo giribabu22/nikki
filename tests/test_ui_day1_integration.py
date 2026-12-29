@@ -15,7 +15,7 @@ from nikki.ui.ui_speech import SpeechMixin
 
 
 def _make_voice_worker(monkeypatch, scripted):
-    w = ui.BrowserWorker.__new__(ui.BrowserWorker)
+    w = ui.CommandWorker.__new__(ui.CommandWorker)
     events, handled, said, listens = [], [], [], []
     w.bus = SimpleNamespace(publish=lambda name, **p: events.append((name, p.get("status"))))
     w.state = SimpleNamespace(
@@ -56,7 +56,7 @@ def test_unclear_tap_prompts_clarification_and_retries_once(monkeypatch):
             ("what time is it", "heard", "high"),
         ],
     )
-    ctx.w._listen_and_respond(browser=None)
+    ctx.w._listen_and_respond()
 
     assert ctx.listens[:2] == [ui._TAP_LISTEN_S, ui._TAP_RETRY_S]
     assert ctx.said and ctx.said[0] in ui._CLARIFY_LINES
@@ -76,7 +76,7 @@ def test_low_confidence_in_converse_retries_once_instead_of_dropping(monkeypatch
             (None, "silence", None),
         ],
     )
-    ctx.w._listen_and_respond(browser=None)
+    ctx.w._listen_and_respond()
 
     assert ctx.handled == ["hello nikki", "tell me a joke"]
     assert len(ctx.said) == 1 and ctx.said[0] in ui._CLARIFY_LINES

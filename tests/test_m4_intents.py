@@ -351,7 +351,7 @@ def test_screen_lock_needs_the_whole_words():
 
 
 def test_respond_speaks_through_the_orchestrator_when_state_has_one():
-    """BrowserWorker attaches state.orchestrator (nikki/ui/bubble.py); once
+    """CommandWorker attaches state.orchestrator (nikki/ui/bubble.py); once
     it's there, respond() must use its say() gateway instead of calling
     tts directly -- so Phase 2's speak-or-not gate (added to that one
     method) covers every intent's reply, not just the ones still calling

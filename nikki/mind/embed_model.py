@@ -5,8 +5,8 @@ all-MiniLM-L6-v2 (Apache-2.0, 22M parameters), the model publisher's own
 ONNX export (onnx/model.onnx, ~87 MB), run with onnxruntime on the CPU so it
 never competes with the voice model for the GPU. It is pinned to one
 revision. At runtime this loads from the local Hugging Face cache ONLY: the
-app never downloads anything by itself. Run scripts/fetch_embed_model.py once
-to put it there. Without it (or if loading fails for any reason) recall keeps
+app never downloads anything by itself. Setup, the Hub or
+scripts/fetch_embed_model.py put it there (in DATA_DIR/models/minilm). Without it (or if loading fails for any reason) recall keeps
 using the offline hashed matcher.
 
 Memory text is embedded on this machine; nothing is sent anywhere.
@@ -16,16 +16,24 @@ from __future__ import annotations
 import functools
 import os
 import threading
+from typing import Callable
 
 import numpy as np
 
 from nikki.core import resources
+from nikki.core.config import DATA_DIR
 
 REPO = "sentence-transformers/all-MiniLM-L6-v2"
 REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 _TOKENIZER = "tokenizer.json"
 _MODEL = "onnx/model.onnx"
 _FILES = [_TOKENIZER, _MODEL]
+_PINNED = {
+    _TOKENIZER: (466_247, "be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037"),
+    _MODEL: (90_405_214, "6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452"),
+}
+MODEL_DIR = DATA_DIR / "models" / "minilm"
+SIZE_MB = 91
 _MAX_TOKENS = 128
 MODEL_FLOOR = 0.25
 
@@ -34,14 +42,43 @@ _loaded: tuple | None = None
 _failed = False
 
 
-def fetch() -> str:
-    """Download the pinned model into the local cache (explicit, on request)."""
-    from huggingface_hub import snapshot_download
+def fetch(on_bytes: Callable[[int, int], None] | None = None) -> str:
+    """Download the pinned, checksummed model files (explicit, on request).
+    on_bytes(done, total) as they arrive."""
+    global _failed, _started
+    from nikki.core.fetch import download_file
 
-    return snapshot_download(REPO, revision=REVISION, allow_patterns=_FILES)
+    path = _snapshot()
+    if path is None:
+        total = sum(size for size, _sha in _PINNED.values())
+        before = 0
+        for name, (size, sha) in _PINNED.items():
+            def progress(done: int, _total: int, base: int = before) -> None:
+                if on_bytes is not None:
+                    on_bytes(base + done, total)
+
+            dest = MODEL_DIR / name
+            if not (dest.is_file() and dest.stat().st_size == size):
+                download_file(f"https://huggingface.co/{REPO}/resolve/{REVISION}/{name}", dest,
+                              sha256=sha, progress=progress)
+            before += size
+        path = str(MODEL_DIR)
+    with _lock:
+        _failed = False
+        _started = False
+    return path
+
+
+def _downloaded() -> bool:
+    try:
+        return all((MODEL_DIR / name).stat().st_size == size for name, (size, _sha) in _PINNED.items())
+    except OSError:
+        return False
 
 
 def _snapshot() -> str | None:
+    if _downloaded():
+        return str(MODEL_DIR)
     try:
         from huggingface_hub import snapshot_download
 

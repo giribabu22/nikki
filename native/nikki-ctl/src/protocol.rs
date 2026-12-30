@@ -6,6 +6,7 @@
 //!   - `list_windows`
 //!   - `query_controls`
 //!   - `query_focused`
+//!   - `element_from_point`
 //!   - `list_browser_tabs`
 //!   - `activate_browser_tab`
 //!   - `verify_target`
@@ -190,6 +191,11 @@ pub enum Operation {
         limit: usize,
     },
     QueryFocused,
+    ElementFromPoint {
+        x: i32,
+        y: i32,
+        expected_hwnd: Option<isize>,
+    },
     ListBrowserTabs {
         hwnd: isize,
     },
@@ -1192,6 +1198,42 @@ pub fn parse_request_line(line: &str) -> Result<ValidRequest, ProtocolError> {
         "query_focused" => {
             reject_unknown_keys(args, &[], "query_focused", &id)?;
             Operation::QueryFocused
+        }
+        "element_from_point" => {
+            reject_unknown_keys(args, &["x", "y", "expected_hwnd"], "element_from_point", &id)?;
+            let parse_coord = |key: &str| -> Result<i32, ProtocolError> {
+                match args.get(key).and_then(Value::as_i64) {
+                    Some(v) if (-100_000..=100_000).contains(&v) => Ok(v as i32),
+                    _ => Err(ProtocolError {
+                        id: Some(id.clone()),
+                        code: "invalid_args",
+                        message: format!("Argument '{key}' must be an integer within ±100000."),
+                    }),
+                }
+            };
+            let x = parse_coord("x")?;
+            let y = parse_coord("y")?;
+            let expected_hwnd = match args.get("expected_hwnd") {
+                None | Some(Value::Null) => None,
+                Some(Value::Number(n)) => match n.as_i64() {
+                    Some(v) if v > 0 => Some(v as isize),
+                    _ => {
+                        return Err(ProtocolError {
+                            id: Some(id),
+                            code: "invalid_args",
+                            message: "Argument 'expected_hwnd' must be a positive integer.".to_string(),
+                        });
+                    }
+                },
+                Some(_) => {
+                    return Err(ProtocolError {
+                        id: Some(id),
+                        code: "invalid_args",
+                        message: "Argument 'expected_hwnd' must be a positive integer.".to_string(),
+                    });
+                }
+            };
+            Operation::ElementFromPoint { x, y, expected_hwnd }
         }
         "list_browser_tabs" => {
             reject_unknown_keys(args, &["hwnd"], "list_browser_tabs", &id)?;

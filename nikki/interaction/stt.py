@@ -35,7 +35,7 @@ import speech_recognition as sr
 
 from nikki.core import config, debug_log, language, latency, permissions, resources, windows_privacy
 from nikki.core.config import MIC_DEVICE, OWNER_NAME, STT_BACKEND, STT_DEVICE, STT_LANGUAGE, STT_MODEL
-from nikki.interaction import audio_duck, audio_lock, flac_audio, follow_up, stt_filter, tts
+from nikki.interaction import audio_duck, audio_lock, flac_audio, follow_up, speech_model, stt_filter, tts
 
 _INITIAL_MIC_DEVICE = MIC_DEVICE
 _last_mic_spec: str | None = None
@@ -249,7 +249,7 @@ def _load_whisper():
         for device, compute_type in attempts:
             init_kwargs = _whisper_init_kwargs(WhisperModel, device, compute_type)
             try:
-                model = WhisperModel(STT_MODEL, **init_kwargs)
+                model = WhisperModel(speech_model.source(STT_MODEL), **init_kwargs)
                 list(model.transcribe(np.zeros(8000, dtype=np.float32), language="en")[0])
             except Exception as exc:
                 reason = f"{type(exc).__name__}: {exc}"
@@ -512,6 +512,31 @@ def _google_hear(audio: sr.AudioData) -> tuple[str, float | None]:
     return _pick_alternative(alternatives, confidence), confidence
 
 
+def _hear_offline(audio: sr.AudioData) -> str | None:
+    """The internet is down: use the downloaded speech model. None when there
+    isn't one, "" when it heard no words."""
+    global _whisper_active, _last_whisper_use
+    if speech_model.local_path(STT_MODEL) is None:
+        return None
+    model = _load_whisper()
+    if model is None:
+        return None
+    with _whisper_lock:
+        _whisper_active += 1
+        _last_whisper_use = time.monotonic()
+    try:
+        text = _transcribe_whisper(audio, model) or ""
+    except Exception as exc:
+        debug_log.log("stt", action="transcribe_error", backend="whisper", error=type(exc).__name__)
+        return None
+    finally:
+        with _whisper_lock:
+            _whisper_active = max(0, _whisper_active - 1)
+            _last_whisper_use = time.monotonic()
+    debug_log.log("stt", action="transcribe", backend="whisper_offline", heard=bool(text))
+    return text
+
+
 def _transcribe(audio: sr.AudioData) -> str | None:
     """Text for a captured phrase, or None with last_status saying why."""
     global last_status, last_transcribe_s, last_confidence, last_avg_logprob
@@ -558,6 +583,11 @@ def _transcribe(audio: sr.AudioData) -> str | None:
     except sr.RequestError:
         last_confidence = None
         last_avg_logprob = None
+        offline = _hear_offline(audio)
+        if offline is not None:
+            last_transcribe_s = time.monotonic() - started
+            last_status = "" if offline else "unclear"
+            return offline or None
         last_status = "network"
         tts.say(f"{config.owner_name()}, network error, check your wifi")
         return None

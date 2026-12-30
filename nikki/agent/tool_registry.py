@@ -287,6 +287,23 @@ PHASE1_SPECS = _merge_specs(
 
 _STATIC = _merge_specs(SPECS, PHASE1_SPECS)
 
+OFFICE_SPECS = _merge_specs(
+    _specs("files", [
+        ("excel_build_tsv", I, "personal_info", LOW),
+        ("excel_build_xlsx", C, "personal_info", MED),
+        ("word_build_docx", C, "personal_info", MED),
+        ("powerpoint_build_pptx", C, "personal_info", MED),
+    ]),
+    _specs("windows", [
+        ("explorer_plan_drop", C, "win_control", HIGH),
+    ]),
+)
+
+
+def office_specs() -> dict[str, ToolSpec]:
+    """Return Phase F Office and Explorer skill tool specs (opt-in registry extension)."""
+    return OFFICE_SPECS.copy()
+
 
 def all_specs() -> dict[str, ToolSpec]:
     return _STATIC.copy()

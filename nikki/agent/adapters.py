@@ -1577,8 +1577,21 @@ class WindowsAdapter:
         return False
 
     @staticmethod
+    def _wait_briefly(driver: Any, wait_s: float) -> None:
+        wait_fn = getattr(driver, "wait_window_event", None)
+        if callable(wait_fn) and wait_s > 0:
+            timeout_ms = max(100, min(5000, int(wait_s * 1000)))
+            try:
+                wait_fn("", timeout_ms=timeout_ms, poll_ms=50)
+                return
+            except AgentError as exc:
+                if exc.code == "cancelled":
+                    raise
+        time.sleep(wait_s)
+
+    @classmethod
     def _bring_launched_to_front(
-        driver: Any, data: Mapping[str, Any], *, attempts: int = 3, wait_s: float = 0.3
+        cls, driver: Any, data: Mapping[str, Any], *, attempts: int = 3, wait_s: float = 0.3
     ) -> dict[str, Any]:
         out = dict(data)
         hwnd, pid = int(out.get("hwnd") or 0), int(out.get("pid") or 0)
@@ -1589,7 +1602,7 @@ class WindowsAdapter:
         out["in_front"] = False
         for attempt in range(attempts):
             if attempt:
-                time.sleep(wait_s)
+                cls._wait_briefly(driver, wait_s)
             try:
                 focused = driver.focus(str(out.get("window") or ""), expected_hwnd=hwnd, expected_pid=pid)
             except AgentError:
@@ -1598,6 +1611,29 @@ class WindowsAdapter:
                 out["in_front"] = True
                 break
         return out
+
+    @classmethod
+    def _match_launched_window(
+        cls,
+        cur_windows: Mapping[int, Mapping[str, Any]],
+        pre_windows: Mapping[int, Mapping[str, Any]],
+        app_name: str,
+    ) -> Optional[dict[str, Any]]:
+        # 1) Prefer a newly created window matching app_name (Win32 or UWP).
+        for hwnd, win in cur_windows.items():
+            if hwnd not in pre_windows and cls._window_matches_app(win, app_name):
+                return dict(win)
+        # 2) Single-instance app brought to foreground (was not foreground pre-launch).
+        for hwnd, win in cur_windows.items():
+            prev = pre_windows.get(hwnd)
+            if (
+                prev is not None
+                and cls._window_matches_app(win, app_name)
+                and bool(win.get("is_foreground"))
+                and not bool(prev.get("is_foreground"))
+            ):
+                return dict(win)
+        return None
 
     @classmethod
     def _verify_app_launch(
@@ -1615,30 +1651,40 @@ class WindowsAdapter:
             return out
         if not callable(getattr(driver, "list_windows", None)):
             return out
+        wait_fn = getattr(driver, "wait_window_event", None)
+        event_available = callable(wait_fn)
+        event_wait_used = False
+        event_wake_count = 0
+        event_fallback_reason = ""
         deadline = time.monotonic() + timeout_s
         matched: Optional[dict[str, Any]] = None
         while True:
             cur_windows = cls._snapshot_windows_safe(driver)
-            # 1) Prefer a newly created window matching app_name (Win32 or UWP).
-            for hwnd, win in cur_windows.items():
-                if hwnd not in pre_windows and cls._window_matches_app(win, app_name):
-                    matched = win
-                    break
-            # 2) Single-instance app brought to foreground (was not foreground pre-launch).
-            if matched is None:
-                for hwnd, win in cur_windows.items():
-                    prev = pre_windows.get(hwnd)
-                    if (
-                        prev is not None
-                        and cls._window_matches_app(win, app_name)
-                        and bool(win.get("is_foreground"))
-                        and not bool(prev.get("is_foreground"))
-                    ):
-                        matched = win
-                        break
+            matched = cls._match_launched_window(cur_windows, pre_windows, app_name)
             if matched is not None or time.monotonic() >= deadline:
                 break
-            time.sleep(min(poll_s, max(0.0, deadline - time.monotonic())))
+            remaining = max(0.0, deadline - time.monotonic())
+            if remaining <= 0.0:
+                break
+            if event_available:
+                # Stay safely below the sidecar IPC default timeout (2.5s) and wake early on WinEvent.
+                wait_ms = max(100, min(1500, int(remaining * 1000)))
+                try:
+                    ev = wait_fn("", timeout_ms=wait_ms, poll_ms=100)
+                    event_wait_used = True
+                    if isinstance(ev, Mapping) and ev.get("changed"):
+                        event_wake_count += 1
+                    continue
+                except AgentError as exc:
+                    if exc.code == "cancelled":
+                        raise
+                    event_available = False
+                    event_fallback_reason = exc.code or "wait_failed"
+            time.sleep(min(poll_s, remaining))
+        out["event_wait_used"] = event_wait_used
+        out["event_wake_count"] = event_wake_count
+        if event_fallback_reason:
+            out["event_fallback_reason"] = event_fallback_reason
         if matched is not None:
             title = str(matched.get("title") or app_name)
             hwnd = int(matched.get("hwnd") or 0)

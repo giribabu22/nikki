@@ -850,3 +850,13 @@ def hide_live_bar() -> bool:
 
 def is_live_bar_visible() -> bool:
     return bool(_installer is not None and _installer.chip is not None and _installer.chip.isVisible())
+
+
+def live_session_status() -> dict[str, Any]:
+    """Return the unified LiveComputerSession snapshot for the Screen Live Bar."""
+    try:
+        from nikki.agent.live_session import shared_session
+
+        return shared_session().snapshot()
+    except Exception:
+        return {"state": "IDLE", "modality": "text", "active_app": "", "last_narration": ""}

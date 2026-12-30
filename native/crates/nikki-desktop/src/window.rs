@@ -11,6 +11,8 @@ pub const WIN_EVENT_SYSTEM_FOREGROUND: u32 = 0x0003;
 pub const WIN_EVENT_OBJECT_CREATE: u32 = 0x8000;
 /// Win32 `EVENT_OBJECT_DESTROY`.
 pub const WIN_EVENT_OBJECT_DESTROY: u32 = 0x8001;
+/// Win32 `EVENT_OBJECT_SHOW`.
+pub const WIN_EVENT_OBJECT_SHOW: u32 = 0x8002;
 /// Win32 `EVENT_OBJECT_FOCUS`.
 pub const WIN_EVENT_OBJECT_FOCUS: u32 = 0x8005;
 /// Win32 `EVENT_OBJECT_NAMECHANGE`.
@@ -37,6 +39,7 @@ pub enum WinEventKind {
     Foreground,
     Focus,
     Create,
+    Show,
     Destroy,
     NameChange,
 }
@@ -65,6 +68,7 @@ pub struct WinEventFilter {
     pub include_foreground: bool,
     pub include_focus: bool,
     pub include_create: bool,
+    pub include_show: bool,
     pub include_destroy: bool,
     pub include_name_change: bool,
 }
@@ -77,6 +81,20 @@ impl WinEventFilter {
             include_foreground: true,
             include_focus: false,
             include_create: false,
+            include_show: false,
+            include_destroy: false,
+            include_name_change: false,
+        }
+    }
+
+    /// Matches any top-level window foreground change, creation, or show (for fast launch detection).
+    pub fn for_any_window_appearance() -> Self {
+        Self {
+            target_hwnd: None,
+            include_foreground: true,
+            include_focus: false,
+            include_create: true,
+            include_show: true,
             include_destroy: false,
             include_name_change: false,
         }
@@ -89,6 +107,7 @@ impl WinEventFilter {
             include_foreground: true,
             include_focus: true,
             include_create: true,
+            include_show: false,
             include_destroy: true,
             include_name_change: true,
         }
@@ -100,11 +119,18 @@ impl WinEventFilter {
         if self.include_foreground {
             ranges.push((WIN_EVENT_SYSTEM_FOREGROUND, WIN_EVENT_SYSTEM_FOREGROUND));
         }
-        match (self.include_create, self.include_destroy) {
-            (true, true) => ranges.push((WIN_EVENT_OBJECT_CREATE, WIN_EVENT_OBJECT_DESTROY)),
-            (true, false) => ranges.push((WIN_EVENT_OBJECT_CREATE, WIN_EVENT_OBJECT_CREATE)),
-            (false, true) => ranges.push((WIN_EVENT_OBJECT_DESTROY, WIN_EVENT_OBJECT_DESTROY)),
-            (false, false) => {}
+        match (self.include_create, self.include_destroy, self.include_show) {
+            (true, true, true) => ranges.push((WIN_EVENT_OBJECT_CREATE, WIN_EVENT_OBJECT_SHOW)),
+            (true, true, false) => ranges.push((WIN_EVENT_OBJECT_CREATE, WIN_EVENT_OBJECT_DESTROY)),
+            (true, false, true) => {
+                ranges.push((WIN_EVENT_OBJECT_CREATE, WIN_EVENT_OBJECT_CREATE));
+                ranges.push((WIN_EVENT_OBJECT_SHOW, WIN_EVENT_OBJECT_SHOW));
+            }
+            (true, false, false) => ranges.push((WIN_EVENT_OBJECT_CREATE, WIN_EVENT_OBJECT_CREATE)),
+            (false, true, true) => ranges.push((WIN_EVENT_OBJECT_DESTROY, WIN_EVENT_OBJECT_SHOW)),
+            (false, true, false) => ranges.push((WIN_EVENT_OBJECT_DESTROY, WIN_EVENT_OBJECT_DESTROY)),
+            (false, false, true) => ranges.push((WIN_EVENT_OBJECT_SHOW, WIN_EVENT_OBJECT_SHOW)),
+            (false, false, false) => {}
         }
         if self.include_focus {
             ranges.push((WIN_EVENT_OBJECT_FOCUS, WIN_EVENT_OBJECT_FOCUS));
@@ -138,6 +164,12 @@ impl WinEventFilter {
                 }
                 WinEventKind::Create
             }
+            WIN_EVENT_OBJECT_SHOW => {
+                if id_object != WIN_OBJID_WINDOW || id_child != WIN_CHILDID_SELF {
+                    return None;
+                }
+                WinEventKind::Show
+            }
             WIN_EVENT_OBJECT_DESTROY => {
                 if id_object != WIN_OBJID_WINDOW || id_child != WIN_CHILDID_SELF {
                     return None;
@@ -156,6 +188,7 @@ impl WinEventFilter {
             WinEventKind::Foreground => self.include_foreground,
             WinEventKind::Focus => self.include_focus,
             WinEventKind::Create => self.include_create,
+            WinEventKind::Show => self.include_show,
             WinEventKind::Destroy => self.include_destroy,
             WinEventKind::NameChange => self.include_name_change,
         };

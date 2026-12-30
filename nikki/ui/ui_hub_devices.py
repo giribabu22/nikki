@@ -179,6 +179,8 @@ def _addons(win, col: QVBoxLayout) -> None:
     win._pack_rows = {}
     updaters = []
     for name, pack in packs.PACKS.items():
+        if name not in _PACK_ICONS:
+            continue
         icon, tone = _PACK_ICONS.get(name, ("download", "grey"))
         row = Row(icon, tone, pack.title, "Checking…")
         button = _button("Download", "text", "download")

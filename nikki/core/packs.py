@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
+from nikki.core.fetch import DownloadCancelled, download_file
+
 
 @dataclass(frozen=True)
 class Pack:
@@ -43,6 +45,10 @@ PACKS: dict[str, Pack] = {
         (("mediapipe", "0.10.18"), ("protobuf", "4.25.9"), ("absl-py", "2.5.0"),
          ("flatbuffers", "25.12.19"), ("attrs", "26.1.0")),
         52, needs=("camera",),
+    ),
+    "brain": Pack(
+        "brain", "On-device AI engine", "running the AI brain on this PC",
+        ("litert_lm",), (("litert-lm-api", "0.19.0"),), 28,
     ),
 }
 
@@ -122,7 +128,9 @@ def _default_opener(url: str):
     return urllib.request.urlopen(url, timeout=60)
 
 
-def fetch_wheel(name: str, version: str, progress: Callable[[str], None], opener=None) -> None:
+def fetch_wheel(name: str, version: str, progress: Callable[[str], None], opener=None,
+                on_bytes: Callable[[int, int], None] | None = None) -> None:
+    direct = opener is None
     opener = opener or _default_opener
     with opener(f"https://pypi.org/pypi/{name}/{version}/json") as resp:
         meta = json.load(resp)
@@ -132,15 +140,19 @@ def fetch_wheel(name: str, version: str, progress: Callable[[str], None], opener
     folder = packages_dir()
     folder.mkdir(parents=True, exist_ok=True)
     progress(f"Downloading {name} ({wheel['size'] / 1e6:.0f} MB)")
-    tmp = folder / (wheel["filename"] + ".part")
+    tmp = folder / (wheel["filename"] + (".download" if direct else ".part"))
     digest = hashlib.sha256()
     try:
-        with opener(wheel["url"]) as resp, open(tmp, "wb") as out:
-            while chunk := resp.read(1 << 16):
-                digest.update(chunk)
-                out.write(chunk)
-        if digest.hexdigest() != wheel["digests"]["sha256"]:
-            raise RuntimeError(f"{name} did not download correctly (checksum mismatch)")
+        if direct:
+            download_file(wheel["url"], tmp, sha256=wheel["digests"]["sha256"], progress=on_bytes,
+                          extra_free_bytes=4 * int(wheel["size"]))
+        else:
+            with opener(wheel["url"]) as resp, open(tmp, "wb") as out:
+                while chunk := resp.read(1 << 16):
+                    digest.update(chunk)
+                    out.write(chunk)
+            if digest.hexdigest() != wheel["digests"]["sha256"]:
+                raise RuntimeError(f"{name} did not download correctly (checksum mismatch)")
         root = folder.resolve()
         with zipfile.ZipFile(tmp) as archive:
             for member in archive.namelist():
@@ -151,16 +163,31 @@ def fetch_wheel(name: str, version: str, progress: Callable[[str], None], opener
         tmp.unlink(missing_ok=True)
 
 
-def install(name: str, progress: Callable[[str], None] | None = None, opener=None) -> tuple[bool, str]:
+def install(name: str, progress: Callable[[str], None] | None = None, opener=None,
+            on_bytes: Callable[[int, int], None] | None = None) -> tuple[bool, str]:
     progress = progress or (lambda _msg: None)
     with _lock:
         todo = missing(name)
         if not todo:
             return True, f"{PACKS[name].title} is ready."
+        expected = sum(PACKS[n].size_mb for n in todo) * 10**6
+        got = 0
+
+        def report(done: int, total: int) -> None:
+            nonlocal expected
+            last["size"] = max(done, total)
+            expected = max(expected, got + last["size"])
+            if on_bytes is not None:
+                on_bytes(got + done, expected)
+
         try:
             for pack_name in todo:
                 for wheel, version in PACKS[pack_name].wheels:
-                    fetch_wheel(wheel, version, progress, opener)
+                    last = {"size": 0}
+                    fetch_wheel(wheel, version, progress, opener, report)
+                    got += last["size"]
+        except DownloadCancelled:
+            raise
         except Exception as exc:
             return False, f"{PACKS[name].title} couldn't be downloaded: {exc}"
         activate()

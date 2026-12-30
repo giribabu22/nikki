@@ -2,7 +2,7 @@
 //! `COINIT_MULTITHREADED` COM worker thread.
 
 use crate::types::{
-    DEFAULT_OP_TIMEOUT_MS, MODAL_SAFE_INVOKE_TIMEOUT_MS, Rect, ScrollDirection, SetValueOps,
+    DEFAULT_OP_TIMEOUT_MS, MODAL_SAFE_INVOKE_TIMEOUT_MS, PointHit, Rect, ScrollDirection, SetValueOps,
     TargetVerification, UiAction, UiLayer, UiNode, UiSnapshot, UiaActionResult, UiaError,
     WindowInfo, execute_set_value, is_default_secret_token, normalize_role_tag,
     run_with_invoke_timeout, verify_live_target,
@@ -12,7 +12,7 @@ use std::ffi::c_void;
 use std::sync::mpsc::{self, SyncSender};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::oneshot;
-use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, RECT, RPC_E_CHANGED_MODE, WPARAM};
+use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, POINT, RECT, RPC_E_CHANGED_MODE, WPARAM};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
@@ -47,9 +47,10 @@ use windows::Win32::UI::Accessibility::{
     UIA_WindowControlTypeId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowRect,
-    GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
-    OBJID_CLIENT, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_GETOBJECT, WM_GETTEXT,
+    EnumChildWindows, EnumWindows, GA_ROOT, GetAncestor, GetClassNameW, GetForegroundWindow,
+    GetWindowRect, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible,
+    IsZoomed, OBJID_CLIENT, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_GETOBJECT, WM_GETTEXT,
+    WindowFromPoint,
 };
 use windows_core::{AgileReference, BSTR, VARIANT};
 
@@ -675,6 +676,45 @@ impl WorkerState {
         Ok(Some(node))
     }
 
+    fn handle_element_from_point(&mut self, x: i32, y: i32) -> Result<Option<PointHit>, UiaError> {
+        let pt = POINT { x, y };
+        let child_hwnd = unsafe { WindowFromPoint(pt) };
+        if child_hwnd.0.is_null() {
+            return Ok(None);
+        }
+        let root_hwnd = unsafe { GetAncestor(child_hwnd, GA_ROOT) };
+        let hwnd = if !root_hwnd.0.is_null() {
+            root_hwnd.0 as isize
+        } else {
+            child_hwnd.0 as isize
+        };
+        let elem = match unsafe { self.automation.ElementFromPointBuildCache(pt, &self.cache_request) } {
+            Ok(el) => el,
+            Err(_) => return Ok(None),
+        };
+        let ct = cached_i32(&elem, UIA_ControlTypePropertyId).unwrap_or(0);
+        let control_type = control_type_to_name(ct).to_string();
+        let role = control_type_to_role(ct).to_string();
+        let rect = unsafe { elem.CachedBoundingRectangle() }
+            .map(win_rect_to_rect)
+            .unwrap_or_default();
+        let is_enabled = cached_bool(&elem, UIA_IsEnabledPropertyId);
+        let is_pw = cached_bool(&elem, UIA_IsPasswordPropertyId);
+        let raw_name = cached_string(&elem, UIA_NamePropertyId).unwrap_or_default();
+        let raw_aid = cached_string(&elem, UIA_AutomationIdPropertyId).unwrap_or_default();
+        let is_protected = is_pw || is_default_secret_token(&raw_name) || is_default_secret_token(&raw_aid);
+        let runtime_id = read_runtime_id(&elem);
+        Ok(Some(PointHit {
+            hwnd,
+            control_type,
+            role,
+            runtime_id,
+            rect,
+            is_enabled,
+            is_protected,
+        }))
+    }
+
     fn handle_verify_target(
         &self,
         element_id: &str,
@@ -1104,6 +1144,62 @@ fn role_to_control_types(role: &str) -> &'static [i32] {
         "group" => &[UIA_GroupControlTypeId.0],
         "slider" => &[UIA_SliderControlTypeId.0],
         _ => &[],
+    }
+}
+
+fn control_type_to_name(ct: i32) -> &'static str {
+    if ct == UIA_ButtonControlTypeId.0 {
+        "Button"
+    } else if ct == UIA_EditControlTypeId.0 {
+        "Edit"
+    } else if ct == UIA_ComboBoxControlTypeId.0 {
+        "ComboBox"
+    } else if ct == UIA_HyperlinkControlTypeId.0 {
+        "Hyperlink"
+    } else if ct == UIA_CheckBoxControlTypeId.0 {
+        "CheckBox"
+    } else if ct == UIA_RadioButtonControlTypeId.0 {
+        "RadioButton"
+    } else if ct == UIA_TabItemControlTypeId.0 {
+        "TabItem"
+    } else if ct == UIA_TabControlTypeId.0 {
+        "Tab"
+    } else if ct == UIA_MenuItemControlTypeId.0 {
+        "MenuItem"
+    } else if ct == UIA_MenuControlTypeId.0 {
+        "Menu"
+    } else if ct == UIA_MenuBarControlTypeId.0 {
+        "MenuBar"
+    } else if ct == UIA_ListItemControlTypeId.0 {
+        "ListItem"
+    } else if ct == UIA_TreeItemControlTypeId.0 {
+        "TreeItem"
+    } else if ct == UIA_DocumentControlTypeId.0 {
+        "Document"
+    } else if ct == UIA_TextControlTypeId.0 {
+        "Text"
+    } else if ct == UIA_GroupControlTypeId.0 {
+        "Group"
+    } else if ct == UIA_SliderControlTypeId.0 {
+        "Slider"
+    } else if ct == UIA_WindowControlTypeId.0 {
+        "Window"
+    } else if ct == UIA_PaneControlTypeId.0 {
+        "Pane"
+    } else if ct == UIA_ToolBarControlTypeId.0 {
+        "ToolBar"
+    } else if ct == UIA_ListControlTypeId.0 {
+        "List"
+    } else if ct == UIA_TreeControlTypeId.0 {
+        "Tree"
+    } else if ct == UIA_TableControlTypeId.0 {
+        "Table"
+    } else if ct == UIA_ImageControlTypeId.0 {
+        "Image"
+    } else if ct == UIA_ScrollBarControlTypeId.0 {
+        "ScrollBar"
+    } else {
+        "Custom"
     }
 }
 
@@ -1662,6 +1758,11 @@ enum UiaCommand {
     QueryFocused {
         reply: oneshot::Sender<Result<Option<UiNode>, UiaError>>,
     },
+    ElementFromPoint {
+        x: i32,
+        y: i32,
+        reply: oneshot::Sender<Result<Option<PointHit>, UiaError>>,
+    },
     HasSecretControl {
         hwnd: isize,
         reply: oneshot::Sender<Result<bool, UiaError>>,
@@ -1746,6 +1847,9 @@ fn dispatch_command(state: &mut WorkerState, cmd: UiaCommand) {
         }
         UiaCommand::QueryFocused { reply } => {
             let _ = reply.send(state.handle_query_focused());
+        }
+        UiaCommand::ElementFromPoint { x, y, reply } => {
+            let _ = reply.send(state.handle_element_from_point(x, y));
         }
         UiaCommand::HasSecretControl { hwnd, reply } => {
             let _ = reply.send(state.handle_has_secret_control(hwnd));
@@ -1910,6 +2014,11 @@ impl UiaEngine {
 
     pub async fn query_focused(&self) -> Result<Option<UiNode>, UiaError> {
         self.call(|reply| UiaCommand::QueryFocused { reply }).await
+    }
+
+    pub async fn element_from_point(&self, x: i32, y: i32) -> Result<Option<PointHit>, UiaError> {
+        self.call(|reply| UiaCommand::ElementFromPoint { x, y, reply })
+            .await
     }
 
     pub async fn has_secret_control(&self, hwnd: isize) -> Result<bool, UiaError> {

@@ -84,6 +84,15 @@ _CONFIRM_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Dialog title/body terms that always require user handling (never auto-dismiss).
+_SECURITY_DIALOG_RE = re.compile(
+    r"\b(?:password|passcode|credential|sign\s*in|log\s*in|login|mfa|2fa|otp|"
+    r"verification\s+code|security|smartscreen|certificate|bitlocker|firewall|"
+    r"antivirus|defender|user\s+account\s+control|uac|administrator|elevat(?:e|ed|ion)|"
+    r"private\s+key|recovery\s+key|secret)\b",
+    re.IGNORECASE,
+)
+
 # Risky automation IDs (Win32 IDOK="1", IDABORT="3", IDRETRY="4", IDIGNORE="5", IDYES="6").
 _RISKY_IDS = frozenset({"1", "3", "4", "5", "6", "ok", "yes", "confirm", "allow", "delete", "save", "install"})
 
@@ -93,6 +102,7 @@ DIALOG_KINDS = frozenset({
     "win32_dialog",
     "modal_dialog",
     "info",
+    "security",
     "destructive",
     "permission",
     "payment",
@@ -193,6 +203,55 @@ def _is_window_modal(win: Mapping[str, Any], scene_states: set[str]) -> tuple[bo
     return False, "none"
 
 
+def _text_risk_kind(text: str) -> str:
+    if not text:
+        return ""
+    if _SECURITY_DIALOG_RE.search(text):
+        return "security"
+    if _DESTRUCTIVE_RE.search(text):
+        return "destructive"
+    if _PAYMENT_RE.search(text):
+        return "payment"
+    if _PERMISSION_RE.search(text):
+        return "permission"
+    if _SAVE_RE.search(text):
+        return "save"
+    return ""
+
+
+def _dialog_text_risk(dialog_name: str, dialog_elems: list[Mapping[str, Any]], elements: list[Mapping[str, Any]]) -> str:
+    """Inspect dialog title and non-button text inside the dialog for sensitive/risky prompts."""
+    found = _text_risk_kind(dialog_name)
+    if found:
+        return found
+    pool = _flatten_elements(dialog_elems) if dialog_elems else elements
+    for elem in pool:
+        ctype = str(elem.get("control_type") or elem.get("role") or "").strip().lower()
+        if ctype in _BUTTON_TYPES:
+            continue
+        for key in ("name", "title", "text", "value"):
+            val = str(elem.get(key) or "").strip()
+            if not val:
+                continue
+            found = _text_risk_kind(val)
+            if found:
+                return found
+    return ""
+
+
+def modal_recovery_decision(dialog: Mapping[str, Any] | None) -> str:
+    """Return 'none', 'auto_dismiss', or 'ask_user' for a detect_dialog() result."""
+    if not isinstance(dialog, Mapping) or not dialog.get("is_modal"):
+        return "none"
+    if (
+        dialog.get("auto_dismiss_allowed") is True
+        and isinstance(dialog.get("auto_dismiss"), Mapping)
+        and dialog.get("kind") not in {"security", "destructive", "permission", "payment", "save"}
+    ):
+        return "auto_dismiss"
+    return "ask_user"
+
+
 def detect_dialog(scene: Mapping[str, Any] | None) -> dict[str, Any]:
     """Inspect a scene dict and return structured modal/dialog metadata.
 
@@ -287,9 +346,16 @@ def detect_dialog(scene: Mapping[str, Any] | None) -> dict[str, Any]:
                 seen_safe.add(key)
                 safe_dismiss.append(info)
 
-    # Classify overall dialog kind by highest-severity risky button present.
+    text_risk = _dialog_text_risk(dialog_name, dialog_elems, elements)
+    if text_risk:
+        risk_kinds.add(text_risk)
+
+    # Classify overall dialog kind by highest-severity risk present.
+    # Keep destructive ahead of security so destructive confirmation labels stay classified as destructive.
     if "destructive" in risk_kinds:
         kind = "destructive"
+    elif "security" in risk_kinds:
+        kind = "security"
     elif "permission" in risk_kinds:
         kind = "permission"
     elif "payment" in risk_kinds:
@@ -302,6 +368,7 @@ def detect_dialog(scene: Mapping[str, Any] | None) -> dict[str, Any]:
         kind = base_kind if base_kind != "none" else "info"
 
     auto_allowed = bool(safe_dismiss) and not risky_buttons and kind not in {
+        "security",
         "destructive",
         "permission",
         "payment",

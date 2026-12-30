@@ -2136,13 +2136,18 @@ pub(crate) fn execute_with_context_and_guards(
                 | "center" => apply_layout_hwnd(req.hwnd, action)?,
                 "pin_top" => set_topmost_hwnd(req.hwnd, true)?,
                 "unpin_top" => set_topmost_hwnd(req.hwnd, false)?,
-                _ => desktop::manage_window_hwnd(req.hwnd, match action.as_str() {
-                    "minimize" => WindowAction::Minimize,
-                    "maximize" => WindowAction::Maximize,
-                    "restore" => WindowAction::Restore,
-                    "close" => WindowAction::Close,
-                    _ => unreachable!("validated action"),
-                })?,
+                _ => {
+                    desktop::manage_window_hwnd(req.hwnd, match action.as_str() {
+                        "minimize" => WindowAction::Minimize,
+                        "maximize" => WindowAction::Maximize,
+                        "restore" => WindowAction::Restore,
+                        "close" => WindowAction::Close,
+                        _ => unreachable!("validated action"),
+                    })?;
+                    if action == "restore" {
+                        let _ = recover_offscreen_window_hwnd(req.hwnd);
+                    }
+                }
             }
             if cancelled.load(Ordering::Acquire) {
                 bail!("cancelled:Operation cancelled; delivery is uncertain.");
@@ -2753,6 +2758,86 @@ fn set_topmost_hwnd(_hwnd: isize, _topmost: bool) -> Result<()> {
     bail!("not_supported:Window pinning requires Windows.")
 }
 
+/// Returns a safe repositioned `[x, y, width, height]` when `win_rect` has less
+/// than a `64x32` visible overlap with every active monitor's `work_rect`, or
+/// `None` when the window is already sufficiently visible.
+fn compute_offscreen_recovery_rect(win_rect: [i32; 4], work_rects: &[[i32; 4]]) -> Option<[i32; 4]> {
+    if work_rects.is_empty() {
+        return None;
+    }
+    let [wl, wt, wr, wb] = win_rect;
+    let cur_w = wr.saturating_sub(wl);
+    let cur_h = wb.saturating_sub(wt);
+    if cur_w <= 0 || cur_h <= 0 {
+        return None;
+    }
+    for &[ml, mt, mr, mb] in work_rects {
+        let ov_w = wr.min(mr).saturating_sub(wl.max(ml));
+        let ov_h = wb.min(mb).saturating_sub(wt.max(mt));
+        if ov_w >= 64.min(cur_w) && ov_h >= 32.min(cur_h) {
+            return None;
+        }
+    }
+    let target = work_rects[0];
+    let [tl, tt, tr, tb] = target;
+    let tw = tr.saturating_sub(tl);
+    let th = tb.saturating_sub(tt);
+    if tw <= 0 || th <= 0 {
+        return None;
+    }
+    let w = cur_w.clamp(1, tw);
+    let h = cur_h.clamp(1, th);
+    Some([tl + (tw - w) / 2, tt + (th - h) / 2, w, h])
+}
+
+#[cfg(windows)]
+fn recover_offscreen_window_hwnd(hwnd: isize) -> Result<bool> {
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, SetWindowPos, SWP_NOZORDER, SWP_SHOWWINDOW};
+    let monitors = enumerate_monitors();
+    let mut work_rects: Vec<[i32; 4]> = Vec::new();
+    let mut primary_work: Option<[i32; 4]> = None;
+    for m in &monitors {
+        let Some(arr) = m.get("work_rect").and_then(Value::as_array) else {
+            continue;
+        };
+        if arr.len() != 4 {
+            continue;
+        }
+        let Some(vals) = arr.iter().map(Value::as_i64).collect::<Option<Vec<_>>>() else {
+            continue;
+        };
+        let rect = [vals[0] as i32, vals[1] as i32, vals[2] as i32, vals[3] as i32];
+        if m.get("is_primary").and_then(Value::as_bool) == Some(true) {
+            primary_work = Some(rect);
+        } else {
+            work_rects.push(rect);
+        }
+    }
+    if let Some(pw) = primary_work {
+        work_rects.insert(0, pw);
+    }
+    unsafe {
+        let h = HWND(hwnd as *mut core::ffi::c_void);
+        let mut cur = RECT::default();
+        if GetWindowRect(h, &mut cur).is_err() {
+            return Ok(false);
+        }
+        if let Some([x, y, width, height]) =
+            compute_offscreen_recovery_rect([cur.left, cur.top, cur.right, cur.bottom], &work_rects)
+        {
+            SetWindowPos(h, HWND::default(), x, y, width, height, SWP_NOZORDER | SWP_SHOWWINDOW)?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(not(windows))]
+fn recover_offscreen_window_hwnd(_hwnd: isize) -> Result<bool> {
+    Ok(false)
+}
+
 /// Pure-Rust helper placing a window inside `target_work` while preserving size (clamped to fit).
 fn compute_monitor_move_rect(target_work: [i32; 4], current_size: [i32; 2]) -> Option<[i32; 4]> {
     let [wl, wt, wr, wb] = target_work;
@@ -2848,6 +2933,15 @@ fn redact_or_format_window_event(
             "elapsed_ms": elapsed_ms,
             "verified": true,
         }),
+        "window_shown" => json!({
+            "changed": true,
+            "event": "window_shown",
+            "hwnd": hwnd,
+            "title": crate::protocol::truncate_chars(&info.title, crate::protocol::MAX_TITLE_CHARS),
+            "process": crate::protocol::process_stem(&info.process_name),
+            "elapsed_ms": elapsed_ms,
+            "verified": true,
+        }),
         _ => json!({
             "changed": true,
             "event": "foreground_changed",
@@ -2901,7 +2995,7 @@ fn wait_for_window_event(
     let filter = if target_hwnd > 0 {
         desktop::WinEventFilter::for_window(target_hwnd)
     } else {
-        desktop::WinEventFilter::for_any_foreground_change()
+        desktop::WinEventFilter::for_any_window_appearance()
     };
     let mut waiter = desktop::WinEventWaiter::start(filter).ok();
 
@@ -2976,7 +3070,29 @@ fn wait_for_window_event(
         if let Some(ref w) = waiter {
             let budget = win_event_wait_slice(target_hwnd > 0, remaining, step);
             match w.wait_event(budget, cancelled) {
-                desktop::WinEventWaitOutcome::Event(_) => continue,
+                desktop::WinEventWaitOutcome::Event(ev) => {
+                    if target_hwnd == 0
+                        && matches!(ev.kind, desktop::WinEventKind::Create | desktop::WinEventKind::Show)
+                        && ev.hwnd > 0
+                        && crate::is_valid_window(ev.hwnd)
+                    {
+                        #[cfg(windows)]
+                        {
+                            let info = nikki_uia::window_info_from_hwnd(ev.hwnd, foreground_hwnd() == ev.hwnd);
+                            if !info.title.trim().is_empty() && !info.is_minimized {
+                                return Ok(redact_or_format_window_event(
+                                    "window_shown",
+                                    ev.hwnd,
+                                    &info,
+                                    crate::hwnd_pid(ev.hwnd),
+                                    exclude_pids,
+                                    started.elapsed().as_millis() as u64,
+                                ));
+                            }
+                        }
+                    }
+                    continue;
+                }
                 desktop::WinEventWaitOutcome::Timeout => continue,
                 desktop::WinEventWaitOutcome::Cancelled => {
                     bail!("cancelled:Operation cancelled.");
@@ -3475,6 +3591,24 @@ mod tests {
         let meta = NativeRequest { hwnd: 0, pid: 0, activate: false, action: NativeAction::ClipboardMeta {} };
         assert!(meta.validate().is_ok());
         assert!(!action_requires_target_window(&meta.action));
+    }
+
+    #[test]
+    fn offscreen_recovery_moves_only_when_insufficiently_visible() {
+        let primary = [0, 0, 1920, 1040];
+        let secondary = [1920, 0, 3840, 1040];
+        assert_eq!(compute_offscreen_recovery_rect([100, 100, 900, 700], &[primary, secondary]), None);
+        assert_eq!(compute_offscreen_recovery_rect([2000, 50, 2600, 500], &[primary, secondary]), None);
+        // Window left on a disconnected monitor snaps safely centered onto primary work area.
+        assert_eq!(
+            compute_offscreen_recovery_rect([3000, 100, 3800, 700], &[primary]),
+            Some([560, 220, 800, 600])
+        );
+        // Oversized off-screen window is clamped to fit inside primary work area.
+        assert_eq!(
+            compute_offscreen_recovery_rect([-4000, -2000, -1000, 1000], &[primary]),
+            Some([0, 0, 1920, 1040])
+        );
     }
 
     #[test]

@@ -70,12 +70,30 @@ DEFAULT_MODELS: tuple[ModelSpec, ...] = (
 )
 
 
+def _as_percent(progress_cb: Callable[[int, str], None], label: str) -> Callable[[int, int], None]:
+    def on_bytes(done: int, total: int) -> None:
+        pct = min(99, int(100 * done / total)) if total else 0
+        progress_cb(pct, f"{label} ({done / 1e6:.0f} of {total / 1e6:.0f} MB)")
+    return on_bytes
+
+
+def _files_on_disk(key: str) -> bool:
+    """Is the model behind a row really on this PC? A saved "ready" mark
+    alone doesn't count."""
+    from nikki.core import setup_downloads
+
+    if key == "tts":
+        from nikki.interaction import kokoro_voice
+
+        return setup_downloads.is_ready("voice") or not kokoro_voice.wanted()
+    return setup_downloads.is_ready({"stt": "speech"}.get(key, key))
+
+
 def _default_download_memory(progress_cb: Callable[[int, str], None]) -> None:
-    progress_cb(10, "Downloading the memory recall model…")
     from nikki.mind import embed_model
 
     if not embed_model.available():
-        embed_model.fetch()
+        embed_model.fetch(_as_percent(progress_cb, "Downloading the memory recall model"))
     if not embed_model.available():
         raise RuntimeError("the memory model downloaded but isn't readable")
     _mark_model_ready("memory")
@@ -133,7 +151,14 @@ def _default_download_stt(progress_cb: Callable[[int, str], None]) -> None:
         except Exception as exc:
             raise RuntimeError(f"Package download failed: {exc}") from exc
 
-    progress_cb(40, "Warming up speech model (first run loads from disk)…")
+    from nikki.interaction import speech_model
+
+    speech_model.download(_as_percent(progress_cb, "Downloading the speech model"))
+    if getattr(stt, "STT_BACKEND", "") == "google":
+        _mark_model_ready("stt")
+        progress_cb(100, "Speech model downloaded ✓")
+        return
+    progress_cb(99, "Warming up speech model…")
     result = stt.warmup(blocking=True, force_retry=True)
     if not result:
         progress_cb(50, "Faster-whisper not ready — downloading package…")
@@ -243,6 +268,8 @@ class ModelDownloader:
         self._lock = threading.Lock()
         saved = load_json(self._state_path, {})
         saved_models = saved.get("models", {}) if isinstance(saved, dict) else {}
+        if fetchers is None:
+            saved_models = {spec.key: "ready" for spec in self.specs if _files_on_disk(spec.key)}
         self.statuses: dict[str, dict] = {
             spec.key: {
                 "status": "ready" if saved_models.get(spec.key) == "ready" else "pending",

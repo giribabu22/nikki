@@ -99,6 +99,7 @@ if sys.platform == "win32":
     binaries.append((str(_nikki_ctl_exe), "."))
 
 excludes = [
+    "litert_lm",
     "cv2",
     "mediapipe",
     "playwright",

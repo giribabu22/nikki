@@ -10,9 +10,9 @@ import math
 import os
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 from PIL import Image, ImageChops, ImageDraw
 
@@ -1479,6 +1479,135 @@ def _open_beside_box(gray, existing_box, shape: str):
     return None
 
 
+_LIVE_CORRECTION_COLOUR_RE = re.compile(
+    rf"^(?:no[, ]+)?(?:please\s+)?(?:make|change|set|paint|fill|colou?r|use)\s+"
+    rf"(?:the\s+(?P<element>roof|house|door|tree|sun)|it|this|that|the\s+colou?r|colou?r)?"
+    rf"\s*(?:to\s+)?(?P<colour>{_COLOUR_WORDS})\s*(?:please|now)?$",
+    re.IGNORECASE,
+)
+_LIVE_CORRECTION_SCALE_RE = re.compile(
+    r"^(?:no[, ]+)?(?:please\s+)?(?:make\s+it|draw\s+it|scale\s+it)?\s*"
+    r"(?:a\s+(?:little|bit)\s+)?(?P<dir>smaller|tiny|tinier|bigger|larger)\s*(?:please|now)?$",
+    re.IGNORECASE,
+)
+_LIVE_CORRECTION_BRUSH_RE = re.compile(
+    rf"^(?:no[, ]+)?(?:please\s+)?(?:make\s+(?:the\s+)?(?:lines?|brush|stroke)\s+|use\s+(?:a\s+)?)?"
+    rf"(?P<word>thicker|thinner|{_BRUSH_SIZE_WORD_PATTERN})(?:\s+(?:brush|line|stroke))?\s*(?:please|now)?$",
+    re.IGNORECASE,
+)
+_LIVE_CORRECTION_REJECT_RE = re.compile(
+    r"\b(?:delete|erase|save|close|quit|open|browser|excel|word|file|password|pay|send|and|then)\b",
+    re.IGNORECASE,
+)
+
+
+def parse_live_correction(text: str) -> Optional[dict[str, Any]]:
+    """Parse a single safe, parameterized live correction for an active Paint task.
+
+    Returns a structured delta dict (colour, scale, or brush_size), or None when
+    the utterance is ambiguous, multi-step, destructive, or switches apps.
+    """
+    raw = " ".join(str(text or "").strip(" .!?").split())
+    if not raw or len(raw) > 80 or _LIVE_CORRECTION_REJECT_RE.search(raw):
+        return None
+    m_col = _LIVE_CORRECTION_COLOUR_RE.fullmatch(raw)
+    if m_col:
+        colour = m_col.group("colour").lower()
+        if colour in _COLOURS:
+            out: dict[str, Any] = {"kind": "colour", "colour": colour}
+            if m_col.group("element"):
+                out["element"] = m_col.group("element").lower()
+            return out
+    m_scale = _LIVE_CORRECTION_SCALE_RE.fullmatch(raw)
+    if m_scale:
+        direction = m_scale.group("dir").lower()
+        factor = 0.8 if direction in {"smaller", "tiny", "tinier"} else 1.2
+        return {"kind": "scale", "factor": factor}
+    m_brush = _LIVE_CORRECTION_BRUSH_RE.fullmatch(raw)
+    if m_brush:
+        word = m_brush.group("word").lower()
+        size = 5 if word == "thicker" else 1 if word == "thinner" else _BRUSH_SIZE_WORDS.get(word, 0)
+        if size in BRUSH_SIZES:
+            return {"kind": "brush_size", "brush_size": size}
+    return None
+
+
+def sample_quadratic_bezier(
+    p0: tuple[float, float],
+    p1: tuple[float, float],
+    p2: tuple[float, float],
+    *,
+    steps: int = 16,
+) -> tuple[tuple[float, float], ...]:
+    """Sample a quadratic Bezier curve in normalized canvas [0.0..1.0] space for `draw_strokes`."""
+    n = max(2, min(64, int(steps)))
+    pts: list[tuple[float, float]] = []
+    for i in range(n + 1):
+        t = i / n
+        mt = 1.0 - t
+        x = mt * mt * p0[0] + 2.0 * mt * t * p1[0] + t * t * p2[0]
+        y = mt * mt * p0[1] + 2.0 * mt * t * p1[1] + t * t * p2[1]
+        pts.append((round(max(0.0, min(1.0, x)), 4), round(max(0.0, min(1.0, y)), 4)))
+    return tuple(pts)
+
+
+def sample_circle_stroke(
+    cx: float,
+    cy: float,
+    radius: float,
+    *,
+    steps: int = 24,
+) -> tuple[tuple[float, float], ...]:
+    """Sample a closed circular polyline in normalized canvas [0.0..1.0] space."""
+    n = max(8, min(64, int(steps)))
+    pts: list[tuple[float, float]] = []
+    for i in range(n + 1):
+        ang = (2.0 * math.pi * i) / n
+        x = cx + radius * math.cos(ang)
+        y = cy + radius * math.sin(ang)
+        pts.append((round(max(0.0, min(1.0, x)), 4), round(max(0.0, min(1.0, y)), 4)))
+    return tuple(pts)
+
+
+def _scale_lines(lines: tuple, factor: float) -> tuple:
+    if not lines:
+        return lines
+    xs = [x for seg in lines for x in (seg[0], seg[2])]
+    ys = [y for seg in lines for y in (seg[1], seg[3])]
+    cx, cy = (min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0
+    out = []
+    for x1, y1, x2, y2 in lines:
+        pts = [
+            round(max(5.0, min(95.0, cx + (x1 - cx) * factor))),
+            round(max(5.0, min(95.0, cy + (y1 - cy) * factor))),
+            round(max(5.0, min(95.0, cx + (x2 - cx) * factor))),
+            round(max(5.0, min(95.0, cy + (y2 - cy) * factor))),
+        ]
+        out.append(tuple(pts))
+    return tuple(out)
+
+
+def _scale_strokes(groups: list[dict[str, Any]], factor: float) -> list[dict[str, Any]]:
+    if not groups:
+        return groups
+    xs = [pt[0] for g in groups for pt in g.get("points") or ()]
+    ys = [pt[1] for g in groups for pt in g.get("points") or ()]
+    if not xs or not ys:
+        return groups
+    cx, cy = (min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0
+    updated: list[dict[str, Any]] = []
+    for g in groups:
+        pts = tuple(
+            (
+                round(max(0.05, min(0.95, cx + (float(px) - cx) * factor)), 4),
+                round(max(0.05, min(0.95, cy + (float(py) - cy) * factor)), 4),
+            )
+            for px, py in (g.get("points") or ())
+        )
+        updated.append({**g, "points": pts})
+    return updated
+
+
 class Paint:
     process = "mspaint.exe"
 
@@ -1500,6 +1629,7 @@ class Paint:
         self._stroke_groups: list[dict[str, Any]] = []
         self._active_colour = goal.colour
         self._planned = False
+        self._live_scale = 1.0
         self.native_coords = False
         self.inference_s = 0.0
         self.path = files.home() / "Desktop" / goal.outputs[0] if goal.outputs else None
@@ -1536,6 +1666,45 @@ class Paint:
         self.existing = goal.existing
         self._build_graph()
         self.destination()
+
+    def apply_correction(self, correction: Mapping[str, Any]) -> str:
+        """Apply a validated live correction delta in place without dropping the session."""
+        kind = str(correction.get("kind") or "")
+        if kind == "colour":
+            colour = str(correction.get("colour") or "").lower()
+            if colour not in _COLOURS:
+                raise Blocked(f"Unsupported colour '{colour}'.")
+            self._active_colour = colour
+            element = str(correction.get("element") or "").lower()
+            if element and element in _ELEMENT_POINTS:
+                self.goal = replace(self.goal, colour=colour, element=element)
+                return f"{element} set to {colour}"
+            self.goal = replace(self.goal, colour=colour)
+            for grp in self._stroke_groups:
+                grp["colour"] = colour
+            return f"colour set to {colour}"
+        if kind == "scale":
+            factor = float(correction.get("factor") or 1.0)
+            if not (0.5 <= factor <= 1.5):
+                raise Blocked("Scale factor out of safe bounds.")
+            next_scale = max(0.5, min(1.5, self._live_scale * factor))
+            applied = next_scale / self._live_scale if self._live_scale else factor
+            self._live_scale = next_scale
+            if self._stroke_groups:
+                self._stroke_groups = _scale_strokes(self._stroke_groups, applied)
+                self.lines = strokes_to_segments(tuple(g["points"] for g in self._stroke_groups))
+            elif self.lines:
+                self.lines = _scale_lines(self.lines, applied)
+            return f"size adjusted ({round(self._live_scale * 100)}%)"
+        if kind == "brush_size":
+            size = int(correction.get("brush_size") or 0)
+            if size not in BRUSH_SIZES:
+                raise Blocked("Unsupported brush size.")
+            self.goal = replace(self.goal, brush_size=size)
+            self._size_selected = False
+            self._size_menu_open = False
+            return f"brush size {size}px"
+        raise Blocked("Unsupported live Paint correction.")
 
     def _build_graph(self):
         if self.mode == "save" or (self.existing and self.mode not in ("add", "recolour", "text", "undo", "redo", "resize", "crop")):

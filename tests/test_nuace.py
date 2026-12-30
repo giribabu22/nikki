@@ -664,12 +664,14 @@ def test_task_runner_parse_message_bounded_batch_and_native_task_shortcut(monkey
             {"function": {"name": "app_click", "arguments": '{"window": "Notepad", "control": "C"}'}},
             {"function": {"name": "app_click", "arguments": '{"window": "Notepad", "control": "D"}'}},
             {"function": {"name": "app_click", "arguments": '{"window": "Notepad", "control": "E"}'}},
+            {"function": {"name": "app_click", "arguments": '{"window": "Notepad", "control": "F"}'}},
+            {"function": {"name": "app_click", "arguments": '{"window": "Notepad", "control": "G"}'}},
         ]
     }
     choice = task_runner.parse_message(msg, {"app_click"})
     assert choice is not None
     assert choice.tool == "app_click"
-    assert len(choice.extra_calls) == 3  # capped at _MAX_BATCH_CALLS = 4 total
+    assert len(choice.extra_calls) == 5  # capped at _MAX_BATCH_CALLS = 6 total
     assert task_runner._can_batch_followup("app_click", {"window": "Notepad"}, "app_click", {"window": "Notepad"})
     assert not task_runner._can_batch_followup("app_close", {"window": "Notepad"}, "app_click", {"window": "Notepad"})
     assert not task_runner._can_batch_followup("app_click", {"window": "Other"}, "app_click", {"window": "Notepad"})

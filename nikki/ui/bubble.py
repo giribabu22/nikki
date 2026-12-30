@@ -1279,7 +1279,10 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
 
     def bring_to_top(self) -> None:
         """Back to the top of the always-on-top band -- without taking the
-        keyboard focus, so a hotkey press never pulls you out of your app."""
+        keyboard focus, so a hotkey press never pulls you out of your app.
+        Not while a dialog of hers is open (ui_step_aside.py)."""
+        if getattr(self, "_aside_for", None) is not None:
+            return
         if sys.platform == "win32":
             win32_windows.raise_topmost(int(self.winId()))
             if self._avatar_3d is not None and self._avatar_3d.isVisible():
@@ -1295,6 +1298,8 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         back on top. Never over a fullscreen game or video, never when
         nothing covers her (her own bubble and chat bar stay above her)."""
         if not self.isVisible() or getattr(self, "_focus_mode", "normal") == "fullscreen" or sys.platform != "win32":
+            return
+        if getattr(self, "_aside_for", None) is not None:
             return
         hwnd = int(self.winId())
         if not win32_windows.covered_by_other_program(hwnd):
@@ -1647,6 +1652,10 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         self._top_timer = QTimer(self)
         self._top_timer.timeout.connect(self._keep_on_top)
         self._top_timer.start(_TOP_CHECK_MS)
+
+        self._aside_timer = QTimer(self)
+        self._aside_timer.timeout.connect(self._check_dialogs)
+        self._aside_timer.start(ui_step_aside.CHECK_MS)
 
         QTimer.singleShot(25_000, self._run_initial_routine_phase)
 
@@ -2014,15 +2023,11 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
             note.dismiss()
 
     def start_onboarding(self) -> None:
-        """First start: open the Hub on its Guide tab and walk through the
-        getting-started wizard on top of it."""
-        from nikki.ui.ui_app_window import NikkiAppWindow
-        self.open_app_window()
-        win = NikkiAppWindow.get_instance(bubble=self, worker=self.worker)
-        win.show_guide()
-        win.run_onboarding()
-        if ui_setup.needs_setup():
-            self._show_setup()
+        """First start: the setup window on its own. It asks for everything,
+        so no second form follows, and it leaves Nikki free to be dragged."""
+        from nikki.ui import ui_onboarding
+
+        ui_onboarding.open_wizard(self, on_closed=self.open_app_window)
 
 
 _GAZE_CALIBRATION_RESULT_LINES = {
@@ -2206,7 +2211,8 @@ def _run_application() -> None:
     if bubble._stop_hotkey.start():
         print(f"Nikki: press {talk_hotkey.display(bubble._stop_hotkey.spec)} anywhere to stop every task", flush=True)
     bubble.start_live_controls()
-    if open_hub:
+    ui_onboarding.resume_downloads()
+    if open_hub and not ui_onboarding.needs_onboarding():
         QTimer.singleShot(0, bubble.open_app_window)
     warmup = _build_warmup_scheduler()
     bubble._warmup_scheduler = warmup

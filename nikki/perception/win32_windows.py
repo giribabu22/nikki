@@ -445,6 +445,40 @@ def covered_by_other_program(hwnd: int, limit: int = 400) -> bool:
     return False
 
 
+def is_behind(hwnd: int, front: int, limit: int = 400) -> bool:
+    """Whether `front` sits somewhere above `hwnd` in the window order."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        get_window = ctypes.windll.user32.GetWindow
+        get_window.restype = wintypes.HWND
+        above = get_window(wintypes.HWND(hwnd), _GW_HWNDPREV)
+        for _ in range(limit):
+            if not above:
+                return False
+            if int(above) == int(front):
+                return True
+            above = get_window(wintypes.HWND(above), _GW_HWNDPREV)
+    except Exception:
+        pass
+    return False
+
+
+def place_behind(hwnd: int, front: int) -> bool:
+    """Put `hwnd` right under `front`, without focus. Under a normal window
+    this also takes it out of the always-on-top band."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        return bool(ctypes.windll.user32.SetWindowPos(
+            wintypes.HWND(hwnd), wintypes.HWND(front), 0, 0, 0, 0, _SWP_NOSIZE | _SWP_NOMOVE | _SWP_NOACTIVATE,
+        ))
+    except Exception:
+        return False
+
+
 def raise_topmost(hwnd: int) -> bool:
     """Put `hwnd` at the top of the always-on-top band without taking the
     keyboard focus from whatever you're typing in."""

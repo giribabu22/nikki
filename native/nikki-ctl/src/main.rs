@@ -853,6 +853,43 @@ async fn execute_uia_op(
                     "focused": focused.as_ref().map(sanitize_node),
                 }))
             }
+            Operation::ElementFromPoint { x, y, expected_hwnd } => {
+                let hit = state.uia.element_from_point(x, y).await?;
+                let Some(hit) = hit else {
+                    return Ok(json!({ "found": false, "point": [x, y] }));
+                };
+                if let Some(exp) = expected_hwnd
+                    && hit.hwnd != exp
+                {
+                    return Err(anyhow::anyhow!("stale_target:The requested window isn't under that point."));
+                }
+                let hit_pid = hwnd_pid(hit.hwnd);
+                let win_info = {
+                    #[cfg(windows)]
+                    {
+                        nikki_uia::window_info_from_hwnd(hit.hwnd, foreground_hwnd() == hit.hwnd)
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        nikki_uia::WindowInfo::default()
+                    }
+                };
+                if let Some(reason) = is_blocked_window(&win_info, hit_pid, &state.exclude_pids) {
+                    return Err(anyhow::anyhow!("blocked_window:{reason}"));
+                }
+                Ok(json!({
+                    "found": true,
+                    "hwnd": hit.hwnd,
+                    "pid": hit_pid,
+                    "control_type": hit.control_type,
+                    "role": hit.role,
+                    "runtime_id": hit.runtime_id,
+                    "rect": [hit.rect.left, hit.rect.top, hit.rect.right, hit.rect.bottom],
+                    "is_enabled": hit.is_enabled,
+                    "is_protected": hit.is_protected,
+                    "point": [x, y],
+                }))
+            }
             Operation::ListBrowserTabs { hwnd } => {
                 let (target_info, target_pid) = resolve_target_window(&state, hwnd).await?;
                 ensure_browser_window(&target_info)?;

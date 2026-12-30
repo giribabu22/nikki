@@ -93,6 +93,7 @@ _ALLOWED_OPS = frozenset({
     "list_windows",
     "query_controls",
     "query_focused",
+    "element_from_point",
     "list_browser_tabs",
     "activate_browser_tab",
     "verify_target",
@@ -790,6 +791,22 @@ def _validate_args(op: str, args: Mapping[str, Any]) -> dict[str, Any]:
                 raise AgentError("invalid_args", f"'name_hint' exceeds {MAX_NAME_HINT_LEN} UTF-8 bytes.")
             if hint:
                 out["name_hint"] = hint
+        return out
+
+    if op == "element_from_point":
+        extra = set(clean) - {"x", "y", "expected_hwnd"}
+        if extra or "x" not in clean or "y" not in clean:
+            raise AgentError("invalid_args", "element_from_point requires only x, y, and optional expected_hwnd.")
+        for key in ("x", "y"):
+            val = clean[key]
+            if type(val) is not int or not -100_000 <= val <= 100_000:
+                raise AgentError("invalid_args", f"Argument '{key}' must be an int within ±100000.")
+        exp = clean.get("expected_hwnd")
+        if exp is not None and (type(exp) is not int or exp <= 0):
+            raise AgentError("invalid_args", "expected_hwnd must be a positive integer.")
+        out = {"x": clean["x"], "y": clean["y"]}
+        if exp is not None:
+            out["expected_hwnd"] = exp
         return out
 
     if op == "list_browser_tabs":
@@ -1674,11 +1691,17 @@ class RustControlDriver(ComputerDriver):
         *,
         expected_hwnd: Optional[int] = None,
         expected_pid: Optional[int] = None,
+        ipc_timeout_s: Optional[float] = None,
         **fields: Any,
     ) -> dict:
         action = {"kind": kind, **fields}
         activate = {"activate": True} if kind in _ACTIVATED_KINDS or fields.get("action") == "close" else {}
-        call_options = {"timeout_s": _STAGED_TIMEOUT_S} if kind in _STAGED_KINDS else {}
+        if ipc_timeout_s is not None:
+            call_options = {"timeout_s": float(ipc_timeout_s)}
+        elif kind in _STAGED_KINDS:
+            call_options = {"timeout_s": _STAGED_TIMEOUT_S}
+        else:
+            call_options = {}
         # Reject malformed input before observing or starting the sidecar.
         _validate_args("native_action", {"hwnd": 1, "pid": 1, "action": action})
         # P1.5: Skip redundant observe(max_nodes=1) when caller already supplied verified hwnd/pid
@@ -2290,8 +2313,10 @@ class RustControlDriver(ComputerDriver):
         poll_ms: Optional[int] = None,
     ) -> dict:
         fields: dict[str, Any] = {}
+        ipc_timeout_s: Optional[float] = None
         if timeout_ms is not None:
             fields["timeout_ms"] = timeout_ms
+            ipc_timeout_s = max(DEFAULT_TIMEOUT_S, min(MAX_TIMEOUT_S, (int(timeout_ms) / 1000.0) + 1.0))
         if poll_ms is not None:
             fields["poll_ms"] = poll_ms
         return self._native(
@@ -2299,6 +2324,7 @@ class RustControlDriver(ComputerDriver):
             "wait_window_event",
             expected_hwnd=expected_hwnd,
             expected_pid=expected_pid,
+            ipc_timeout_s=ipc_timeout_s,
             **fields,
         )
 
@@ -2538,8 +2564,25 @@ class RustControlDriver(ComputerDriver):
         matches = direct or usable
         return dict(matches[0]) if len(matches) == 1 else None
 
+    def element_from_point(
+        self,
+        x: int,
+        y: int,
+        *,
+        expected_hwnd: Optional[int] = None,
+    ) -> dict:
+        args: dict[str, Any] = {"x": int(x), "y": int(y)}
+        if expected_hwnd is not None and int(expected_hwnd) > 0:
+            args["expected_hwnd"] = int(expected_hwnd)
+        return self._client.call("element_from_point", args)
+
     def check_target(self, window: str, hwnd: int, points: tuple) -> None:
-        """Re-verify the target window via `nikki-ctl` and hit-test drawing points."""
+        """Re-verify the target window via `nikki-ctl` and hit-test drawing points.
+
+        Uses Rust `element_from_point` directly when the sidecar client is
+        present, falling back to Python `apps.click_target()` only for test
+        stubs without `_client` or older sidecar builds lacking the op.
+        """
         from nikki.agent import apps, window_guard
         from nikki.agent.nuace import Pending
         from nikki.perception import dpi
@@ -2548,10 +2591,33 @@ class RustControlDriver(ComputerDriver):
         resolved = self._resolve_hwnd(window)
         if not front or int(front.hwnd) != int(hwnd) or int(resolved) != int(hwnd):
             raise Pending("The approved window changed.")
+        client = getattr(self, "_client", None)
+        use_rust = client is not None
         identity = None
         for x, y in dict.fromkeys(points):
-            lx, ly = dpi.native_to_logical(x, y)
-            point = apps.click_target(window, lx, ly)
+            point: Optional[dict[str, Any]] = None
+            if use_rust:
+                try:
+                    hit = self.element_from_point(int(x), int(y), expected_hwnd=int(hwnd))
+                    if not hit.get("found"):
+                        raise Pending("The drawing area is obstructed or changed.")
+                    point = {
+                        "hwnd": int(hit.get("hwnd") or 0),
+                        "runtime_id": tuple(hit.get("runtime_id") or ()),
+                        "rect": tuple(hit.get("rect") or ()),
+                        "control_type": str(hit.get("control_type") or ""),
+                        "is_protected": bool(hit.get("is_protected", False)),
+                    }
+                except AgentError as exc:
+                    if exc.code in {"invalid_request", "not_supported", "unknown_op"}:
+                        use_rust = False
+                    else:
+                        raise Pending("The drawing area is obstructed or changed.") from exc
+            if point is None:
+                lx, ly = dpi.native_to_logical(x, y)
+                point = apps.click_target(window, lx, ly)
+            if point.get("is_protected"):
+                raise Pending("The drawing area contains a protected control.")
             current = (point["hwnd"], point["runtime_id"], point["rect"])
             if (
                 point["hwnd"] != hwnd

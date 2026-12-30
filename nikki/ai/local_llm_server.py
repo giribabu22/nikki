@@ -183,6 +183,9 @@ class Brain:
         self.lock = threading.Lock()
 
     def load(self) -> None:
+        from nikki.core import packs
+
+        packs.activate()
         import litert_lm
 
         started = time.monotonic()

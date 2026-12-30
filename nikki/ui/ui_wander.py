@@ -157,6 +157,9 @@ class WanderMixin:
         return neighbors
 
     def _start_new_wander(self) -> None:
+        if getattr(self, "_aside_for", None) is not None:
+            self._wander_timer.start(1_000)
+            return
         if self._playing_dead():
             self._wander_timer.start(2_000)
             return

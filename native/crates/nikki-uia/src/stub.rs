@@ -1,7 +1,7 @@
 //! Non-Windows stub implementation of `nikki-uia`.
 
 use crate::types::{
-    Rect, ScrollDirection, TargetVerification, UiNode, UiSnapshot, UiaActionResult, UiaError,
+    PointHit, Rect, ScrollDirection, TargetVerification, UiNode, UiSnapshot, UiaActionResult, UiaError,
     WindowInfo,
 };
 
@@ -59,6 +59,14 @@ impl UiaEngine {
     }
 
     pub async fn query_focused(&self) -> Result<Option<UiNode>, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn element_from_point(
+        &self,
+        _x: i32,
+        _y: i32,
+    ) -> Result<Option<PointHit>, UiaError> {
         Err(UiaError::NotSupported)
     }
 

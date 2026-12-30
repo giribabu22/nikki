@@ -95,6 +95,20 @@ impl Rect {
     }
 }
 
+/// Sanitized UIA hit-test result for a screen-space physical coordinate `(x, y)`.
+///
+/// Intentionally omits raw UI text/names/values so credential fields never leak.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PointHit {
+    pub hwnd: isize,
+    pub control_type: String,
+    pub role: String,
+    pub runtime_id: Vec<i32>,
+    pub rect: Rect,
+    pub is_enabled: bool,
+    pub is_protected: bool,
+}
+
 /// Top-level window metadata returned by Win32/UIA enumeration.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowInfo {

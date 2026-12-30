@@ -425,8 +425,18 @@ _WHOLE_NATIVE_REQUEST_RE = re.compile(
 )
 
 
+_COMPOUND_OR_URL_RE = re.compile(
+    r"\b(?:and|then|after|also|type|write|save|copy|paste|search|find|click|draw)\b"
+    r"|\b[a-z0-9-]+\.(?:com|org|net|io|dev|edu|gov|test|local|co|app)\b",
+    re.IGNORECASE,
+)
+
+
 def _whole_native_request(goal: str) -> Optional[str]:
-    found = _WHOLE_NATIVE_REQUEST_RE.fullmatch(goal.strip(" .?!"))
+    cleaned = goal.strip(" .?!")
+    if _COMPOUND_OR_URL_RE.search(cleaned):
+        return None
+    found = _WHOLE_NATIVE_REQUEST_RE.fullmatch(cleaned)
     if found is None:
         return None
     from nikki.automation import app_launcher
@@ -568,6 +578,49 @@ def start_for_api(goal: str, kind: Optional[str] = None, state: Any = None) -> t
     return ok, msg, task_id
 
 
+def _sync_live_session(action: str, detail: str = "", state: Any = None) -> dict[str, Any]:
+    """Best-effort mirror of control actions into the unified LiveComputerSession FSM."""
+    try:
+        from nikki.agent.live_session import IllegalSessionTransition, shared_session
+
+        sess = shared_session()
+        try:
+            if action == "pause":
+                sess.pause(detail or "user_pause")
+            elif action == "take_control":
+                sess.request_takeover(detail or "manual_control")
+            elif action == "resume":
+                sess.resume(detail or "user_resume")
+            elif action == "stop":
+                sess.interrupt(detail or "stop")
+            elif action == "steer":
+                sess.narrate("correction_applied", detail)
+        except IllegalSessionTransition:
+            pass
+        snap = sess.snapshot()
+        _publish(
+            _resolve_state(state),
+            "live_session_changed",
+            session_state=snap["state"],
+            modality=snap["modality"],
+            active_app=snap["active_app"],
+            active_task_id=snap["active_task_id"],
+            last_narration=snap["last_narration"],
+        )
+        return snap
+    except Exception:
+        return {}
+
+
+def live_session_snapshot() -> dict[str, Any]:
+    try:
+        from nikki.agent.live_session import shared_session
+
+        return shared_session().snapshot()
+    except Exception:
+        return {}
+
+
 def pause(reason: str = "You paused the task.") -> tuple[bool, str]:
     from nikki.agent import browser_undo
 
@@ -578,6 +631,7 @@ def pause(reason: str = "You paused the task.") -> tuple[bool, str]:
     if runner.view()["status"] == "paused":
         return True, "It's already paused. Say 'resume the task' when you're ready."
     runner.pause(reason)
+    _sync_live_session("pause", "user_pause")
     return True, "Paused. Say 'resume the task' when you're ready."
 
 
@@ -585,6 +639,7 @@ def take_control() -> tuple[bool, str]:
     ok, _ = pause("You took over the browser.")
     if not ok:
         return False, "I'm not working on a task right now."
+    _sync_live_session("take_control", "manual_control")
     return True, "Okay, the browser is yours. Tell me to resume when you're done."
 
 
@@ -594,6 +649,7 @@ def resume() -> tuple[bool, str]:
         return False, "There's no task to resume."
     if not runner.resume():
         return False, "The task isn't paused."
+    _sync_live_session("resume", "user_resume")
     return True, "Resuming."
 
 
@@ -666,6 +722,7 @@ def stop(state: Any = None) -> tuple[bool, str]:
         return (True, "Okay, I won't go back.") if dropped else (False, "I'm not working on a task right now.")
     runner.cancel()
     _clear_overlays(state, runner)
+    _sync_live_session("stop", "stop", state=state)
     _publish(_resolve_state(state), "screen_visibility_changed", live=False, source="agent", detail="Task stopped")
     return True, "Stopping the task."
 
@@ -845,6 +902,7 @@ def steer(text: str, state: Any = None, *, mode: str = "append") -> tuple[bool, 
         accepted = bool(runner.steer(text))
     if not accepted:
         return False, "I couldn't pass that on to the task."
+    _sync_live_session("steer", text[:60], state=state)
     return True, ("Okay, redirecting the task now." if steer_mode == "redirect" else "Okay, doing that next.")
 
 

@@ -165,8 +165,11 @@ def _missing_requirement() -> str | None:
     """Why the server can't start here, or None."""
     import importlib.util
 
+    from nikki.core import packs
+
+    packs.activate()
     if importlib.util.find_spec("litert_lm") is None:
-        return "litert-lm-api isn't installed (pip install litert-lm-api)"
+        return "the AI engine isn't installed (download it in Nikki Hub, Help, Run setup again)"
     from nikki.ai.local_llm_server import resolve_model
 
     path = resolve_model(_model())

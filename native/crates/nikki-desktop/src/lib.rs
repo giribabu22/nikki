@@ -531,11 +531,15 @@ mod tests {
             include_foreground: false,
             include_focus: false,
             include_create: false,
+            include_show: false,
             include_destroy: false,
             include_name_change: false,
         };
         assert!(empty.hook_ranges().is_empty());
         let err = WinEventWaiter::start(empty).err().expect("empty filter must fail");
         assert!(matches!(err, DesktopError::InvalidArgs(_) | DesktopError::NotSupported(_)));
+        let appear = WinEventFilter::for_any_window_appearance();
+        assert!(appear.classify_and_match(crate::window::WIN_EVENT_OBJECT_SHOW, 10, crate::window::WIN_OBJID_WINDOW, crate::window::WIN_CHILDID_SELF).is_some());
+        assert!(appear.classify_and_match(crate::window::WIN_EVENT_OBJECT_SHOW, 10, 1, 1).is_none());
     }
 }

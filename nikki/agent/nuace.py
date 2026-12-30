@@ -9,7 +9,7 @@ from enum import Enum
 
 from nikki.agent import gateway
 from nikki.agent.agent_common import AgentError
-from nikki.agent.dialog_guard import detect_dialog
+from nikki.agent.dialog_guard import detect_dialog, modal_recovery_decision
 from nikki.agent.schemas import PlanStep, TaskStatus, Verdict
 
 
@@ -136,6 +136,8 @@ class AdaptiveTask:
             "n_llm_calls": 0,
         }
         self._last_capture_data: dict | None = None
+        self._modal_dismiss_attempts: dict[tuple[int, int], int] = {}
+        self._active_modal_dismiss: tuple[int, int, str, str] | None = None
         self.trace = {
             "version": 1,
             "os": platform.system(),
@@ -217,6 +219,7 @@ class AdaptiveTask:
         return data
 
     def recover(self, reason):
+        self._active_modal_dismiss = None
         self.move(P.RECOVERING)
         if self.trace["recoveries"] >= self.retries:
             raise Blocked(f"Recovery budget exhausted. {reason}")
@@ -251,19 +254,83 @@ class AdaptiveTask:
         except Exception:
             return False
 
+    @staticmethod
+    def _skill_owns_dialog(skill: Any, data: dict) -> bool:
+        win = data.get("active_window") or {}
+        hwnd = int(win.get("hwnd") or 0)
+        expected_dialog = getattr(skill, "dialog", None)
+        if expected_dialog and hwnd and int(expected_dialog) == hwnd:
+            return True
+        title = str(win.get("title") or "").strip().lower()
+        mode = str(getattr(skill, "mode", "") or "").lower()
+        if mode == "resize" and title in {"resize and skew", "resize"}:
+            return True
+        if title == "save as" and any(getattr(n, "id", "") == "save" for n in getattr(skill, "graph", ())):
+            return True
+        return False
+
+    def _ready_stage(self) -> str:
+        done = {s.id for s in self.steps if s.status == "done"}
+        for node in self.skill.graph:
+            if node.id not in done and done.issuperset(node.depends_on):
+                return node.id
+        return self.skill.graph[0].id
+
+    def _modal_dismiss_proposal(self, data: dict, dialog: dict) -> Proposal:
+        win = data.get("active_window") or {}
+        pid = int(win.get("pid") or 0)
+        hwnd = int(win.get("hwnd") or 0)
+        title = str(win.get("title") or "").strip()
+        btn = dict(dialog.get("auto_dismiss") or {})
+        btn_name = str(btn.get("name") or btn.get("automation_id") or "").strip()
+        if not title or not btn_name or not pid or not hwnd:
+            raise Blocked("An unexpected dialog is blocking the app. Please close it and try again.")
+        key = (pid, hwnd)
+        attempts = self._modal_dismiss_attempts.get(key, 0)
+        if attempts >= 1:
+            raise Blocked("An unexpected dialog stayed open after dismissal. Please close it and try again.")
+        self._modal_dismiss_attempts[key] = attempts + 1
+        self._active_modal_dismiss = (pid, hwnd, btn_name, str(dialog.get("kind") or "info"))
+        return Proposal(
+            stage=self._ready_stage(),
+            tool="app_click",
+            args={"window": title, "control": btn_name},
+            expected="Unexpected benign dialog dismissed",
+            target=key,
+        )
+
     def select(self):
         self.move(P.OBSERVING)
         data = self.capture()
+        self._active_modal_dismiss = None
         dialog = detect_dialog(data)
+        decision = modal_recovery_decision(dialog)
         if dialog["is_modal"]:
             self.emit(
                 "modal_detected",
                 is_modal=True,
                 kind=dialog["kind"],
                 auto_dismiss_allowed=bool(dialog["auto_dismiss_allowed"]),
+                decision=decision,
             )
+            if not self._skill_owns_dialog(self.skill, data) and decision == "ask_user":
+                kind_label = str(dialog["kind"] or "confirmation").replace("_", " ")
+                raise Blocked(
+                    f"A {kind_label} dialog is blocking the app. Please review and handle it, then try again."
+                )
         self.move(P.REASONING)
-        action = self.skill.choose(data)
+        if dialog["is_modal"] and not self._skill_owns_dialog(self.skill, data):
+            try:
+                action = self.skill.choose(data)
+            except Pending:
+                if decision == "auto_dismiss":
+                    action = self._modal_dismiss_proposal(data, dialog)
+                else:
+                    raise Blocked(
+                        "An unexpected dialog is blocking the app. Please review and handle it, then try again."
+                    )
+        else:
+            action = self.skill.choose(data)
         self.move(P.ACTION_SELECTION)
         done = {s.id for s in self.steps if s.status == "done"}
         node = next(n for n in self.skill.graph if n.id == action.stage)
@@ -289,7 +356,20 @@ class AdaptiveTask:
         if self.phase not in {P.POLICY_CHECK, P.WAITING_FOR_APPROVAL}:
             raise Blocked("Input requested outside the policy gate.")
         fresh = self.capture()
-        if self.skill.choose(fresh) != action:
+        if self._active_modal_dismiss is not None:
+            pid, hwnd, btn_name, _kind = self._active_modal_dismiss
+            fresh_win = fresh.get("active_window") or {}
+            fresh_dialog = detect_dialog(fresh)
+            fresh_btn = dict(fresh_dialog.get("auto_dismiss") or {})
+            fresh_name = str(fresh_btn.get("name") or fresh_btn.get("automation_id") or "").strip()
+            if (
+                modal_recovery_decision(fresh_dialog) != "auto_dismiss"
+                or int(fresh_win.get("pid") or 0) != pid
+                or int(fresh_win.get("hwnd") or 0) != hwnd
+                or fresh_name != btn_name
+            ):
+                raise Pending("The dialog changed before safe dismissal.")
+        elif self.skill.choose(fresh) != action:
             raise Pending("The target changed before input.")
         if action.target and "window" in action.args:
             args = action.args
@@ -319,7 +399,21 @@ class AdaptiveTask:
                 self.move(P.VERIFYING)
                 self.event["actual"] = structural_view(data)
                 t_v0 = time.monotonic()
-                finished = self.skill.verify(action, data, outcome)
+                if self._active_modal_dismiss is not None:
+                    pid, hwnd, _btn, _kind = self._active_modal_dismiss
+                    cur_win = data.get("active_window") or {}
+                    cur_dialog = detect_dialog(data)
+                    still_same_modal = (
+                        bool(cur_dialog["is_modal"])
+                        and int(cur_win.get("pid") or 0) == pid
+                        and int(cur_win.get("hwnd") or 0) == hwnd
+                    )
+                    if still_same_modal:
+                        raise Pending("The benign dialog is still visible.")
+                    self._active_modal_dismiss = None
+                    finished = False
+                else:
+                    finished = self.skill.verify(action, data, outcome)
                 self._perf["verify_ms"] += (time.monotonic() - t_v0) * 1000.0
                 break
             except Pending as exc:
@@ -339,6 +433,7 @@ class AdaptiveTask:
             outcome.data["window_ready"] = True
 
     def finish(self, status, verdict):
+        self._active_modal_dismiss = None
         self._release_shot(self._last_capture_data)
         self._last_capture_data = None
         if self.phase in _NEXT:

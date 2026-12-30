@@ -56,7 +56,7 @@ class AgentPolicy:
     download: str = "approval"
     blocked_domains: frozenset[str] = frozenset()
     allowed_folders: tuple[str, ...] = DEFAULT_ALLOWED_FOLDERS
-    desktop_needs_approval: bool = True
+    desktop_needs_approval: bool = False
     launch_apps: tuple[str, ...] = DEFAULT_LAUNCH_APPS
     ignored: tuple[str, ...] = field(default=(), compare=False)
     ask_once_for_drawing: bool = True

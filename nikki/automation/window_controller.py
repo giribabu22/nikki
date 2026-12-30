@@ -46,7 +46,9 @@ def _check_window_allowed(win: WindowInfo) -> Optional[str]:
         status = window_guard.classify_window(win, block_private=True)
         if status.blocked:
             return status.reason or "That window is protected, so I won't touch it."
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.window_controller:49", _nikki_exc)
         return "I couldn't verify that window safely, so I won't touch it."
     return None
 
@@ -115,6 +117,8 @@ def focus_target(target: str) -> Tuple[bool, str]:
         drv.focus(str(win.hwnd))
         return True, f"Switched to {ui_policy.app_label(win)}."
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.window_controller:117", exc)
         return False, f"I couldn't bring {target} to the front ({exc})."
 
 
@@ -127,8 +131,9 @@ def maximize_target(target: str = "") -> Tuple[bool, str]:
             hwnd = win32gui.GetForegroundWindow()
             if hwnd and win32_windows.maximize_window(hwnd):
                 return True, "Maximized the active window."
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("automation.window_controller:130", _nikki_exc)
         return False, "I couldn't maximize the current window."
 
     drv = _rust_driver()
@@ -142,6 +147,8 @@ def maximize_target(target: str = "") -> Tuple[bool, str]:
         drv.manage_window(str(wins[0].hwnd), "maximize")
         return True, f"Maximized {target}."
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.window_controller:144", exc)
         return False, f"I couldn't maximize {target} ({exc})."
 
 
@@ -154,8 +161,9 @@ def minimize_target(target: str = "") -> Tuple[bool, str]:
             hwnd = win32gui.GetForegroundWindow()
             if hwnd and win32_windows.minimize_window(hwnd):
                 return True, "Minimized the active window."
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("automation.window_controller:157", _nikki_exc)
         return False, "I couldn't minimize the current window."
 
     drv = _rust_driver()
@@ -169,6 +177,8 @@ def minimize_target(target: str = "") -> Tuple[bool, str]:
         drv.manage_window(str(wins[0].hwnd), "minimize")
         return True, f"Minimized {target}."
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.window_controller:171", exc)
         return False, f"I couldn't minimize {target} ({exc})."
 
 
@@ -189,6 +199,8 @@ def restore_target(target: str = "") -> Tuple[bool, str]:
         drv.manage_window(str(wins[0].hwnd), "restore")
         return True, f"Restored {target}."
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.window_controller:191", exc)
         return False, f"I couldn't restore {target} ({exc})."
 
 
@@ -201,8 +213,9 @@ def close_target(target: str = "") -> Tuple[bool, str]:
             hwnd = win32gui.GetForegroundWindow()
             if hwnd and win32_windows.close_window(hwnd):
                 return True, "Closed the active window."
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("automation.window_controller:204", _nikki_exc)
         return False, "I couldn't close the current window."
 
     drv = _rust_driver()
@@ -216,6 +229,8 @@ def close_target(target: str = "") -> Tuple[bool, str]:
         drv.close_app(str(wins[0].hwnd))
         return True, f"Closed {target}."
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.window_controller:218", exc)
         return False, f"I couldn't close {target} ({exc})."
 
 
@@ -239,6 +254,8 @@ def snap_target(target: str, side: str = "left") -> Tuple[bool, str]:
         drv.manage_window(str(win.hwnd), "snap", side=side_clean)
         return True, f"Snapped {ui_policy.app_label(win)} to the {side_clean}."
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.window_controller:241", exc)
         return False, f"I couldn't snap {target} ({exc})."
 
 
@@ -320,8 +337,9 @@ def open_file_in_editor(file_path: str, line: int = 1, editor: str = "code") -> 
                 time.sleep(0.3)
                 focus_target("code")
                 return True, f"Opened {os.path.basename(full_path)} at line {line} in VS Code."
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("automation.window_controller:323", _nikki_exc)
 
     try:
         import subprocess
@@ -330,6 +348,8 @@ def open_file_in_editor(file_path: str, line: int = 1, editor: str = "code") -> 
         focus_target("notepad")
         return True, f"Opened {os.path.basename(full_path)} in Notepad."
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.window_controller:332", exc)
         return False, f"Could not open file: {str(exc)}"
 
 
@@ -341,7 +361,9 @@ def _resolve_browser_window(browser_app: str = "chrome") -> Optional[WindowInfo]
     for wanted in dict.fromkeys((named if named not in ("", "chrome", "browser") else "", "")):
         try:
             found = drv.find_browser(wanted)
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("automation.window_controller:344", _nikki_exc)
             continue
         return WindowInfo(int(found["hwnd"]), str(found["title"]), str(found["process_name"]),
                           int(found["pid"]), "Chrome_WidgetWin_1", bool(found["is_minimized"]))
@@ -398,7 +420,9 @@ def new_browser_tab(url: str = "", browser_app: str = "chrome") -> Tuple[bool, s
             pyautogui.press("enter")
         label = f" for {url}" if url else ""
         return True, f"Opened new browser tab{label}."
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.window_controller:401", _nikki_exc)
         return False, "I couldn't open a new browser tab."
 
 

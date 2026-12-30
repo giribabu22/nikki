@@ -309,8 +309,9 @@ class LiveComputerSession:
         for cb in listeners:
             try:
                 cb(prev, new_state, note)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("agent.live_session:312", _nikki_exc)
         return new_state
 
     def accept_input(self, item: SessionInput) -> SessionState:

@@ -104,7 +104,9 @@ def policy_allowed_apps(policy: Any = None) -> frozenset[str]:
             from nikki.agent import policy_file
 
             policy = policy_file.load()
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("automation.ui_policy:107", _nikki_exc)
             return frozenset()
     from nikki.automation.app_launcher import canonical_name
 

@@ -6,6 +6,7 @@ import platform
 import time
 from dataclasses import asdict, dataclass
 from enum import Enum
+from typing import Any
 
 from nikki.agent import gateway
 from nikki.agent.agent_common import AgentError
@@ -121,6 +122,7 @@ class AdaptiveTask:
         self.skill = None
         self.steps = []
         self.last_capture = 0
+        self._consecutive_recoveries = 0
         self.started = time.monotonic()
         self.cpu = time.process_time()
         # P0.5: compact timing metrics persisted in task trace / plan
@@ -221,8 +223,9 @@ class AdaptiveTask:
     def recover(self, reason):
         self._active_modal_dismiss = None
         self.move(P.RECOVERING)
-        if self.trace["recoveries"] >= self.retries:
+        if self._consecutive_recoveries >= self.retries:
             raise Blocked(f"Recovery budget exhausted. {reason}")
+        self._consecutive_recoveries += 1
         self.trace["recoveries"] += 1
         recovery = "observe again"
         if self._try_refocus_pinned(reason):
@@ -251,7 +254,9 @@ class AdaptiveTask:
             else:
                 res = focus(str(hwnd))
             return bool(isinstance(res, dict) and res.get("verified"))
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.nuace:257", _nikki_exc)
             return False
 
     @staticmethod
@@ -424,6 +429,7 @@ class AdaptiveTask:
             raise Blocked("The adapter could not confirm delivery.")
         if not isinstance(finished, bool):
             raise Blocked("The check for that action gave no clear answer.")
+        self._consecutive_recoveries = 0
         if finished:
             next(s for s in self.steps if s.id == action.stage).status = "done"
         self.event["decision"] = "SUCCESS" if finished else "PARTIAL_SUCCESS"

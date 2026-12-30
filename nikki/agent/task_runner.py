@@ -75,7 +75,9 @@ def prompt_budget() -> PromptBudget:
         from nikki.ai import ollama_client
 
         return LEAN_BUDGET if ollama_client.low_memory() else PromptBudget()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.task_runner:78", _nikki_exc)
         return PromptBudget()
 _URL_IN_TEXT = re.compile(r"\b((?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,})(?:/[^\s]*)?", re.IGNORECASE)
 
@@ -237,7 +239,9 @@ def _overlay_enabled() -> bool:
         from nikki.core import settings
 
         return settings.get_bool("NIKKI_OVERLAY_ENABLED")
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.task_runner:240", _nikki_exc)
         return True
 
 
@@ -255,7 +259,9 @@ def _preflight_enabled() -> bool:
         from nikki.core import settings
 
         return settings.get_bool("NIKKI_SENSITIVE_WINDOW_PREFLIGHT")
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.task_runner:258", _nikki_exc)
         return True
 
 
@@ -265,7 +271,9 @@ def _mouse_override_pause_s() -> float:
 
         val = settings.get_float("NIKKI_AGENT_MOUSE_OVERRIDE_PAUSE_S")
         return max(0.0, float(4.0 if val is None else val))
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.task_runner:268", _nikki_exc)
         return 4.0
 
 
@@ -361,7 +369,9 @@ def _site_hint(goal: str) -> str:
         from nikki.automation.web_goal import hint_for
 
         return hint_for(goal)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.task_runner:364", _nikki_exc)
         return ""
 
 
@@ -929,7 +939,9 @@ class TaskRunner:
             return []
         try:
             return [str(line) for line in found.lines()]
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.task_runner:932", _nikki_exc)
             return []
 
     def _preference_policy(self, policy: AgentPolicy) -> AgentPolicy:
@@ -940,7 +952,9 @@ class TaskRunner:
             from nikki.ai import preferences
 
             return preferences.tighten_policy(policy, found.approval_targets())
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.task_runner:943", _nikki_exc)
             return policy
 
     def _reset_view(self) -> None:
@@ -983,8 +997,9 @@ class TaskRunner:
                 if hasattr(overlay, attr):
                     try:
                         setattr(overlay, attr, self._publish_bus)
-                    except Exception:
-                        pass
+                    except Exception as _nikki_exc:
+                        from nikki.core.app_log import report_error as _nikki_report_error
+                        _nikki_report_error("agent.task_runner:986", _nikki_exc)
 
     def _publish_bus(self, event: str, **payload: Any) -> None:
         pub = getattr(self, "_bus_publisher", None)
@@ -1157,7 +1172,9 @@ class TaskRunner:
             from nikki.agent import drivers
 
             driver = drivers.get_driver()
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.task_runner:1160", _nikki_exc)
             return
         stop_fn = getattr(driver, "stop_release_inputs", None)
         if not callable(stop_fn):
@@ -1170,8 +1187,9 @@ class TaskRunner:
             if callable(term):
                 try:
                     term()
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("agent.task_runner:1173", _nikki_exc)
 
     def _init_phase_cg_state(self, goal: str) -> None:
         self.orchestrator: Any = None
@@ -1291,8 +1309,9 @@ class TaskRunner:
                     sess.transition(mapped, new.value)
                 except IllegalSessionTransition:
                     pass
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.task_runner:1294", _nikki_exc)
         fields: dict[str, Any] = {"status": new.value}
         if new in TERMINAL:
             fields["result_summary"] = self.summary or reason
@@ -1354,8 +1373,9 @@ class TaskRunner:
 
             audit.record("task", "escalated to cloud", actor="agent", outcome="escalated", detail=why,
                          task_id=self.task_id)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.task_runner:1357", _nikki_exc)
         return True
 
     def _should_offer_overlay(self, domain: str) -> bool:
@@ -1462,8 +1482,9 @@ class TaskRunner:
             session_summary = session_tracker.shared().summary_for_prompt()
             if session_summary:
                 lines.append("Session context:\n" + session_summary)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.task_runner:1465", _nikki_exc)
         if summaries:
             lines.append("Steps already done (don't repeat them; go on to the next part of the goal):")
             lines.extend(f"- {s}" for s in summaries)
@@ -1517,8 +1538,9 @@ class TaskRunner:
 
                 if args_contain_secret(args):
                     self._saw_secret_in_task = True
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("agent.task_runner:1520", _nikki_exc)
         with self._lock:
             self.steps.append(step)
         if verdict == Verdict.VERIFIED.value:
@@ -1526,8 +1548,9 @@ class TaskRunner:
                 from nikki.agent import session_tracker
 
                 session_tracker.shared().record_task_step(tool, dict(args or {}), summary, goal=self.goal)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("agent.task_runner:1529", _nikki_exc)
         self._emit("step", **step)
         return step
 
@@ -1586,7 +1609,9 @@ class TaskRunner:
             from nikki.agent import window_guard
 
             status = window_guard.inspect_foreground()
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.task_runner:1589", _nikki_exc)
             return None
         payload = status.to_dict() if hasattr(status, "to_dict") else {
             "sensitive": bool(getattr(status, "sensitive", False)),
@@ -1624,8 +1649,9 @@ class TaskRunner:
 
             if not settings.get_bool("NIKKI_WORKFLOW_REPLAY", True):
                 return None
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.task_runner:1627", _nikki_exc)
         try:
             from nikki.agent import workflow_store
 
@@ -1747,7 +1773,9 @@ class TaskRunner:
             from nikki.ai import llm
 
             return bool(llm.available())
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.task_runner:1750", _nikki_exc)
             return False
 
     def _active_plan_step(self) -> Optional[PlanStep]:
@@ -1994,7 +2022,9 @@ class TaskRunner:
             if not b64 and callable(getattr(browser, "screenshot", None)):
                 try:
                     shot = browser.screenshot()
-                except Exception:
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("agent.task_runner:1997", _nikki_exc)
                     return ""
                 if not getattr(shot, "ok", False):
                     return ""
@@ -2005,7 +2035,9 @@ class TaskRunner:
                 return ""
             try:
                 image_bytes = base64.b64decode(b64)
-            except Exception:
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("agent.task_runner:2008", _nikki_exc)
                 return ""
             obs = _desktop_observation(page_data)
             win_label = obs.window_title or obs.foreground_app or "desktop"
@@ -2035,7 +2067,9 @@ class TaskRunner:
             return ""
         try:
             shot = browser.screenshot(annotate=True) if _supports_annotate(browser.screenshot) else browser.screenshot()
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.task_runner:2038", _nikki_exc)
             return ""
         if not getattr(shot, "ok", False):
             return ""
@@ -2055,7 +2089,9 @@ class TaskRunner:
             return ""
         try:
             image_bytes = base64.b64decode(b64)
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.task_runner:2058", _nikki_exc)
             return ""
         from nikki.ai import llm
 
@@ -2286,7 +2322,9 @@ class TaskRunner:
         )
         granted = ask_once and is_canvas_safe and self._paint_grant_covers(proposal)
         ask_prompt = ""
-        if ask_once and is_canvas_safe and not granted:
+        if is_canvas_safe and not policy.desktop_needs_approval:
+            step_policy = policy
+        elif ask_once and is_canvas_safe and not granted:
             step_policy = replace(policy, desktop_needs_approval=True)
             goal_intent = getattr(getattr(task.skill, "goal", None), "intent", "edit")
             ask_prompt = f"Allow Nikki to {goal_intent} in Paint (all drawing steps in this Paint window)?"
@@ -2443,7 +2481,6 @@ class TaskRunner:
                     raise Blocked("Review the interrupted drawing before starting a new task.")
                 self._paint_canvas_approved = False
                 self._paint_grant_hwnd = None
-                policy = replace(policy, desktop_needs_approval=True)
                 paint_goal = understand(self.goal)
                 stroke_planner = None
                 if paint_goal.shape == "freeform" and self._should_use_text_model():
@@ -3326,7 +3363,9 @@ def _allowed_windows_mcp_tools() -> tuple[str, ...]:
             for name in tool_registry.names("mcp")
             if name not in _WINDOWS_MCP_EXCLUDE and tool_registry.allowed(name)
         )
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.task_runner:3330", _nikki_exc)
         return ()
 
 
@@ -3344,8 +3383,9 @@ def _shared_adapters(browser_cls: Any, windows_cls: Any) -> dict[str, Any]:
         from nikki.agent.overlay_tools import OverlayAdapter
 
         adapters["overlay"] = OverlayAdapter()
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.task_runner:3348", _nikki_exc)
     return adapters
 
 

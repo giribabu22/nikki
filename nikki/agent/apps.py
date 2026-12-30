@@ -41,7 +41,9 @@ def _find_window(query: str) -> Any:
     try:
         matches = win32_windows.find_windows(query)
         return matches[0] if matches else None
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.apps:44", _nikki_exc)
         return None
 
 
@@ -103,7 +105,9 @@ def _protected_in_view(win: Any, rect: Any) -> bool:
         return True
     try:
         others = _list_non_minimized_windows(strict=True)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.apps:106", _nikki_exc)
         return True
     for other in others:
         if win is not None and other.hwnd == win.hwnd:
@@ -135,13 +139,16 @@ def _capture_screenshot_jpeg(win: Any = None) -> bytes:
                     buf = io.BytesIO()
                     image.save(buf, format="JPEG", quality=80, optimize=True)
                     return buf.getvalue()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.apps:138", _nikki_exc)
     if win is not None:
         return b""
     try:
         return b"" if _protected_in_view(None, None) else proactive_vision.capture_screen_jpeg()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.apps:144", _nikki_exc)
         return b""
 
 
@@ -153,7 +160,9 @@ def _foreground_window_info() -> tuple[int | None, str]:
         if not hwnd:
             return None, ""
         return hwnd, str(win32gui.GetWindowText(hwnd) or "")
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.apps:156", _nikki_exc)
         return None, ""
 
 
@@ -200,8 +209,9 @@ def _is_own_hwnd(hwnd: int) -> bool:
         _, pid = win32process.GetWindowThreadProcessId(hwnd)
         if pid == os.getpid():
             return True
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.apps:203", _nikki_exc)
     try:
         from PySide6.QtWidgets import QApplication
 
@@ -210,8 +220,9 @@ def _is_own_hwnd(hwnd: int) -> bool:
             for widget in app.topLevelWidgets():
                 if widget.internalWinId() and int(widget.winId()) == int(hwnd):
                     return True
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.apps:213", _nikki_exc)
     return False
 
 

@@ -474,8 +474,9 @@ class _BootstrapDialog(QDialog):
         try:
             if hasattr(self._module, "mark_skipped"):
                 self._module.mark_skipped()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.ui_model_downloader:477", _nikki_exc)
         self.reject()
 
     def _append_log(self, text: str) -> None:

@@ -82,7 +82,9 @@ def check_speech_model() -> Check:
     try:
         path = download_model(STT_MODEL, local_files_only=True)
         return Check("Speech recognition model", OK, f"{STT_MODEL} at {path}")
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.deps_check:85", _nikki_exc)
         return Check("Speech recognition model", MISSING, f"{STT_MODEL} not downloaded",
                      fix=lambda: download_model(STT_MODEL))
 
@@ -214,8 +216,9 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(errors="replace")
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("core.deps_check:217", _nikki_exc)
     os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     results = run_checks(online=not args.offline)

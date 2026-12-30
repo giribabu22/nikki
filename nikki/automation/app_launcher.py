@@ -147,7 +147,9 @@ def _discover_start_apps() -> dict[str, IndexTarget]:
         if proc.returncode != 0 or not (proc.stdout or "").strip():
             return {}
         data = json.loads(proc.stdout)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.app_launcher:150", _nikki_exc)
         return {}
     rows = [data] if isinstance(data, dict) else (data if isinstance(data, list) else [])
     found: dict[str, IndexTarget] = {}

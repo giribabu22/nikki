@@ -60,7 +60,9 @@ def status(device: str, reader: Reader | None = None) -> str:
             return BLOCKED_USER
         if (reader("HKCU", f"{base}\\NonPackaged") or "").lower() == "deny":
             return BLOCKED_DESKTOP_APPS
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.windows_privacy:63", _nikki_exc)
         return UNKNOWN
     return ALLOWED
 

@@ -233,8 +233,9 @@ def resolve_body_action(emotion: str | None, candidate: str | None = None) -> st
     if emotion:
         try:
             return performance.body_for(emotion)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ai.intelligence:236", _nikki_exc)
     return None
 
 
@@ -528,7 +529,9 @@ def _recent_conversation(state: Any) -> str:
         return "\n".join(
             f"{speaker.get(t['role'], t['role'])}: {t['content']}" for t in turns if isinstance(t, dict) and t.get("content")
         )
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.intelligence:531", _nikki_exc)
         return ""
 
 

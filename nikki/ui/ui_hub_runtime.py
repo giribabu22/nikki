@@ -144,7 +144,9 @@ def _to_resource_dict(stats: object) -> dict:
     if hasattr(stats, "to_dict"):
         try:
             stats = stats.to_dict()
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.ui_hub_runtime:147", _nikki_exc)
             return {}
     return dict(stats) if isinstance(stats, dict) else {}
 
@@ -354,8 +356,9 @@ class RuntimeSection(QWidget):
 
             resource_monitor.acquire_monitor()
             self._owns_monitor = True
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.ui_hub_runtime:357", _nikki_exc)
 
     def _release_monitor(self) -> None:
         if not self._owns_monitor:
@@ -365,8 +368,9 @@ class RuntimeSection(QWidget):
             from nikki.core import resource_monitor
 
             resource_monitor.release_monitor()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.ui_hub_runtime:368", _nikki_exc)
 
     def showEvent(self, event) -> None:
         self._acquire_monitor()

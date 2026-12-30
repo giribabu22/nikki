@@ -32,8 +32,9 @@ def _get_bool_setting(name: str, default: bool) -> bool:
 
         if name in settings.SETTINGS:
             return settings.get_bool(name)
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ui.ui_coaching_overlay:35", _nikki_exc)
     raw = os.environ.get(name)
     if raw is None or not raw.strip():
         return default
@@ -47,8 +48,9 @@ def _get_str_setting(name: str, default: str) -> str:
         if name in settings.SETTINGS:
             val = settings.get_str(name)
             return val if val else default
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ui.ui_coaching_overlay:50", _nikki_exc)
     raw = os.environ.get(name)
     return raw.strip() if raw and raw.strip() else default
 
@@ -116,16 +118,18 @@ def _virtual_desktop_geometry() -> QRect:
         geo = QGuiApplication.virtualGeometry()
         if geo is not None and not geo.isNull() and geo.width() > 0 and geo.height() > 0:
             return geo
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ui.ui_coaching_overlay:119", _nikki_exc)
     try:
         screen = QApplication.primaryScreen()
         if screen is not None:
             geo = screen.geometry()
             if not geo.isNull() and geo.width() > 0 and geo.height() > 0:
                 return geo
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ui.ui_coaching_overlay:127", _nikki_exc)
     return QRect(0, 0, 1920, 1080)
 
 

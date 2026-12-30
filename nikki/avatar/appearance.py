@@ -89,8 +89,9 @@ class Appearance:
                     self._data["avatar_3d_model"] = (
                         avatar_3d.DEFAULT_MODEL if avatar_3d.DEFAULT_MODEL in installed else installed[0]
                     )
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("avatar.appearance:92", _nikki_exc)
         if self._data.get("skin") not in sprites.available_skins():
             self._data["skin"] = DEFAULT_SKIN if DEFAULT_SKIN in sprites.available_skins() else sprites.BUILTIN_SKIN
 

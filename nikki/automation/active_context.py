@@ -50,8 +50,9 @@ def _foreground_window() -> tuple[int, str, str]:
             if not title or title in ("Nikki", "Nikki Hub"):
                 continue
             return int(win.hwnd), proc, title
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.active_context:53", _nikki_exc)
     return 0, "", ""
 
 
@@ -158,8 +159,9 @@ def find_in_active_window(query: str, *, focus_hwnd: Optional[int] = None) -> tu
 
             win32_windows.focus_window(hwnd)
             time.sleep(0.12)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("automation.active_context:161", _nikki_exc)
     try:
         import pyautogui
 
@@ -169,6 +171,8 @@ def find_in_active_window(query: str, *, focus_hwnd: Optional[int] = None) -> tu
         pyautogui.press("enter")
         return True, f"Searching for {q} in this window."
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.active_context:171", exc)
         return False, f"Couldn't search in this window ({type(exc).__name__})."
 
 

@@ -42,8 +42,9 @@ def stream_clauses_enabled() -> bool:
 
         if ENV in settings.SETTINGS:
             return settings.get_bool(ENV)
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.streaming_stt:45", _nikki_exc)
     raw = os.getenv(ENV)
     if raw is None or not raw.strip():
         return True
@@ -137,7 +138,9 @@ class ClauseStreamListener:
     def is_enabled(self) -> bool:
         try:
             return bool(self._enabled_fn())
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("interaction.streaming_stt:140", _nikki_exc)
             return True
 
     def reset(self) -> None:
@@ -182,14 +185,16 @@ class ClauseStreamListener:
         if self._bus is not None:
             try:
                 self._bus.publish("stt_partial_clause", text=text, clause_index=idx, is_final=bool(is_final))
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("interaction.streaming_stt:185", _nikki_exc)
 
         if self._on_clause is not None:
             try:
                 self._on_clause(text, idx, bool(is_final))
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("interaction.streaming_stt:191", _nikki_exc)
 
         try:
             from nikki.agent.live_session import IllegalSessionTransition, shared_session
@@ -204,14 +209,16 @@ class ClauseStreamListener:
                         sess.interrupt("voice_interrupt")
                 except IllegalSessionTransition:
                     pass
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("interaction.streaming_stt:207", _nikki_exc)
 
         if self._on_interrupt is not None and follow_up.is_live_interrupt(text):
             try:
                 self._on_interrupt(text)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("interaction.streaming_stt:213", _nikki_exc)
 
         return {"text": text, "clause_index": idx, "is_final": bool(is_final)}
 
@@ -290,8 +297,9 @@ class ClauseStreamListener:
         if speech_started and self._on_speech_start is not None:
             try:
                 self._on_speech_start()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("interaction.streaming_stt:293", _nikki_exc)
 
         emitted: list[dict[str, Any]] = []
         for seg_bytes, seg_rate, seg_final in pending_segments:
@@ -360,8 +368,9 @@ class ClauseStreamListener:
             raw, rate = item
             try:
                 self.feed_audio_chunk(raw, sample_rate=rate)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("interaction.streaming_stt:363", _nikki_exc)
 
     def start(self) -> bool:
         """Open a non-blocking sounddevice InputStream for live clause streaming."""
@@ -375,7 +384,9 @@ class ClauseStreamListener:
             from nikki.interaction.tts import sd
 
             device = voice_interrupt._resolve_input_device()
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("interaction.streaming_stt:378", _nikki_exc)
             return False
 
         self._stop_ev.clear()
@@ -405,8 +416,9 @@ class ClauseStreamListener:
                     if stream is not None:
                         try:
                             stream.close(ignore_errors=True)
-                        except Exception:
-                            pass
+                        except Exception as _nikki_exc:
+                            from nikki.core.app_log import report_error as _nikki_report_error
+                            _nikki_report_error("interaction.streaming_stt:408", _nikki_exc)
 
         self._stop_ev.set()
         try:
@@ -426,8 +438,9 @@ class ClauseStreamListener:
                 try:
                     stream.stop()
                     stream.close()
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("interaction.streaming_stt:429", _nikki_exc)
         try:
             self._queue.put_nowait(None)
         except queue.Full:

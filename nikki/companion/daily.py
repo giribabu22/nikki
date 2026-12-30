@@ -293,15 +293,17 @@ def phase_checkin_message(state, phase: str, now: datetime | None = None) -> str
             names = semantic.facts_for("name")
             if names:
                 user_name = str(names[-1])
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("companion.daily:296", _nikki_exc)
     if not user_name:
         try:
             owner = config.owner_name()
             if owner:
                 user_name = str(owner)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("companion.daily:303", _nikki_exc)
 
     water = water_count_today(now)
     base = care_prompt_for(canon, user_name=user_name, water_today=water)
@@ -331,8 +333,9 @@ def phase_checkin_message(state, phase: str, now: datetime | None = None) -> str
                     extras.append(
                         f"You already checked off {done_count} reminder{'s' if done_count != 1 else ''} today."
                     )
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("companion.daily:334", _nikki_exc)
     elif canon == "night" and pending_count:
         extras.append(
             f"Don't worry about your {pending_count} remaining reminder{'s' if pending_count != 1 else ''} tonight unless something's urgent."
@@ -398,8 +401,9 @@ class SessionTracker:
                 prefs = work_prefs.load()
                 if work_prefs.PREFS_FILE.exists() or prefs.break_every_min != work_prefs.WorkPrefs.break_every_min:
                     return max(1.0, float(prefs.break_every_min) * float(self._factor))
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("companion.daily:401", _nikki_exc)
             if BREAK_INTERVAL_MIN == _INITIAL_BREAK_INTERVAL_MIN:
                 return max(1.0, config.break_interval_min() * float(self._factor))
         return max(1.0, float(self._interval_min))

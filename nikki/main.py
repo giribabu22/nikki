@@ -41,8 +41,9 @@ def _reexec_venv_if_needed() -> None:
                     seen_dirs.add(norm)
                     try:
                         os.add_dll_directory(p)
-                    except Exception:
-                        pass
+                    except Exception as _nikki_exc:
+                        from nikki.core.app_log import report_error as _nikki_report_error
+                        _nikki_report_error("main:44", _nikki_exc)
                     os.environ["PATH"] = p + os.pathsep + os.environ.get("PATH", "")
         import tempfile
         writable = os.environ.get("NIKKI_WRITABLE_ROOT", "")
@@ -61,8 +62,9 @@ def _reexec_venv_if_needed() -> None:
                     if os.path.isdir(p):
                         try:
                             os.add_dll_directory(p)
-                        except Exception:
-                            pass
+                        except Exception as _nikki_exc:
+                            from nikki.core.app_log import report_error as _nikki_report_error
+                            _nikki_report_error("main:64", _nikki_exc)
                         os.environ["PATH"] = p + os.pathsep + os.environ.get("PATH", "")
         return
     base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -146,8 +148,9 @@ def _report_startup_crash(exc: BaseException) -> None:
         log_path.parent.mkdir(parents=True, exist_ok=True)
         with open(log_path, "a", encoding="utf-8") as fh:
             fh.write(f"\n[STARTUP CRASH] {type(exc).__name__}: {exc}\n{tb}\n")
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("main:149", _nikki_exc)
     print(tb, file=sys.stderr, flush=True)
     if os.name == "nt" and getattr(sys, "frozen", False):
         try:
@@ -158,8 +161,9 @@ def _report_startup_crash(exc: BaseException) -> None:
                 "Nikki Startup Error",
                 0x10,
             )
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("main:161", _nikki_exc)
 
 
 def _prefer_xwayland(env: dict | None = None, platform: str = sys.platform) -> None:
@@ -190,8 +194,9 @@ def _configure_qt_surface() -> None:
             fmt.setSamples(4)
         fmt.setSwapInterval(1)
         QSurfaceFormat.setDefaultFormat(fmt)
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("main:193", _nikki_exc)
 
 
 LOCAL_API_BUS_EVENTS = (
@@ -260,7 +265,9 @@ def _make_thumbnail_getter():
                 finally:
                     loop.close()
             return _extract_shot_b64(shot)
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("main:263", _nikki_exc)
             return None
 
     return _get_thumb
@@ -333,8 +340,9 @@ def _stop_local_api(server) -> None:
         from nikki.api.app import stop_local_api
 
         stop_local_api(server)
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("main:336", _nikki_exc)
 
 
 def main() -> None:
@@ -359,6 +367,8 @@ def main() -> None:
         from nikki.ai import local_brain
 
         app_log.setup()
+        app_log.install_qt_message_handler()
+        app_log.install_asyncio_exception_handler()
         _settle_pending_update()
         crash_reporter.get_reporter().install()
         keystore.migrate_all_env_secrets()
@@ -381,8 +391,9 @@ def main() -> None:
             ui_splash.step("Checking your PC…", 45)
             from nikki.core import resources
             print(f"Nikki: running the {resources.describe()}", flush=True)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("main:386", _nikki_exc)
 
         ui_splash.step("Getting Nikki ready…", 55)
         api_server = _start_local_api()
@@ -408,18 +419,21 @@ def main() -> None:
             _stop_local_api(api_server)
             try:
                 local_brain.stop()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("main:413", _nikki_exc)
             try:
                 from nikki.ai import ollama_client
 
                 ollama_client.unload_used_models()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("main:419", _nikki_exc)
             try:
                 single_instance._release()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("main:423", _nikki_exc)
     except SystemExit:
         raise
     except Exception as exc:
@@ -440,19 +454,22 @@ def _show_startup_notice(title: str, text: str, *, error: bool) -> None:
                 splash = ui_splash.current()
                 if splash is not None:
                     splash.hide()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("main:445", _nikki_exc)
             (QMessageBox.critical if error else QMessageBox.warning)(None, title, text)
             return
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("main:449", _nikki_exc)
     if os.name == "nt":
         try:
             import ctypes
 
             ctypes.windll.user32.MessageBoxW(0, text, title, 0x10 if error else 0x30)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("main:456", _nikki_exc)
 
 
 def _check_database_on_startup() -> bool:
@@ -506,8 +523,9 @@ def _settle_pending_update() -> dict | None:
             ui_toast.post("The update didn't finish",
                           f"Nikki {result.get('from_version')} is still installed and your data is unchanged.",
                           "info", "orange", 10000)
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("main:511", _nikki_exc)
     return result
 
 

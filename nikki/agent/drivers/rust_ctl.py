@@ -271,8 +271,9 @@ class _KillOnCloseJob:
         if handle and sys.platform == "win32":
             try:
                 ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(handle))
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("agent.drivers.rust_ctl:274", _nikki_exc)
 
 
 @dataclass
@@ -1062,8 +1063,9 @@ class RustControlClient:
                 text = line.rstrip()
                 if text:
                     self._stderr_tail.append(redact_text(text)[:400])
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.drivers.rust_ctl:1065", _nikki_exc)
 
     def _stdout_loop(self, proc: subprocess.Popen[str]) -> None:
         stream = proc.stdout
@@ -1268,15 +1270,17 @@ class RustControlClient:
                 try:
                     proc.kill()
                     proc.wait(timeout=0.5)
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("agent.drivers.rust_ctl:1271", _nikki_exc)
         if proc is not None:
             for stream in (proc.stdin, proc.stdout, proc.stderr):
                 if stream is not None:
                     try:
                         stream.close()
-                    except Exception:
-                        pass
+                    except Exception as _nikki_exc:
+                        from nikki.core.app_log import report_error as _nikki_report_error
+                        _nikki_report_error("agent.drivers.rust_ctl:1278", _nikki_exc)
         if job is not None:
             job.close()
         self._fail_all_pending(AgentError("sidecar_stopped", "nikki-ctl was stopped."))
@@ -1304,8 +1308,9 @@ class RustControlClient:
                 pass
             try:
                 proc.wait(timeout=SHUTDOWN_WAIT_S)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("agent.drivers.rust_ctl:1307", _nikki_exc)
 
         self.terminate_force()
 
@@ -1875,21 +1880,33 @@ class RustControlDriver(ComputerDriver):
             "role": str(node.get("role") or ""),
             "name": str(node.get("name") or ""),
             "rect": list(node.get("rect") or ()),
+            "runtime_id": list(node.get("runtime_id") or ()),
             "state": current,
             "states": [current] if current else [],
             "desired_state": want,
         }
         if inspect_only:
             return target_info
+
+        def check_identity(expected, actual_win, actual_node):
+            for key in ("hwnd", "pid"):
+                if expected.get(key) and actual_win.get(key) != expected[key]:
+                    raise AgentError("stale_target", "Control window or process changed.")
+            # Snapshot-local e1/e2 IDs can be reassigned on every observation.
+            # Compare the UIA runtime identity and geometry instead.
+            for key in ("name", "role", "rect", "runtime_id"):
+                before, after = expected.get(key), actual_node.get(key)
+                if key in ("rect", "runtime_id"):
+                    before, after = list(before or ()), list(after or ())
+                if before and before != after:
+                    raise AgentError("stale_target", "The control changed during the action.")
+
         if expected_target is not None:
-            exp_hwnd = expected_target.get("hwnd")
-            if exp_hwnd and win.get("hwnd") and int(exp_hwnd) != int(win["hwnd"]):
-                raise AgentError("stale_target", "Control window changed before action.")
-            exp_pid = expected_target.get("pid")
-            if exp_pid and win.get("pid") and int(exp_pid) != int(win["pid"]):
-                raise AgentError("stale_target", "Control process changed before action.")
+            check_identity(expected_target, win, node)
         if node.get("is_protected"):
             raise AgentError("protected_field", "Refused to access protected credential field.")
+        if node.get("is_enabled") is False:
+            raise AgentError("disabled_control", "The control is disabled.")
         if current == want:
             return {
                 **target_info,
@@ -1912,7 +1929,8 @@ class RustControlDriver(ComputerDriver):
         else:
             self.expand_control(**verify_kwargs, expand=(want == "expanded"))
 
-        _, after_node = _locate()
+        after_win, after_node = _locate()
+        check_identity(target_info, after_win, after_node)
         after_state = str(after_node.get("state") or "").strip().lower()
         verified = after_state == want
         return {
@@ -2375,7 +2393,7 @@ class RustControlDriver(ComputerDriver):
             return {**self.list_windows(), "captured_at": time.time()}
         foreground = window_guard.foreground_window()
         if not foreground or foreground.process.lower() != process:
-            raise Pending("The requested application is not in front.")
+            raise Pending("The requested application is not in front.", reason="not_foreground")
         if window_guard.classify_window(foreground, block_private=True).blocked:
             raise Blocked("A protected window is in front.")
         # P0.1: Prefer Rust-only observation + file-mode screenshot (zero Python ImageGrab / UIA duplicate walk).
@@ -2436,7 +2454,9 @@ class RustControlDriver(ComputerDriver):
                 else:
                     rect_val = None
                 st = n.get("state")
-                states = (str(st),) if st else ()
+                # Native UIA toggle states use on/off; adaptive skills share
+                # the checked/unchecked vocabulary of the Python driver.
+                states = ({"on": "checked", "off": "unchecked"}.get(str(st), str(st)),) if st else ()
                 raw_role = str(n.get("role") or "")
                 out.append({
                     "id": str(n.get("id") or ""),

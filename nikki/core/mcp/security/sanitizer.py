@@ -47,7 +47,9 @@ def _known_tool_names() -> frozenset[str] | None:
     try:
         from nikki.agent import tool_registry
         from nikki.agent.adapters import FINISH_TOOL
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.security.sanitizer:50", _nikki_exc)
         return None
     with _names_lock:
         return frozenset(tool_registry.all_specs()) | {FINISH_TOOL, "use_skill", "run_task"} | _noted_names

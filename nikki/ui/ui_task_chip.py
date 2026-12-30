@@ -27,8 +27,9 @@ def _get_bool_setting(name: str, default: bool) -> bool:
 
         if name in settings.SETTINGS:
             return settings.get_bool(name)
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ui.ui_task_chip:30", _nikki_exc)
     raw = os.environ.get(name)
     if raw is None or not raw.strip():
         return default
@@ -40,8 +41,9 @@ def _save_setting(name: str, value: object) -> None:
         from nikki.core import settings
 
         settings.save(name, value)
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ui.ui_task_chip:43", _nikki_exc)
 
 
 class TaskChip(QFrame):
@@ -291,8 +293,9 @@ class TaskChip(QFrame):
         if bus is not None and hasattr(bus, "publish"):
             try:
                 bus.publish("hud_dismissed", task_id=self._dismissed_task_id or "")
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ui.ui_task_chip:294", _nikki_exc)
 
     def reopen(self) -> None:
         """Explicitly show the live bar again after dismissal."""
@@ -359,8 +362,9 @@ class TaskChip(QFrame):
         if bus is not None and hasattr(bus, "publish"):
             try:
                 bus.publish("mute_changed", muted=new_muted)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ui.ui_task_chip:362", _nikki_exc)
 
     def _sync_mute_button(self) -> None:
         self.mute_btn.blockSignals(True)
@@ -436,8 +440,9 @@ class TaskChip(QFrame):
             else:
                 try:
                     self.runner.steer_notes = [text[:200]]
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("ui.ui_task_chip:439", _nikki_exc)
             if getattr(self.runner, "_pause", None) is not None and self.runner._pause.is_set() and not getattr(self.runner, "pending_approval", None):
                 self.runner.resume()
             ok = True
@@ -595,8 +600,9 @@ class TaskChip(QFrame):
                 s = session_tracker.shared().active()
                 if s is not None and s.status != "closed":
                     self._active_app = s.display_name
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ui.ui_task_chip:598", _nikki_exc)
         if self._active_app:
             self.app_badge.setText(self._active_app)
             self.app_badge.setToolTip(f"Active app session: {self._active_app}")
@@ -869,5 +875,7 @@ def live_session_status() -> dict[str, Any]:
         from nikki.agent.live_session import shared_session
 
         return shared_session().snapshot()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ui.ui_task_chip:872", _nikki_exc)
         return {"state": "IDLE", "modality": "text", "active_app": "", "last_narration": ""}

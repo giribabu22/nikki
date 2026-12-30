@@ -165,7 +165,9 @@ def _default_window_verifier(hwnd: int) -> Optional[dict[str, Any]]:
             "title": str(info.title or ""),
             "process": str(info.process or ""),
         }
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.session_tracker:168", _nikki_exc)
         return None
 
 
@@ -182,7 +184,9 @@ def _default_window_finder(app_name: str) -> list[dict[str, Any]]:
             }
             for w in win32_windows.find_windows(app_name)
         ]
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.session_tracker:185", _nikki_exc)
         return []
 
 
@@ -264,8 +268,9 @@ class SessionTracker:
             return
         try:
             pub("session_context_changed", **self.snapshot())
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.session_tracker:267", _nikki_exc)
 
     def record_window(
         self,

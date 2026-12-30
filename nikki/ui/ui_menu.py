@@ -176,7 +176,9 @@ class MenuMixin:
 
             return everyday.status_line() or (
                 agent_control.status_line() if agent_control.active_runner() is not None else None)
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.ui_menu:179", _nikki_exc)
             return None
 
     def _refresh_task_button(self) -> None:
@@ -936,26 +938,30 @@ class MenuMixin:
         try:
             if hasattr(self, "_talk_hotkey") and self._talk_hotkey:
                 self._talk_hotkey.stop()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.ui_menu:939", _nikki_exc)
         try:
             if hasattr(self, "worker") and self.worker:
                 self.worker.submit_quit()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.ui_menu:944", _nikki_exc)
         try:
             from nikki.ai import local_brain
             local_brain.stop()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.ui_menu:949", _nikki_exc)
         try:
             self.hide()
             if getattr(self, "_avatar_3d_view", None):
                 self._avatar_3d_view.hide()
             if getattr(self, "_app_window", None):
                 self._app_window.close()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.ui_menu:957", _nikki_exc)
         QApplication.quit()
         def _hard_exit():
             time.sleep(0.8)

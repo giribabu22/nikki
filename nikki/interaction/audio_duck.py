@@ -34,7 +34,9 @@ def _com_init() -> bool:
 
         CoInitialize()
         return True
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.audio_duck:37", _nikki_exc)
         return False
 
 
@@ -45,8 +47,9 @@ def _com_uninit(initialized: bool) -> None:
         from comtypes import CoUninitialize
 
         CoUninitialize()
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.audio_duck:48", _nikki_exc)
 
 
 def _playing_sessions():
@@ -63,7 +66,9 @@ def _playing_sessions():
             if meter.GetPeakValue() < _PEAK_PLAYING:
                 continue
             yield proc.name(), session.SimpleAudioVolume
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("interaction.audio_duck:66", _nikki_exc)
             continue
 
 
@@ -82,16 +87,18 @@ def ducked():
                 save_json_atomic(DUCKED_FILE, [{"name": n, "level": lv} for n, _v, lv in restore])
                 for _name, volume, level in restore:
                     volume.SetMasterVolume(level * DUCK_LEVEL, None)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("interaction.audio_duck:85", _nikki_exc)
     try:
         yield len(restore)
     finally:
         for _name, volume, level in restore:
             try:
                 volume.SetMasterVolume(level, None)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("interaction.audio_duck:93", _nikki_exc)
         if restore:
             try:
                 DUCKED_FILE.unlink(missing_ok=True)
@@ -118,10 +125,13 @@ def restore_leftovers() -> int:
                 if proc is not None and proc.name() in levels:
                     session.SimpleAudioVolume.SetMasterVolume(levels[proc.name()], None)
                     restored += 1
-            except Exception:
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("interaction.audio_duck:121", _nikki_exc)
                 continue
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.audio_duck:123", _nikki_exc)
     finally:
         _com_uninit(initialized)
         try:

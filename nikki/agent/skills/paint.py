@@ -645,7 +645,9 @@ def _paint_session_active(session: Any = None) -> bool:
 
         s = session_tracker.shared().get("paint")
         return s is not None and s.status != "closed"
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.skills.paint:648", _nikki_exc)
         return False
 
 
@@ -1831,8 +1833,9 @@ class Paint:
                 tracker.record_artifact("paint", "colours", colours)
             if self.path:
                 tracker.record_artifact("paint", "saved_path", str(self.path))
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.skills.paint:1834", _nikki_exc)
 
     def _tracked_box(self, element: str):
         try:
@@ -1847,7 +1850,9 @@ class Paint:
             if element in ("roof", "house", "door"):
                 return tuple(boxes.get("house") or session.artifacts.get("drawing_box") or ()) or None
             return tuple(session.artifacts.get("drawing_box") or ()) or None
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.skills.paint:1850", _nikki_exc)
             return None
 
     def destination(self):
@@ -1968,8 +1973,9 @@ class Paint:
                             doc = parts[0].lstrip("*").strip().lower()
                             if doc in {Path(saved).stem.lower(), Path(saved).name.lower()}:
                                 return True
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("agent.skills.paint:1971", _nikki_exc)
         # Locale-resilient confirmation when process is mspaint and a single active canvas is verified.
         if data is not None and self.main and hwnd == self.main[1]:
             if len(_canvas_element_regions(data)) == 1:

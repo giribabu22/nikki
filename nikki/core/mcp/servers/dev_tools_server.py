@@ -72,6 +72,8 @@ def get_git_status(repo_path: str = "") -> str:
 
         return "\n".join(summary)
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.dev_tools_server:74", exc)
         return f"Error reading git status: {str(exc)}"
 
 
@@ -100,6 +102,8 @@ def get_git_diff_summary(limit_files: int = 5, repo_path: str = "") -> str:
             preview.append(f"... and {len(lines) - limit_files} more changes")
         return "\n".join(preview)
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.dev_tools_server:102", exc)
         return f"Error reading git diff: {str(exc)}"
 
 
@@ -424,6 +428,8 @@ def run_project_tests_structured(
             "summary": f"Test run timed out after {timeout_s} seconds.",
         }
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.dev_tools_server:426", exc)
         return {
             "ok": False,
             "runner": runner,
@@ -479,6 +485,8 @@ def diagnose_terminal_error() -> str:
 
         return "No errors currently detected in open terminals or foreground windows."
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.dev_tools_server:481", exc)
         return f"Could not inspect terminal for errors: {str(exc)}"
 
 

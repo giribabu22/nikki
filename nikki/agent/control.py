@@ -79,7 +79,9 @@ def enabled() -> bool:
         from nikki.core import permissions
 
         return bool(permissions.is_granted(PERMISSION))
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.control:82", _nikki_exc)
         return False
 
 
@@ -88,7 +90,9 @@ def _perm_granted(name: str) -> bool:
         from nikki.core import permissions
 
         return bool(permissions.is_granted(name))
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.control:91", _nikki_exc)
         return False
 
 
@@ -97,7 +101,9 @@ def _goal_domain(goal: str) -> str:
         from nikki.agent import goals
 
         return goals.parse(goal).domain
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.control:100", _nikki_exc)
         return "general"
 
 
@@ -183,7 +189,9 @@ def _dialog_presenter(broker: Any) -> Any:
 
     try:
         from nikki.ui.ui_agent_approval import presenter
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.control:186", _nikki_exc)
         return approvals.dialog_presenter(broker)
     return presenter(broker)
 
@@ -192,7 +200,9 @@ def _open_hub(state: Any, page: str, focus: str = "") -> None:
     _publish(state, "open_hub", page=page, focus=focus)
     try:
         from nikki.ui.ui_agent_tasks import request_open_hub
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.control:195", _nikki_exc)
         return
     try:
         request_open_hub(page, focus)
@@ -203,7 +213,9 @@ def _open_hub(state: Any, page: str, focus: str = "") -> None:
 def _install_chip(runner: Any, speaker: Any) -> None:
     try:
         from nikki.ui.ui_task_chip import install
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.control:206", _nikki_exc)
         return
     try:
         install(runner, lambda: speaker.progress)
@@ -220,7 +232,9 @@ def _overlay_enabled() -> bool:
         from nikki.core import settings
 
         return settings.get_bool("NIKKI_OVERLAY_ENABLED")
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.control:223", _nikki_exc)
         return True
 
 
@@ -236,7 +250,9 @@ def sync_overlay(state: Any, runner: Any) -> None:
         return
     try:
         from nikki.agent.overlay_tools import OverlayAdapter
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.control:239", _nikki_exc)
         return
     pub = getattr(runner, "_publish_bus", None) or (
         (lambda ev, **kw: _publish(state, ev, **kw)) if state is not None else None
@@ -249,8 +265,9 @@ def sync_overlay(state: Any, runner: Any) -> None:
             if hasattr(ov, attr):
                 try:
                     setattr(ov, attr, pub)
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("agent.control:252", _nikki_exc)
 
 
 def _clear_overlays(state: Any = None, runner: Any = None) -> None:
@@ -285,8 +302,9 @@ def _wire(state: Any, runner: Any) -> None:
             session_tracker.shared().set_bus_publisher(
                 (lambda ev, **kw: _publish(state, ev, **kw)) if state is not None else None
             )
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.control:288", _nikki_exc)
         if _wired_state is state and _speech_listener is not None:
             return
         from nikki.agent import approvals
@@ -327,7 +345,9 @@ def small_brain_note(kind: str) -> str:
 
         if local_brain.mode() != "local" or "e2b" not in local_brain.model_id().lower():
             return ""
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.control:330", _nikki_exc)
         return ""
     _small_brain_warned = True
     return SMALL_BRAIN_NOTE
@@ -344,7 +364,9 @@ def _brain_can_act() -> bool:
         from nikki.ai import llm
 
         return llm.tools_available()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.control:347", _nikki_exc)
         return True
 
 
@@ -379,7 +401,9 @@ def _paint_session_active() -> bool:
 
         s = session_tracker.shared().get("paint")
         return s is not None and s.status != "closed"
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.control:382", _nikki_exc)
         return False
 
 
@@ -498,7 +522,9 @@ def _text_model_available() -> bool:
         from nikki.ai import llm
 
         return bool(llm.available())
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.control:501", _nikki_exc)
         return False
 
 
@@ -559,7 +585,7 @@ def start(state: Any, goal: str, kind: Optional[str] = None, urls: Optional[list
     vis_source, vis_detail = _visibility_info(goal, kind, domain)
     _publish(state, "screen_visibility_changed", live=True, source=vis_source, detail=vis_detail)
     if kind == "nuace":
-        return True, "I'll check Paint and ask before each action."
+        return True, "I'll check Paint and work on your request."
     if kind == "research":
         return True, "On it. I'll look that up in your browser and tell you what I find."
     if domain == "files":
@@ -608,7 +634,9 @@ def _sync_live_session(action: str, detail: str = "", state: Any = None) -> dict
             last_narration=snap["last_narration"],
         )
         return snap
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.control:611", _nikki_exc)
         return {}
 
 
@@ -617,7 +645,9 @@ def live_session_snapshot() -> dict[str, Any]:
         from nikki.agent.live_session import shared_session
 
         return shared_session().snapshot()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.control:620", _nikki_exc)
         return {}
 
 
@@ -733,7 +763,9 @@ def _expire_pending(runner: Any) -> int:
         return 0
     try:
         rows = broker.store.pending_approvals()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.control:736", _nikki_exc)
         return 0
     from nikki.agent.approvals import Outcome
 
@@ -1003,6 +1035,8 @@ def undo_last(state: Any = None) -> tuple[bool, str]:
         except AgentError as exc:
             return False, exc.message
         except Exception as exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.control:1005", exc)
             return False, f"Couldn't undo in {target} ({type(exc).__name__})."
         ok = bool(res.get("sent") or res.get("verified"))
         msg = f"Undid the last edit in {target}." if ok else f"Couldn't undo in {target}."
@@ -1092,8 +1126,9 @@ def go_back(state: Any) -> tuple[bool, str]:
                 return True, msg
         if prev is not None and status == "closed":
             return False, f"{prev.display_name} appears to be closed. Say 'open {prev.display_name}' if you want me to reopen it."
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.control:1095", _nikki_exc)
     return False, "I don't have a recent web task or previous app to go back to."
 
 

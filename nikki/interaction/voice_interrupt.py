@@ -84,7 +84,9 @@ def _resolve_input_device() -> int | None:
     try:
         with audio_lock.LOCK:
             devices = sd.query_devices()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.voice_interrupt:87", _nikki_exc)
         return None
     inputs = [
         (i, str(dev.get("name", f"Microphone {i}")))
@@ -320,8 +322,9 @@ class VoiceInterruptListener:
                     if stream is not None:
                         try:
                             stream.close(ignore_errors=True)
-                        except Exception:
-                            pass
+                        except Exception as _nikki_exc:
+                            from nikki.core.app_log import report_error as _nikki_report_error
+                            _nikki_report_error("interaction.voice_interrupt:323", _nikki_exc)
             self._stream = None
 
     def stop(self) -> None:
@@ -332,8 +335,9 @@ class VoiceInterruptListener:
             try:
                 stream.stop()
                 stream.close()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("interaction.voice_interrupt:335", _nikki_exc)
 
 
 def _pcm16(indata) -> bytes:
@@ -394,8 +398,9 @@ class HandoffSource(sr.AudioSource):
             try:
                 self._stream.stop()
                 self._stream.close()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("interaction.voice_interrupt:397", _nikki_exc)
 
     def __enter__(self):
         return self

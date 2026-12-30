@@ -478,7 +478,9 @@ def for_memory(memory: Any, request: str = "", *, project: str = "", projects: I
             facts = facts_fn(predicates=PREFERENCE_PREDICATES)
         except TypeError:
             facts = facts_fn()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.preferences:481", _nikki_exc)
         return PreferenceSet(str(request or ""))
     return resolve(facts, request, project=project, projects=projects, action=action, now=now)
 
@@ -487,7 +489,9 @@ def project_names(state: Any) -> set[str]:
     registry = getattr(state, "projects", None)
     try:
         return {str(p.name).lower() for p in registry.tracked()} if registry is not None else set()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.preferences:490", _nikki_exc)
         return set()
 
 
@@ -506,8 +510,9 @@ def note_applied(state: Any, found: PreferenceSet) -> None:
         return
     try:
         state.last_preferences = found
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.preferences:509", _nikki_exc)
 
 
 def preferred(state: Any, category: str, request: str = "") -> str | None:

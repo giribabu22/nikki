@@ -150,7 +150,7 @@ TASK_CATEGORIES: dict[str, tuple[str, tuple[str, ...]]] = {
         ),
     ),
     "Desktop applications": (
-        "Controls allowed desktop apps with Nikki's desktop engine (nikki-ctl) and keeps working in the same app across follow-up requests. Paint edits show what she sees and ask before each step.",
+        "Controls allowed desktop apps with Nikki's desktop engine (nikki-ctl) and keeps working in the same app across follow-up requests. Routine actions follow your desktop approval settings.",
         (
             "Open Paint and draw a house",
             "Add a tree beside it",
@@ -882,8 +882,9 @@ class AgentTasksPage(QWidget):
                 else:
                     try:
                         runner.steer_notes = [text[:200]]
-                    except Exception:
-                        pass
+                    except Exception as _nikki_exc:
+                        from nikki.core.app_log import report_error as _nikki_report_error
+                        _nikki_report_error("ui.ui_agent_tasks:885", _nikki_exc)
                 if getattr(runner, "_pause", None) is not None and runner._pause.is_set() and not getattr(runner, "pending_approval", None):
                     runner.resume()
                 self.action_label.setText("Okay, I'll factor that into the research.")
@@ -975,8 +976,9 @@ class AgentTasksPage(QWidget):
             for ev_name, cb in self._bus_callbacks:
                 try:
                     bus.unsubscribe(ev_name, cb)
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("ui.ui_agent_tasks:978", _nikki_exc)
         self._bus_callbacks = []
         self._listening_bus = None
 
@@ -987,8 +989,9 @@ class AgentTasksPage(QWidget):
         if runner is not None and hasattr(runner, "remove_listener"):
             try:
                 runner.remove_listener(self._event.emit)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ui.ui_agent_tasks:990", _nikki_exc)
         self._listening_to = None
         super().closeEvent(event)
 
@@ -1367,8 +1370,9 @@ class AgentTasksPage(QWidget):
                 from nikki.ui import ui_task_chip
 
                 ui_task_chip.show_live_bar(self._runner_getter())
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ui.ui_agent_tasks:1370", _nikki_exc)
 
         actions = QHBoxLayout()
         for label, callback in (

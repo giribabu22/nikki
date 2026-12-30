@@ -160,7 +160,9 @@ def check_for_update(
         resp = requests.get(url, timeout=timeout)
         resp.raise_for_status()
         data = resp.json()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.updater:163", _nikki_exc)
         return None
     if not isinstance(data, dict):
         return None

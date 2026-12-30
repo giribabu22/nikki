@@ -195,7 +195,9 @@ def _not_enough_memory(path) -> str | None:
         return None
     try:
         need_gb = path.stat().st_size / 2**30 + _MODEL_HEADROOM_GB
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.local_brain:198", _nikki_exc)
         return None
     free_gb = resources.available_ram_gb()
     if free_gb <= 0 or free_gb >= need_gb:

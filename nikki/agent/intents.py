@@ -415,8 +415,9 @@ def _save_setting(name: str, value: Any) -> None:
         if name in settings.SETTINGS:
             settings.save(name, value)
             return
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.intents:418", _nikki_exc)
     text_val = ("true" if value else "false") if isinstance(value, bool) else str(value).strip()
     if text_val:
         os.environ[name] = text_val
@@ -437,8 +438,9 @@ def match_quick_control(text: str) -> dict[str, Any] | None:
 
             if gesture_tuning.change_for(cleaned) is not None and "agent" not in cleaned and "mouse" not in cleaned:
                 return None
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.intents:440", _nikki_exc)
         raw_val = m.group("val1") or m.group("val2") or m.group("val3") or m.group("val4") or ""
         speed = _normalize_cursor_speed(raw_val)
         if speed is not None:
@@ -494,8 +496,9 @@ def handle_quick_control(
             if ovl is not None and hasattr(ovl, "clear"):
                 try:
                     ovl.clear()
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("agent.intents:497", _nikki_exc)
         speech = "Overlay cleared."
         if speak:
             from nikki.interaction import tts
@@ -573,6 +576,8 @@ def _call_control_undo(state: Any) -> tuple[bool, str]:
             try:
                 return fn()
             except Exception as exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("agent.intents:575", exc)
                 return False, f"Couldn't undo ({type(exc).__name__})."
     from nikki.agent import files
 

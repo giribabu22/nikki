@@ -87,8 +87,9 @@ def _safe_release(cam: Any) -> None:
         return
     try:
         cam.release()
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.camera:90", _nikki_exc)
 
 
 def _cached_cameras_locked(max_index: int, ttl_s: float) -> list[dict] | None:
@@ -145,8 +146,9 @@ def open_camera(target_index: int | None = None, backend: str | None = None) -> 
                     cam.set(cv2.CAP_PROP_FRAME_HEIGHT, CAMERA_HEIGHT)
                     cam.set(cv2.CAP_PROP_FPS, CAMERA_FPS)
                     return cam
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("perception.camera:148", _nikki_exc)
             _safe_release(cam)
 
     debug_log.log("camera", action="failed_all_indices")
@@ -175,8 +177,9 @@ def _probe_available_cameras(max_index: int) -> list[dict]:
                         })
                         idx_found = True
                         break
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("perception.camera:178", _nikki_exc)
             finally:
                 _safe_release(cam)
         if not idx_found and i >= 1 and not found:

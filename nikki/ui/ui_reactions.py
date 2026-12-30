@@ -73,7 +73,9 @@ class ReactionsMixin:
         try:
             self._ui_dispatch.emit(fn)
             return True
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.ui_reactions:76", _nikki_exc)
             return False
 
     def _run_reaction_speech_async(self, event: str, entry: dict, payload: dict, ctx: dict, state) -> bool:

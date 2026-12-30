@@ -136,7 +136,9 @@ class UserBrowserAdapter:
         if not window and (action.tool != "mybrowser_tabs" or str((action.args or {}).get("action") or "list") in ("new", "close")):
             try:
                 return [self.browser.window()] if driver is not None else []
-            except Exception:
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("agent.user_browser:139", _nikki_exc)
                 return []
         if not window:
             return [window_guard.foreground_window()]

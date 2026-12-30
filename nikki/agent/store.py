@@ -111,8 +111,9 @@ def load_hmac_key() -> bytes:
         fresh = secrets.token_hex(32)
         if keystore.set_secret(_KEY_NAME, fresh):
             return bytes.fromhex(fresh)
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.store:114", _nikki_exc)
     return secrets.token_bytes(32)
 
 

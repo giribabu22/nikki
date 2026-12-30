@@ -131,7 +131,9 @@ def _profile() -> Any:
         from nikki.core import profile
 
         return profile.reload()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.skills.job_search:134", _nikki_exc)
         return None
 
 

@@ -108,8 +108,9 @@ def _launch_app_candidates(app_name: str) -> set[str]:
         if canon:
             candidates.add(canon)
             candidates.add(canon.removesuffix(".exe"))
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.policy:111", _nikki_exc)
     return {c for c in candidates if c}
 
 

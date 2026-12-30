@@ -175,7 +175,9 @@ def _output_default_samplerate() -> int | None:
             info = query(kind="output")
         sr = int(round(float(info.get("default_samplerate") or 0)))
         return sr if sr > 0 else None
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.tts:178", _nikki_exc)
         return None
 
 
@@ -193,7 +195,9 @@ def _refresh_output_audio() -> bool:
         _speaker_spec_applied = False
         _apply_speaker_from_env()
         return True
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.tts:196", _nikki_exc)
         return False
 
 
@@ -255,8 +259,9 @@ class _Player:
                 try:
                     self._start_stream(_resample_linear(data, rate, alt_rate), alt_rate)
                     return
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("interaction.tts:258", _nikki_exc)
             if _refresh_output_audio():
                 try:
                     self._start_stream(data, rate)
@@ -267,8 +272,9 @@ class _Player:
                         try:
                             self._start_stream(_resample_linear(data, rate, alt_rate), alt_rate)
                             return
-                        except Exception:
-                            pass
+                        except Exception as _nikki_exc:
+                            from nikki.core.app_log import report_error as _nikki_report_error
+                            _nikki_report_error("interaction.tts:270", _nikki_exc)
             raise first_exc
 
     def wait(self) -> bool | None:
@@ -297,8 +303,9 @@ class _Player:
         with audio_lock.LOCK:
             try:
                 stream.close(ignore_errors=True)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("interaction.tts:300", _nikki_exc)
 
 
 _player = _Player()
@@ -806,8 +813,9 @@ def _free_voice_memory() -> None:
     try:
         if torch is not None and torch.cuda.is_available():
             torch.cuda.empty_cache()
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.tts:809", _nikki_exc)
 
 
 def unload_kokoro(idle_s: float | None = None, *, force: bool = False) -> bool:
@@ -1181,7 +1189,9 @@ def list_speakers() -> list[tuple[int, str]]:
     try:
         with audio_lock.LOCK:
             devices = sd.query_devices()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.tts:1184", _nikki_exc)
         return []
     speakers: list[tuple[int, str]] = []
     seen: set[str] = set()
@@ -1212,7 +1222,9 @@ def set_output_device(target: str | int | None) -> bool:
         sd.default.device[1] = index
         voice_interrupt.invalidate_calibration()
         return True
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.tts:1215", _nikki_exc)
         return False
 
 
@@ -1222,8 +1234,9 @@ def sync_voice_interrupt() -> None:
     if listener is not None and not voice_interrupt.enabled():
         try:
             listener.stop()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("interaction.tts:1225", _nikki_exc)
 
 
 def _apply_speaker_from_env() -> None:
@@ -1242,7 +1255,9 @@ def _stream_latency() -> float:
         value = _player.get_stream().latency
         value = value[1] if isinstance(value, (tuple, list)) else value
         return min(max(float(value), 0.0), 0.5)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.tts:1245", _nikki_exc)
         return 0.0
 
 

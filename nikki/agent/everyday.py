@@ -72,8 +72,9 @@ def _toast(title: str, text: str = "", tone: str = "purple") -> None:
         from nikki.ui import ui_toast
 
         ui_toast.post(title, text, icon="info", tone=tone, ms=5000)
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.everyday:75", _nikki_exc)
 
 
 _STATUS_WORDS = {"ok": "done", "retried": "done on the second try", "unknown": "not confirmed", "unchecked": "not checked",
@@ -99,7 +100,9 @@ def master_volume() -> Optional[float]:
             return level
         finally:
             comtypes.CoUninitialize()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.everyday:102", _nikki_exc)
         return None
 
 
@@ -111,7 +114,9 @@ def _count(state: Any, kind: str) -> Optional[int]:
             return len(state.notes.notes())
         if kind == "todos":
             return len(state.notes.pending_todos())
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.everyday:114", _nikki_exc)
         return None
     return None
 
@@ -120,7 +125,9 @@ def _open_question(state: Any) -> bool:
     store = getattr(state, "threads", None)
     try:
         return store is not None and store.active() is not None
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.everyday:123", _nikki_exc)
         return False
 
 
@@ -130,7 +137,9 @@ def _foreground_hwnd() -> Optional[int]:
 
         hwnd = win32gui.GetForegroundWindow()
         return hwnd or None
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.everyday:133", _nikki_exc)
         return None
 
 
@@ -142,8 +151,9 @@ def _work_area() -> tuple[int, int, int, int]:
         rect = wintypes.RECT()
         if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):
             return rect.left, rect.top, rect.right, rect.bottom
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.everyday:145", _nikki_exc)
     return 0, 0, 1920, 1080
 
 
@@ -152,7 +162,9 @@ def _clipboard_text() -> Optional[str]:
         import pyperclip
 
         return str(pyperclip.paste() or "")
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.everyday:155", _nikki_exc)
         return None
 
 
@@ -178,7 +190,9 @@ def _find_terminal_window() -> tuple[Any, bool]:
             if getattr(win, "process", "").lower() in _TERMINAL_PROCESSES:
                 return win, True
         return None, True
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.everyday:181", _nikki_exc)
         return None, False
 
 
@@ -193,7 +207,9 @@ def _terminal_text(win: Any) -> Optional[str]:
         res = ui_automation.inspect_window(win)
         if getattr(res, "ok", False) and isinstance(getattr(res, "data", None), dict) and "text" in res.data:
             return str(res.data.get("text") or "")
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.everyday:196", _nikki_exc)
         return None
     return None
 
@@ -237,8 +253,9 @@ def snapshot(intent: str, state: Any, command: str = "") -> dict:
                 from nikki.perception import win32_windows
 
                 before["target_hwnds"] = [w.hwnd for w in win32_windows.find_windows(target)]
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("agent.everyday:240", _nikki_exc)
     elif intent == "WINDOW_SNAP":
         target, side = _parse_snap_detail("", command)
         if not target and command:
@@ -253,8 +270,9 @@ def snapshot(intent: str, state: Any, command: str = "") -> dict:
                 if wins:
                     before["hwnd"] = wins[0].hwnd
                     before["geometry"] = win32_windows.window_geometry(wins[0].hwnd)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("agent.everyday:256", _nikki_exc)
     elif intent in ("CLIPBOARD_WRITE", "CLIPBOARD_COPY"):
         before["clipboard"] = _clipboard_text()
         expected = _expected_clipboard_text(command)
@@ -278,7 +296,9 @@ def _wait_for_window(target: str, timeout: float) -> bool:
         try:
             if win32_windows.find_windows(target):
                 return True
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.everyday:281", _nikki_exc)
             return True
         if time.monotonic() >= deadline:
             return False
@@ -302,7 +322,9 @@ def _wait_for_window_closed(
                     return True, ""
             elif not current:
                 return True, ""
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.everyday:305", _nikki_exc)
             return None, f"could not verify whether {target} closed"
         if time.monotonic() >= deadline:
             return False, f"{target} window is still open"
@@ -332,7 +354,9 @@ def _verify_close(before: dict, res: Any, wait_s: float) -> tuple[str, str]:
                 if time.monotonic() >= deadline:
                     return "failed", "the window is still open"
                 time.sleep(min(0.15, max(0.01, deadline - time.monotonic())))
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.everyday:335", _nikki_exc)
             return "unknown", "could not verify whether the window closed"
     return "unknown", "could not verify whether the window closed"
 
@@ -352,7 +376,9 @@ def _verify_snap(before: dict, res: Any) -> tuple[str, str]:
                 return "failed", f"no {target} window found"
             hwnd = wins[0].hwnd
         geom = win32_windows.window_geometry(hwnd) if hwnd else None
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.everyday:355", _nikki_exc)
         return "unknown", "could not verify window snap position"
 
     if geom is None:
@@ -697,7 +723,9 @@ def _attach_remaining_to_confirm(state: Any, remaining: list[tuple[str, str, str
         return False
     try:
         active = store.active()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.everyday:700", _nikki_exc)
         return False
     if active is None or getattr(active, "kind", "") != "confirm":
         return False

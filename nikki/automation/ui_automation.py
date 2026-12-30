@@ -304,7 +304,9 @@ def _walk_once(root: Any) -> list[_Node]:
                 depth=depth,
                 class_name=getattr(control, "ClassName", "") or "",
             )
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("automation.ui_automation:307", _nikki_exc)
             continue
         if info.name or info.control_type in _TEXT_TARGETS:
             nodes.append(_Node(info, control, walked))
@@ -325,7 +327,9 @@ def _walk(win: WindowInfo, root: Any | None = None) -> list[_Node]:
 def _pattern(control: Any, name: str) -> Any:
     try:
         return control.GetPattern(getattr(_uia().PatternId, f"{name}Pattern"))
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.ui_automation:328", _nikki_exc)
         return None
 
 
@@ -344,7 +348,9 @@ def _bounding_rect(control: Any) -> tuple[int, int, int, int] | None:
         if right <= left or bottom <= top:
             return None
         return (left, top, right, bottom)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.ui_automation:347", _nikki_exc)
         return None
 
 
@@ -360,7 +366,9 @@ def _runtime_id(control: Any) -> tuple[int, ...]:
     try:
         raw = control.GetRuntimeId()
         return tuple(int(x) for x in raw) if raw else ()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.ui_automation:363", _nikki_exc)
         return ()
 
 
@@ -471,8 +479,9 @@ def _state(pattern: Any, kind: str) -> str | None:
         value = getattr(pattern, attr)
         if isinstance(value, int) and value in (0, 1):
             return labels[value]
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.ui_automation:474", _nikki_exc)
     return None  # Indeterminate, partially expanded, leaf or unavailable.
 
 
@@ -553,15 +562,17 @@ def inspect_window(window: str | int | WindowInfo, limit: int = 15) -> UIResult:
                 if tp is not None:
                     try:
                         text = tp.DocumentRange.GetText(_MAX_READ_CHARS + 1)
-                    except Exception:
-                        pass
+                    except Exception as _nikki_exc:
+                        from nikki.core.app_log import report_error as _nikki_report_error
+                        _nikki_report_error("automation.ui_automation:556", _nikki_exc)
                 if not text:
                     vp = _pattern(n.control, "Value")
                     if vp is not None:
                         try:
                             text = vp.Value or ""
-                        except Exception:
-                            pass
+                        except Exception as _nikki_exc:
+                            from nikki.core.app_log import report_error as _nikki_report_error
+                            _nikki_report_error("automation.ui_automation:563", _nikki_exc)
                 if text and text.strip():
                     break
 

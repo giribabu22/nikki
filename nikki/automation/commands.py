@@ -485,7 +485,9 @@ def _traits(state: NikkiState | None) -> dict[str, float] | None:
     if pers is not None and callable(getattr(pers, "traits", None)):
         try:
             return pers.traits()
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("automation.commands:488", _nikki_exc)
             return None
     return None
 
@@ -651,8 +653,9 @@ def _your_turn_cue() -> None:
         _CUE_WAV = buf.getvalue()
     try:
         winsound.PlaySound(_CUE_WAV, winsound.SND_MEMORY)
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.commands:654", _nikki_exc)
 
 
 def _interview_listen(state: NikkiState):
@@ -1934,8 +1937,9 @@ def _thinking_lines() -> tuple[str, ...]:
         lines = tuple(character.NIKKI.signature_phrases.get("thinking") or ())
         if lines:
             return lines
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.commands:1937", _nikki_exc)
     return _FALLBACK_THINKING_LINES
 
 
@@ -2446,7 +2450,9 @@ def _has_active_task() -> bool:
         from nikki.agent import control as agent_control
 
         return agent_control.active_runner() is not None
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.commands:2449", _nikki_exc)
         return False
 
 
@@ -2457,15 +2463,18 @@ def _try_early_start(state: NikkiState, spoken_text: str, *, finalize: bool, sou
     """
     try:
         from nikki.agent import control as agent_control
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.commands:2460", _nikki_exc)
         return False, False, ""
 
     prewarm = getattr(agent_control, "prewarm", None)
     if callable(prewarm) and not finalize:
         try:
             prewarm(state) if _accepts_kw(prewarm, "state") or inspect.signature(prewarm).parameters else prewarm()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("automation.commands:2467", _nikki_exc)
 
     fn = getattr(agent_control, "early_start_or_append", None)
     if not callable(fn):
@@ -2484,9 +2493,13 @@ def _try_early_start(state: NikkiState, spoken_text: str, *, finalize: bool, sou
     except TypeError:
         try:
             result = fn(state, spoken_text)
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("automation.commands:2487", _nikki_exc)
             return False, False, ""
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("automation.commands:2489", _nikki_exc)
         return False, False, ""
 
     if isinstance(result, tuple) and len(result) >= 2:

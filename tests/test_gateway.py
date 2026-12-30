@@ -28,7 +28,7 @@ def web_task_permissions(monkeypatch):
     from nikki.core import permissions
 
     granted = {**permissions.DEFAULT_PERMISSIONS, "browser_agent": True}
-    monkeypatch.setattr(permissions, "_cache", granted)
+    monkeypatch.setattr(permissions, "get_all_permissions", lambda: dict(granted))
     return granted
 
 
@@ -97,9 +97,10 @@ def bundled(module, **overrides):
 
 def run(host, tool, args, **kw):
     kw.setdefault("page_url", SHOP)
+    policy = kw.pop("policy", AgentPolicy())
     return gateway.run_action(
         ActionRequest(tool, args, "agent", task_id=host.task_id), host,
-        policy=AgentPolicy(), invoke=lambda adapter, action: adapter.call(action),
+        policy=policy, invoke=lambda adapter, action: adapter.call(action),
         interrupt=MouseOverrideError, **kw,
     )
 
@@ -114,7 +115,7 @@ def shop(tmp_path):
 def test_low_risk_read_runs_and_leaves_one_finished_event(shop):
     host, browser = shop
     result = run(host, "browser_read", {})
-    assert result.step == Step.EXECUTED and result.outcome.ok
+    assert result.step == Step.EXECUTED and result.outcome.ok, result.reason
     assert browser.ran("browser_read") == [{}]
     assert result.decision.tier == "low"
     assert host.final_states() not in ([], ["started"]) and len(host.final_states()) == 1
@@ -398,7 +399,7 @@ def test_control_replaced_during_approval_prevents_click(tmp_path):
         host.broker.decide(req.approval_id, True, "dialog")
 
     host.broker.add_presenter(approve)
-    result = run(host, "mouse_click", {"window": "Notepad", "x": 20, "y": 20})
+    result = run(host, "mouse_click", {"window": "Notepad", "x": 20, "y": 20}, policy=AgentPolicy(desktop_needs_approval=True))
     assert result.step == Step.CHANGED
     assert desktop.calls == []
 

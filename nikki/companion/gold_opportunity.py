@@ -83,16 +83,18 @@ def load_gold_config() -> Dict[str, Any]:
                 city = loc.split(",")[0].strip()
                 if city:
                     cfg["location"] = city
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("companion.gold_opportunity:86", _nikki_exc)
 
     if CONFIG_FILE.exists():
         try:
             saved = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
             if isinstance(saved, dict):
                 cfg.update(saved)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("companion.gold_opportunity:94", _nikki_exc)
 
     return cfg
 
@@ -104,8 +106,9 @@ def save_gold_config(updates: Dict[str, Any]) -> Dict[str, Any]:
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         CONFIG_FILE.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("companion.gold_opportunity:107", _nikki_exc)
     return cfg
 
 
@@ -187,8 +190,9 @@ def record_observed_price(price: float, location: str = "Hyderabad", carat: str 
             })
             records = records[-500:]
             HISTORY_FILE.write_text(json.dumps(records, indent=2), encoding="utf-8")
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("companion.gold_opportunity:190", _nikki_exc)
 
 
 def calculate_gold_total(
@@ -376,8 +380,9 @@ def fetch_live_hyderabad_gold_price(carat: str = "24k", location: str = "Hyderab
                         if 4000.0 <= selected_price <= 30000.0:
                             record_observed_price(selected_price, location=location, carat=carat)
                             return selected_price
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("companion.gold_opportunity:379", _nikki_exc)
 
     return None
 
@@ -1012,8 +1017,9 @@ class GoldWatcher:
         while not self._stop.is_set():
             try:
                 self.check_now()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("companion.gold_opportunity:1015", _nikki_exc)
             if self._stop.wait(timeout=self._poll_interval_s):
                 break
 

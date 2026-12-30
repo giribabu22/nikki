@@ -137,8 +137,9 @@ def reaction_for(app: str | None, state: Any = None) -> str | None:
                 )
                 if speech and str(speech).strip():
                     return str(speech).strip()
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.context:140", _nikki_exc)
 
     app_l = app.lower()
     for keywords, lines in APP_REACTIONS:
@@ -433,13 +434,16 @@ class AppFocusSensor:
                 proc = psutil.Process(pid)
                 name = proc.name()
                 parent_pid = proc.ppid()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ai.context:436", _nikki_exc)
             if keeps_previous_app(name, pid, os.getpid(), parent_pid):
                 return _KEEP
             self._polled_hwnd = hwnd
             return app_name_for(name, title), rect, title, self._is_fullscreen(hwnd, raw_rect)
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ai.context:442", _nikki_exc)
             return None, None, None, False
 
     @staticmethod
@@ -453,7 +457,9 @@ class AppFocusSensor:
             monitor = win32api.MonitorFromWindow(hwnd)
             monitor_rect = win32api.GetMonitorInfo(monitor)["Monitor"]
             return tuple(rect) == tuple(monitor_rect)
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ai.context:456", _nikki_exc)
             return False
 
 
@@ -664,13 +670,15 @@ def snapshot(state: Any = None, context: DesktopContext | None = None) -> Contex
                 avail = state.agenda.availability()
                 availability = avail.value if hasattr(avail, "value") else str(avail)
                 in_meeting = "meeting" in availability.lower()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ai.context:667", _nikki_exc)
         if hasattr(state, "threads") and state.threads is not None:
             try:
                 active_thread = state.threads.active()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ai.context:672", _nikki_exc)
         if hasattr(state, "journal") and state.journal is not None:
             try:
                 if hasattr(state.journal, "recent"):
@@ -682,8 +690,9 @@ def snapshot(state: Any = None, context: DesktopContext | None = None) -> Contex
                     recent_journal = state.journal.tail(limit=5)
                 elif hasattr(state.journal, "entries"):
                     recent_journal = state.journal.entries[-5:]
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ai.context:685", _nikki_exc)
         current_goal = getattr(state, "current_goal", None) or getattr(
             getattr(state, "daily_life", None), "current_goal", None
         )

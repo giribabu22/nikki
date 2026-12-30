@@ -188,7 +188,9 @@ def _reference_lines(state: object, query: str | None) -> list[str]:
         return []
     try:
         return list(reading.lines())
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.llm:191", _nikki_exc)
         return []
 
 
@@ -528,7 +530,9 @@ def _tracked_project_names(state) -> set[str]:
     registry = getattr(state, "projects", None)
     try:
         return {str(p.name).lower() for p in registry.tracked()} if registry is not None else set()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.llm:531", _nikki_exc)
         return set()
 
 
@@ -611,8 +615,9 @@ def build_context(state, query: str | None = None) -> dict:
         character_quirks = list(NIKKI.quirks)
         character_social_style = NIKKI.social_style
         character_boundaries = list(NIKKI.boundaries)
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.llm:614", _nikki_exc)
 
     semantic_facts: list[str] = []
     preference_lines: list[str] = []
@@ -666,8 +671,9 @@ def build_context(state, query: str | None = None) -> dict:
         profile_lines = prof.context_lines()
         if user_name is None and prof.name:
             user_name = prof.name
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.llm:669", _nikki_exc)
     if user_name is None:
         from nikki.core import config
         user_name = config.owner_name()
@@ -685,8 +691,9 @@ def build_context(state, query: str | None = None) -> dict:
                     f"{e.summary} ({_humanize_seconds(now - e.ts)})"
                     for e in journal.recent(_MAX_TASKS, kinds=("action", "episode"))
                 ]
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ai.llm:688", _nikki_exc)
 
     recalled: list[str] = []
     if query:
@@ -700,16 +707,18 @@ def build_context(state, query: str | None = None) -> dict:
                     stores=("episode", "digest", "belief", "task", "note", "fact", "reminder", "journal", "said"),
                 )
             ]
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ai.llm:703", _nikki_exc)
 
     situation_lines: dict = {}
     try:
         from nikki.mind import situation as _situation
 
         situation_lines = _situation.model_lines(getattr(state, "situation", None))
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.llm:711", _nikki_exc)
 
     talked_about: list[str] = []
     recent_episodes: list[str] = []
@@ -767,8 +776,9 @@ def build_context(state, query: str | None = None) -> dict:
                         pending_reminders.append(what)
                 elif hasattr(r, "text") and r.text:
                     pending_reminders.append(str(r.text))
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ai.llm:770", _nikki_exc)
 
     milestones_reached: list[str] = []
     rel_mem = getattr(state, "relationship_memory", None)
@@ -779,8 +789,9 @@ def build_context(state, query: str | None = None) -> dict:
                 milestones_reached = [
                     k for k, _ts in sorted(reached.items(), key=lambda kv: kv[1])
                 ]
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ai.llm:782", _nikki_exc)
 
     yesterday_summary: str | None = None
     digests_store = getattr(state, "digests", None)
@@ -803,15 +814,17 @@ def build_context(state, query: str | None = None) -> dict:
                     y_parts.append(f"accomplished: {', '.join(accomps[:3])}")
                 if y_parts:
                     yesterday_summary = "; ".join(y_parts)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ai.llm:806", _nikki_exc)
 
     first_chat_today = False
     try:
         from nikki.companion import daily as _daily
         first_chat_today = bool(_daily.peek_first_chat_today(state, now=now_dt))
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.llm:813", _nikki_exc)
 
     weekly_highlights: str | None = None
     if query and re.search(
@@ -844,8 +857,9 @@ def build_context(state, query: str | None = None) -> dict:
                 )
             ):
                 weekly_highlights = _insights.describe_weekly(w_summary)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ai.llm:847", _nikki_exc)
 
     mood_strength, mood_cause = _mood_cause(state)
 
@@ -858,23 +872,26 @@ def build_context(state, query: str | None = None) -> dict:
             today = datetime.now().date()
             open_tasks = sorted(_tasks.pending(notes), key=lambda t: _tasks.score(t, today), reverse=True)
             ongoing_tasks = [t.text for t in open_tasks if t.text][:_MAX_ONGOING]
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ai.llm:861", _nikki_exc)
     active_goals: list[str] = []
     goals_store = getattr(state, "goals", None)
     if goals_store is not None and hasattr(goals_store, "active"):
         try:
             active_goals = [f"{g.text} ({g.horizon})" for g in goals_store.active()][:_MAX_ONGOING]
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ai.llm:868", _nikki_exc)
 
     active_projects: list[str] = []
     projects = getattr(state, "projects", None)
     if projects is not None and hasattr(projects, "tracked"):
         try:
             active_projects = [p.name for p in projects.tracked()][:4]
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ai.llm:876", _nikki_exc)
 
     user_tone = recent_user_tone(state)
 
@@ -908,8 +925,9 @@ def build_context(state, query: str | None = None) -> dict:
             caring_signals.append("no water logged yet today -- gentle hydration check if natural")
         elif water_today > 0:
             caring_signals.append(f"water logged today: {water_today} glass(es)")
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.llm:911", _nikki_exc)
     session_tracker = getattr(state, "session", None)
     if session_tracker is not None:
         work_min = int(getattr(session_tracker, "_ticks", 0) or 0)
@@ -956,13 +974,15 @@ def build_context(state, query: str | None = None) -> dict:
         try:
             from nikki.ai import affection as _aff_mod
             relationship_style = _aff_mod.style_for(aff_level)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ai.llm:959", _nikki_exc)
     if aff_level == "best friend" and callable(getattr(affection, "nickname", None)):
         try:
             pet_nickname = affection.nickname()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ai.llm:964", _nikki_exc)
     if aff_level in ("friend", "close friend", "best friend"):
         caring_signals.append(f"relationship: {aff_level} -- speak with genuine affection, loyalty, and companionship")
 
@@ -971,8 +991,9 @@ def build_context(state, query: str | None = None) -> dict:
         from nikki.interaction import tts as _tts
 
         cut_off = _tts.cut_off_lines()
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.llm:974", _nikki_exc)
 
     import platform
     os_platform = f"{platform.system()} {platform.release()}".strip()
@@ -983,8 +1004,9 @@ def build_context(state, query: str | None = None) -> dict:
         if batt is not None:
             plugged_str = "plugged in" if batt.power_plugged else "on battery"
             battery_summary = f"{int(batt.percent)}% ({plugged_str})"
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.llm:986", _nikki_exc)
 
     ctx = getattr(state, "context", None)
     curr_app = getattr(getattr(ctx, "_app", None), "current_app", None) if ctx else None
@@ -1619,7 +1641,9 @@ def _abilities_note(spoken_text: str) -> str:
         from nikki.ai import capabilities
 
         return capabilities.chat_note(spoken_text)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.llm:1622", _nikki_exc)
         return ""
 
 

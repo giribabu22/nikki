@@ -551,8 +551,9 @@ class Avatar3DView(QQuickWidget):
             if wrap is not None:
                 try:
                     wrap.setProperty("sceneSource", QUrl())
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("avatar.avatar_3d:554", _nikki_exc)
 
     def closeEvent(self, event) -> None:
         self._closed = True
@@ -562,8 +563,9 @@ class Avatar3DView(QQuickWidget):
             if qw is not None:
                 try:
                     qw.frameSwapped.disconnect(self._on_frame_swapped)
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("avatar.avatar_3d:565", _nikki_exc)
             self._frame_swapped_connected = False
         super().closeEvent(event)
 
@@ -768,7 +770,9 @@ class Avatar3DView(QQuickWidget):
                 wrap = super().rootObject()
                 return wrap.property("sceneRoot") if wrap is not None else None
             return self.rootObject()
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("avatar.avatar_3d:771", _nikki_exc)
             return None
 
     def apply(self, props: dict[str, object]) -> bool:

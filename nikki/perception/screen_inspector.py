@@ -214,8 +214,9 @@ def get_foreground_window() -> WindowInfo | None:
             win = win32_windows.window_info(hwnd)
             if win and win.pid != os.getpid() and win.class_name not in win32_windows._SHELL_CLASSES:
                 return win
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.screen_inspector:217", _nikki_exc)
 
     all_wins = win32_windows.list_windows(include_minimized=False)
     return all_wins[0] if all_wins else None

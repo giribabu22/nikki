@@ -50,9 +50,13 @@ def _sessions():
                 meter = session._ctl.QueryInterface(IAudioMeterInformation)
                 peak = meter.GetPeakValue()
                 yield name, peak
-            except Exception:
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("companion.music_sense:53", _nikki_exc)
                 continue
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("companion.music_sense:55", _nikki_exc)
         return
 
 
@@ -100,8 +104,9 @@ class MusicMonitor:
             from comtypes import CoInitialize, CoUninitialize
 
             CoInitialize()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("companion.music_sense:103", _nikki_exc)
         active_count = 0
         try:
             while not self._stop.wait(_POLL_INTERVAL_S):
@@ -120,5 +125,6 @@ class MusicMonitor:
                 from comtypes import CoUninitialize
 
                 CoUninitialize()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("companion.music_sense:123", _nikki_exc)

@@ -366,7 +366,9 @@ def _language_for(model, samples) -> str | None:
         return wanted[0] if wanted else None
     try:
         _code, _probability, probabilities = model.detect_language(samples, vad_filter=True)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.stt:369", _nikki_exc)
         return wanted[0]
     picked = language.choose(probabilities, wanted)
     debug_log.log("stt", action="language", picked=picked)
@@ -465,7 +467,9 @@ def _context_words() -> tuple[set[str], set[str]]:
         from nikki.ai import capabilities
 
         return names, set(capabilities.vocabulary()) - names
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.stt:468", _nikki_exc)
         return names, set()
 
 
@@ -665,12 +669,15 @@ def list_microphones() -> list[tuple[int, str]]:
                             if name not in seen_names:
                                 inputs.append((i, name))
                                 seen_names.add(name)
-                    except Exception:
-                        pass
+                    except Exception as _nikki_exc:
+                        from nikki.core.app_log import report_error as _nikki_report_error
+                        _nikki_report_error("interaction.stt:668", _nikki_exc)
                 return inputs
             finally:
                 audio.terminate()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.stt:673", _nikki_exc)
         return []
 
 
@@ -721,7 +728,9 @@ def microphone_name() -> str:
                 return info["name"]
             finally:
                 audio.terminate()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.stt:724", _nikki_exc)
         return "unknown microphone"
 
 
@@ -875,20 +884,24 @@ def something_to_stop() -> bool:
 
         if everyday.status_line() is not None:
             return True
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.stt:878", _nikki_exc)
     try:
         from nikki.agent import task_runner
 
         if getattr(task_runner.peek(), "active", False):
             return True
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.stt:885", _nikki_exc)
     try:
         from nikki.interaction import tts
 
         return bool(tts.is_busy() or tts.is_speaking())
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.stt:891", _nikki_exc)
         return False
 
 
@@ -897,16 +910,18 @@ def _cancel_active_chains() -> None:
         from nikki.agent import everyday
 
         everyday.cancel()
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.stt:900", _nikki_exc)
     try:
         from nikki.agent import task_runner
 
         runner = task_runner.peek()
         if runner is not None and getattr(runner, "active", False):
             runner.cancel()
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.stt:908", _nikki_exc)
 
 
 def check_stop_interrupt(text: str | None, *, on_interrupt=None, cancel_chains: bool = True) -> bool:
@@ -925,13 +940,15 @@ def check_stop_interrupt(text: str | None, *, on_interrupt=None, cancel_chains: 
     if on_interrupt is not None:
         try:
             on_interrupt(raw)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("interaction.stt:928", _nikki_exc)
     for cb in callbacks:
         try:
             cb(raw)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("interaction.stt:933", _nikki_exc)
     return True
 
 
@@ -1013,7 +1030,9 @@ def stop_stop_monitor(timeout: float = 0.2) -> None:
 def _invoke_control(fn_name: str, state: Any = None, *args: Any, **kwargs: Any) -> tuple[bool, str] | None:
     try:
         from nikki.agent import control
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.stt:1016", _nikki_exc)
         return None
     fn = getattr(control, fn_name, None)
     if not callable(fn):
@@ -1033,9 +1052,13 @@ def _invoke_control(fn_name: str, state: Any = None, *args: Any, **kwargs: Any) 
     except TypeError:
         try:
             return fn(*args)
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("interaction.stt:1036", _nikki_exc)
             return None
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.stt:1038", _nikki_exc)
         return None
 
 
@@ -1067,15 +1090,17 @@ def check_task_interrupt(
                 from nikki.agent import files
 
                 files.undo_last()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("interaction.stt:1070", _nikki_exc)
     elif kind == "go_back":
         _invoke_control("go_back", state)
     if on_interrupt is not None:
         try:
             on_interrupt(raw)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("interaction.stt:1077", _nikki_exc)
     return kind
 
 
@@ -1135,8 +1160,9 @@ class ActiveTaskMonitor:
         if self._on_command is not None:
             try:
                 self._on_command(text, clause_idx, is_final)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("interaction.stt:1138", _nikki_exc)
             return
         try:
             from nikki.agent import control, intents as agent_intents
@@ -1154,8 +1180,9 @@ class ActiveTaskMonitor:
                 return
             if self._state is not None:
                 commands.handle(text, None, self._state, source="voice")
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("interaction.stt:1157", _nikki_exc)
 
     def feed_audio_chunk(self, pcm_bytes: bytes, sample_rate: int = 16_000, *, finalize: bool = False):
         return self._listener.feed_audio_chunk(pcm_bytes, sample_rate=sample_rate, finalize=finalize)
@@ -1269,8 +1296,9 @@ class WakeWordMonitor:
             if heard:
                 try:
                     self._on_wake(heard)
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("interaction.stt:1272", _nikki_exc)
             self._stop.wait(self._poll_interval_s)
 
 

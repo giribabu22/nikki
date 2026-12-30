@@ -1386,7 +1386,24 @@ fn extract_cached_node(elem: &IUIAutomationElement) -> Option<UiNode> {
 }
 
 fn derive_node_state(elem: &IUIAutomationElement) -> Option<String> {
-    if let Some(toggle_state) = cached_i32(elem, UIA_ToggleToggleStatePropertyId) {
+    // UIA may return default property values for unsupported patterns. An
+    // unsupported ToggleState=0 must not hide a radio/tab selection state.
+    state_from_patterns(
+        cached_bool(elem, UIA_IsTogglePatternAvailablePropertyId),
+        cached_i32(elem, UIA_ToggleToggleStatePropertyId),
+        cached_bool(elem, UIA_IsSelectionItemPatternAvailablePropertyId),
+        cached_bool(elem, UIA_SelectionItemIsSelectedPropertyId),
+        cached_bool(elem, UIA_IsExpandCollapsePatternAvailablePropertyId),
+        cached_i32(elem, UIA_ExpandCollapseExpandCollapseStatePropertyId),
+    )
+}
+
+fn state_from_patterns(
+    toggle: bool, toggle_state: Option<i32>,
+    selection: bool, selected: bool,
+    expand: bool, expand_state: Option<i32>,
+) -> Option<String> {
+    if let Some(toggle_state) = toggle_state.filter(|_| toggle) {
         return match toggle_state {
             0 => Some("off".to_string()),
             1 => Some("on".to_string()),
@@ -1394,20 +1411,16 @@ fn derive_node_state(elem: &IUIAutomationElement) -> Option<String> {
             _ => None,
         };
     }
-    if cached_bool(elem, UIA_SelectionItemIsSelectedPropertyId) {
+    if selection && selected {
         return Some("selected".to_string());
     }
-    if let Some(ec) = cached_i32(elem, UIA_ExpandCollapseExpandCollapseStatePropertyId) {
+    if let Some(ec) = expand_state.filter(|_| expand) {
         return match ec {
             0 => Some("collapsed".to_string()),
             1 => Some("expanded".to_string()),
             2 => Some("partial".to_string()),
             _ => None,
         };
-    }
-    let help = cached_string(elem, UIA_HelpTextPropertyId);
-    if help.is_some() {
-        return None;
     }
     None
 }
@@ -2117,6 +2130,16 @@ impl UiaEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unsupported_pattern_defaults_do_not_mask_real_state() {
+        assert_eq!(state_from_patterns(false, Some(0), true, true, false, Some(0)).as_deref(), Some("selected"));
+        assert_eq!(state_from_patterns(false, Some(0), false, false, true, Some(1)).as_deref(), Some("expanded"));
+        assert_eq!(state_from_patterns(false, Some(0), false, false, false, Some(0)), None);
+        assert_eq!(state_from_patterns(true, Some(1), false, false, false, None).as_deref(), Some("on"));
+        assert_eq!(state_from_patterns(true, Some(0), false, false, false, None).as_deref(), Some("off"));
+        assert_eq!(state_from_patterns(true, Some(2), false, false, false, None).as_deref(), Some("indeterminate"));
+    }
 
     #[test]
     fn lazy_a11y_window_class_matches_chromium_electron_webview2_and_gecko() {

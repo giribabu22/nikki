@@ -288,8 +288,9 @@ class DragMixin:
                         self._set_action("idle", sprites.IDLE),
                         self.worker.bus.publish("state_changed", status="idle"),
                     ))
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("ui.ui_drag:291", _nikki_exc)
 
             if fall_dist >= _STARTLING_FALL_PX:
                 self.worker.bus.publish("fell", height=fall_dist)

@@ -129,7 +129,9 @@ def _decode_header_value(raw: Optional[str]) -> str:
         return ""
     try:
         return str(email.header.make_header(email.header.decode_header(raw)))
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.comms_server:132", _nikki_exc)
         return str(raw)
 
 
@@ -198,8 +200,9 @@ def _imap_list(creds: Dict[str, Any], folder: str, limit: int, unread_only: bool
     finally:
         try:
             client.logout()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("core.mcp.servers.comms_server:201", _nikki_exc)
 
 
 def _imap_read(creds: Dict[str, Any], message_id: str, folder: str) -> Dict[str, Any]:
@@ -234,8 +237,9 @@ def _imap_read(creds: Dict[str, Any], message_id: str, folder: str) -> Dict[str,
     finally:
         try:
             client.logout()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("core.mcp.servers.comms_server:237", _nikki_exc)
 
 
 def _smtp_send(
@@ -406,6 +410,8 @@ def email_list(folder: str = "INBOX", limit: int = 10, unread_only: bool = False
         creds = load_email_credentials()
         messages = _imap_list(creds, folder=(folder or "INBOX").strip(), limit=cap, unread_only=bool(unread_only))
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.comms_server:408", exc)
         return _out(False, error=str(exc))
 
     audit.record("mcp", "email_list", actor="nikki", risk="read_only", args={"folder": folder, "limit": cap}, outcome="ok")
@@ -426,6 +432,8 @@ def email_read(message_id: str, folder: str = "INBOX", max_chars: int = 8000) ->
         creds = load_email_credentials()
         msg = _imap_read(creds, message_id=msg_id, folder=(folder or "INBOX").strip())
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.comms_server:428", exc)
         return _out(False, error=str(exc))
 
     body = str(msg.get("body") or "")

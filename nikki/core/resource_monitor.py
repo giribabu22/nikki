@@ -461,11 +461,14 @@ def _create_default_backend() -> Any | None:
     if sys.platform == "win32":
         try:
             return _Win32Backend()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("core.resource_monitor:464", _nikki_exc)
     try:
         return _PsutilBackend()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.resource_monitor:468", _nikki_exc)
         return None
 
 
@@ -493,6 +496,8 @@ class ResourceSampler:
                     return result
                 return unavailable_snapshot(error="InvalidSampleResult", backend=self.backend_name)
             except Exception as exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("core.resource_monitor:495", exc)
                 return unavailable_snapshot(error=type(exc).__name__, backend=self.backend_name)
 
 

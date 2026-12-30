@@ -93,7 +93,9 @@ class Verifier:
             try:
                 src, _target = files.resolve_move(str(args.get("source") or ""), str(args.get("destination") or ""))
                 return {"size": src.stat().st_size}
-            except Exception:
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("agent.verifier:96", _nikki_exc)
                 return {"size": None}
         return {}
 

@@ -158,7 +158,9 @@ def _blocked_window(adapter: Any, action: AgentAction,
         if element and not on_a_checked_page:
             windows.append({**element, "process": element.get("process") or element.get("type")})
         return window_guard.first_blocked(names, windows)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.gateway:161", _nikki_exc)
         return window_guard.unverified()
 
 

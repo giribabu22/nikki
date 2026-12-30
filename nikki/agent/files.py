@@ -105,8 +105,9 @@ def _load_undo() -> list[dict]:
             data = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(data, list):
                 return data
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.files:108", _nikki_exc)
     return []
 
 
@@ -116,8 +117,9 @@ def _save_undo(entries: list[dict]) -> None:
     path = _undo_log_path()
     try:
         save_json_atomic(path, entries[-_MAX_UNDO:])
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.files:119", _nikki_exc)
 
 
 def _record_undo(kind: str, **fields: Any) -> str:
@@ -230,8 +232,9 @@ def project_roots() -> list[Path]:
 
             if getattr(config, "PROJECT_ROOT", None):
                 candidates.append((Path(config.PROJECT_ROOT), True))
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.files:233", _nikki_exc)
 
     roots: list[Path] = []
     seen: set[Path] = set()

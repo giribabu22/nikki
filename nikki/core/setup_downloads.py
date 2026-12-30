@@ -106,7 +106,9 @@ def is_ready(key: str) -> bool:
         from nikki.core import packs
 
         return packs.installed(key)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.setup_downloads:109", _nikki_exc)
         return False
 
 
@@ -273,8 +275,9 @@ class Downloads:
             if self.on_result is not None:
                 try:
                     self.on_result(key, ok, message)
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("core.setup_downloads:276", _nikki_exc)
 
 
 _manager: Downloads | None = None

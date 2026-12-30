@@ -65,8 +65,9 @@ def reset_driver() -> None:
     if callable(shutdown):
         try:
             shutdown()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.drivers:68", _nikki_exc)
 
 
 __all__ = [

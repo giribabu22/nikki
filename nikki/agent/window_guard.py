@@ -205,7 +205,9 @@ def foreground_window() -> Optional[win32_windows.WindowInfo]:
         return _unreadable_window() if os.name == "nt" else None
     try:
         hwnd = int(win32gui.GetForegroundWindow() or 0)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.window_guard:208", _nikki_exc)
         return _unreadable_window()
     return window_by_handle(hwnd) if hwnd else None
 
@@ -251,7 +253,9 @@ def inspect_target_window(target: Any, *, block_private: bool = False) -> Sensit
         return _as_target(named)
     try:
         windows = _windows_named(name)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.window_guard:254", _nikki_exc)
         return unverified()
     if not windows:
         return SensitiveStatus(

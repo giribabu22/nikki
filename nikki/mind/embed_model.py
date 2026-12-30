@@ -83,7 +83,9 @@ def _snapshot() -> str | None:
         from huggingface_hub import snapshot_download
 
         path = snapshot_download(REPO, revision=REVISION, allow_patterns=_FILES, local_files_only=True)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("mind.embed_model:86", _nikki_exc)
         return None
     return path if all(os.path.isfile(os.path.join(path, name)) for name in _FILES) else None
 

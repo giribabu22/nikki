@@ -32,8 +32,9 @@ def double_esc_enabled() -> bool:
 
         if ENV in settings.SETTINGS:
             return settings.get_bool(ENV)
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.kill_hotkey:35", _nikki_exc)
     raw = os.getenv(ENV)
     if raw is None or not raw.strip():
         return True
@@ -68,7 +69,9 @@ class DoubleEscMonitor:
     def is_enabled(self) -> bool:
         try:
             return bool(self._enabled_fn())
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("interaction.kill_hotkey:71", _nikki_exc)
             return True
 
     def feed_escape_press(self, now_ms: float | None = None) -> bool:
@@ -152,8 +155,9 @@ class DoubleEscMonitor:
                     info = ctypes.cast(l_param, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
                     if info.vkCode == _VK_ESCAPE:
                         self._handle_escape_event(async_trigger=True)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("interaction.kill_hotkey:155", _nikki_exc)
             return user32.CallNextHookEx(self._hook_id, n_code, w_param, l_param)
 
         self._thread_id = kernel32.GetCurrentThreadId()
@@ -177,8 +181,9 @@ class DoubleEscMonitor:
         finally:
             try:
                 user32.UnhookWindowsHookEx(hook)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("interaction.kill_hotkey:180", _nikki_exc)
             self._hook_id = None
             self._hook_active = False
             self._hook_proc = None
@@ -189,7 +194,9 @@ class DoubleEscMonitor:
             return None
         try:
             from PySide6.QtCore import QEvent, QObject, Qt
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("interaction.kill_hotkey:192", _nikki_exc)
             return None
 
         monitor = self
@@ -203,8 +210,9 @@ class DoubleEscMonitor:
                         if event.key() == esc_key and not getattr(event, "isAutoRepeat", lambda: False)():
                             if not monitor._hook_active:
                                 monitor._handle_escape_event(async_trigger=False)
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("interaction.kill_hotkey:206", _nikki_exc)
                 return False
 
         self._remove_qt_filter()
@@ -223,8 +231,9 @@ class DoubleEscMonitor:
         if app is not None and flt is not None:
             try:
                 app.removeEventFilter(flt)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("interaction.kill_hotkey:226", _nikki_exc)
 
     def stop(self) -> None:
         self._remove_qt_filter()
@@ -234,8 +243,9 @@ class DoubleEscMonitor:
         if thread is not None and tid and os.name == "nt":
             try:
                 ctypes.windll.user32.PostThreadMessageW(tid, _WM_QUIT, 0, 0)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("interaction.kill_hotkey:237", _nikki_exc)
             if thread is not threading.current_thread():
                 thread.join(timeout=2.0)
         self._hook_active = False

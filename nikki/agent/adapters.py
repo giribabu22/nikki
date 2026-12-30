@@ -1522,6 +1522,8 @@ class WindowsAdapter:
         try:
             text = client.call_tool_sync(action.tool, dict(action.args or {}), confirmed=confirmed)
         except Exception as exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.adapters:1524", exc)
             return ToolOutcome(False, f"{action.tool} failed ({type(exc).__name__}).", {}, "failed")
         text = str(text)
         stripped = text.lstrip()
@@ -1548,7 +1550,9 @@ class WindowsAdapter:
                 if isinstance(w, Mapping) and int(w.get("hwnd") or 0) > 0:
                     out[int(w["hwnd"])] = dict(w)
             return out
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.adapters:1551", _nikki_exc)
             return {}
 
     @staticmethod

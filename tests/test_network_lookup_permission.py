@@ -748,7 +748,7 @@ def _wizard():
     from nikki.ui.ui_onboarding import OnboardingWizard
 
     _app = QApplication.instance() or QApplication([])
-    return OnboardingWizard(ask=lambda *_a: False)
+    return OnboardingWizard()
 
 
 def test_first_run_shows_the_switch_off_with_its_explanation(first_run):

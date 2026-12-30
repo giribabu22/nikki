@@ -961,12 +961,12 @@ class NikkiAppWindow(QMainWindow):
         self.tabs.setCurrentIndex(4)
 
     def run_onboarding(self) -> None:
-        open_setup = getattr(self._bubble, "_show_setup", None) if self._bubble is not None else None
-        dlg = ui_onboarding.OnboardingWizard(self, open_setup=open_setup)
-        dlg.exec()
-        self._refresh_permissions()
-        self._refresh_device_lists()
-        self._check_all_model_statuses(force=True)
+        def closed() -> None:
+            self._refresh_permissions()
+            self._refresh_device_lists()
+            self._check_all_model_statuses(force=True)
+
+        ui_onboarding.open_wizard(self._bubble, parent=self, on_closed=closed)
 
     def _execute_guide_prompt(self, prompt: str) -> None:
         self.tabs.setCurrentIndex(0)

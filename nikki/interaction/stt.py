@@ -586,7 +586,8 @@ def _transcribe(audio: sr.AudioData) -> str | None:
         offline = _hear_offline(audio)
         if offline is not None:
             last_transcribe_s = time.monotonic() - started
-            last_status = "" if offline else "unclear"
+            if not offline:
+                last_status = "unclear"
             return offline or None
         last_status = "network"
         tts.say(f"{config.owner_name()}, network error, check your wifi")

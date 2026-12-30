@@ -110,7 +110,7 @@ from nikki.ui.ui_debug_hud import DebugHUD
 from nikki.ui.ui_director import DirectorMixin
 from nikki.ui.ui_coaching_overlay import CoachingOverlay
 from nikki.ui.ui_gaze_calibration import GazeCalibrationOverlay
-from nikki.ui import ui_setup
+from nikki.ui import ui_setup, ui_step_aside
 from nikki.ui.ui_interview_dashboard import InterviewPage
 from nikki.ui.ui_chat_bar import QuickChatBar
 from nikki.ui.ui_speech import SpeechBubble, SpeechMixin
@@ -1259,7 +1259,7 @@ class CommandWorker:
         self._track_meeting(check_and_join_due())
 
 
-class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, ReactionsMixin, EmotionMixin, AgendaMixin, MenuMixin, HandPlayMixin, Avatar3DMixin, DirectorMixin, QWidget):
+class Bubble(ui_step_aside.StepAsideMixin, DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, ReactionsMixin, EmotionMixin, AgendaMixin, MenuMixin, HandPlayMixin, Avatar3DMixin, DirectorMixin, QWidget):
     talk_hotkey_pressed = Signal()
     quit_requested_signal = Signal()
     _ui_dispatch = Signal(object)

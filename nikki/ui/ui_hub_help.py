@@ -291,7 +291,7 @@ def build(win) -> QWidget:
     blocks: list[_Block] = []
 
     start = _Block("Get started", layout, always=True)
-    setup = LinkRow("restart", "purple", "Run the setup again", "Mic, speaker, camera and access, step by step")
+    setup = LinkRow("restart", "purple", "Run the setup again", "Permissions, microphone and downloads, step by step")
     setup.clicked.connect(win.run_onboarding)
     start.add(setup, "")
     for _emoji, title, desc in ui_onboarding.HOW_TO_TALK:

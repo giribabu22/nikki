@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QMessageBox
 
-from nikki.core import permissions, windows_privacy
+from nikki.core import permissions, setup_downloads, windows_privacy
 from nikki.core.env_file import read_env
-from nikki.ui import ui_onboarding
+from nikki.interaction import stt
+from nikki.ui import ui_onboarding, ui_setup, ui_step_aside
 from nikki.ui.ui_onboarding import OnboardingWizard
 
 
@@ -14,8 +17,12 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(permissions, "PERMISSIONS_FILE", tmp_path / "permissions.json")
     monkeypatch.setattr(permissions, "_cache", None)
     monkeypatch.setattr(ui_onboarding, "ONBOARDING_MARKER", tmp_path / "onboarding_done.json")
+    monkeypatch.setattr(ui_setup, "SETUP_MARKER", tmp_path / "setup_done.json")
     monkeypatch.setattr(windows_privacy, "status", lambda *_a: windows_privacy.ALLOWED)
-    for key in ("NIKKI_MIC", "NIKKI_SPEAKER", "NIKKI_OPEN_APP"):
+    monkeypatch.setattr(stt, "list_microphones", lambda: [(3, "USB Mic")])
+    monkeypatch.setattr(QMessageBox, "exec", lambda *_a: pytest.fail("setup must not open a pop-up"))
+    for key in ("NIKKI_MIC", "NIKKI_SPEAKER", "NIKKI_OPEN_APP", "NIKKI_OWNER_NAME", "NIKKI_HOME_LOCATION"):
+        monkeypatch.setenv(key, "")
         monkeypatch.delenv(key, raising=False)
     return tmp_path
 
@@ -60,76 +67,160 @@ def test_finish_saves_permissions_devices_and_hub_choice(isolated):
     assert (isolated / "onboarding_done.json").exists()
 
 
-def test_mic_popup_answer_is_applied_immediately(isolated, monkeypatch):
+class FakeDownloads:
+    def __init__(self):
+        self.progress, self.started, self.paused = {}, [], 0
+
+    def snapshot(self):
+        return dict(self.progress)
+
+    def busy(self):
+        return any(p.status in setup_downloads.ACTIVE for p in self.progress.values())
+
+    def start(self, keys):
+        self.started.append(list(keys))
+        for key in keys:
+            self.progress[key] = setup_downloads.Progress(setup_downloads.WAITING)
+
+    def pause(self):
+        self.paused += 1
+
+
+ITEMS = [
+    setup_downloads.Item("voice", "Nikki's voice", "Natural.", 338, True),
+    setup_downloads.Item("memory", "Better memory", "Finds things.", 91, True),
+    setup_downloads.Item("camera", "Camera support", "Preview.", 46, False),
+]
+
+
+@pytest.fixture
+def wizard(isolated):
     _app()
-    from nikki.interaction import stt
+    made = []
 
-    monkeypatch.setattr(stt, "list_microphones", lambda: [(3, "USB Mic")])
-    asked = []
-    wiz = OnboardingWizard(ask=lambda _p, title, *_r: asked.append(title) or False)
-    wiz._go(1)
-    assert asked and "microphone" in asked[0]
-    assert not permissions.is_granted("mic_access")
-    assert not wiz._mic_test_btn.isEnabled()
-    wiz._go(2)
-    wiz._go(1)
-    assert len(asked) == 1
-    wiz.deleteLater()
+    def make(**kwargs):
+        wiz = OnboardingWizard(downloads=kwargs.pop("downloads", FakeDownloads()), **kwargs)
+        wiz._catalog_asked = True
+        made.append(wiz)
+        return wiz
+
+    yield make
+    for wiz in made:
+        wiz.deleteLater()
 
 
-def test_onboarding_is_four_pages_and_never_asks_for_the_camera(isolated, monkeypatch):
-    _app()
-    from nikki.interaction import stt
-
-    monkeypatch.setattr(stt, "list_microphones", lambda: [])
-    asked = []
-    wiz = OnboardingWizard(ask=lambda _p, title, *_r: asked.append(title) or True)
-    assert wiz._stack.count() == 4 == len(wiz.PAGE_TITLES)
-    for index in range(4):
+def test_every_step_opens_without_a_popup_and_asks_for_every_permission(wizard):
+    wiz = wizard()
+    for index in range(wiz._stack.count()):
         wiz._go(index)
-    assert not any("camera" in title for title in asked)
-    assert not permissions.is_granted("camera_access")
-    assert "Finish" in wiz._next_btn.text()
-    wiz.deleteLater()
+    assert wiz._stack.count() == 5 == len(wiz.PAGE_TITLES)
+    assert set(wiz._access_boxes) == set(permissions.DEFAULT_PERMISSIONS)
+    assert wiz._next_btn.text() == "Finish"
 
 
-def test_low_ram_pc_is_steered_to_a_cloud_brain(isolated, monkeypatch):
-    _app()
-    from nikki.core import resources
-
-    monkeypatch.setattr(resources, "tiny_machine", lambda: True)
-    monkeypatch.setattr(resources, "total_ram_gb", lambda: 2.0)
-    wiz = OnboardingWizard(ask=lambda *_a: False)
-    wiz._on_brain_checked(ui_onboarding.BRAIN_NONE, "basic mode")
-    assert wiz._ollama_get_btn.isHidden()
-    wiz.deleteLater()
+def test_sensitive_permissions_start_off_and_recommended_never_turns_them_on(wizard):
+    wiz = wizard()
+    wiz._set_access(ui_onboarding.RECOMMENDED_KEYS)
+    on = {key for key, box in wiz._access_boxes.items() if box.isChecked()}
+    assert on == permissions.ESSENTIAL_PERMISSIONS
+    assert not on & {"camera_access", "screen_inspection", "comms_send", "browser_agent", "network_lookup"}
 
 
-def test_collect_includes_access_toggles_and_popup_answers(isolated, monkeypatch):
-    _app()
-    from nikki.interaction import stt
+def test_leaving_the_permissions_step_saves_it_so_the_mic_test_can_run(wizard):
+    wiz = wizard()
+    wiz._go(wiz.PERMISSIONS)
+    wiz._access_boxes["mic_access"].setChecked(False)
+    wiz._go(wiz.MICROPHONE)
+    assert not permissions.is_granted("mic_access")
+    assert not wiz._mic_off.isHidden() and not wiz._mic_test_btn.isEnabled()
+    wiz._mic_allow_btn.click()
+    assert permissions.is_granted("mic_access")
+    assert wiz._mic_off.isHidden() and wiz._mic_test_btn.isEnabled()
 
-    monkeypatch.setattr(stt, "list_microphones", lambda: [(3, "USB Mic")])
-    wiz = OnboardingWizard(ask=lambda *_a: True)
-    wiz._go(1)
+
+def test_finish_saves_everything_and_no_second_form_follows(wizard, isolated):
+    from nikki.core import keystore
+
+    remembered = {}
+
+    class Memory:
+        def remember(self, key, value):
+            remembered[key] = value
+
+    wiz = wizard(memory=Memory())
+    wiz._name_edit.setText("Asha")
+    wiz._city_edit.setText("Pune")
+    wiz._go(wiz.MICROPHONE)
     wiz._mic_combo.setCurrentIndex(wiz._mic_combo.findData("USB Mic"))
-    wiz._go(3)
-    wiz._access_boxes["screen_inspection"].setChecked(False)
-    choices = wiz.collect()
-    assert choices["mic"] == "USB Mic"
-    assert "speaker" not in choices
-    assert "camera_access" not in choices["permissions"]
-    assert choices["permissions"]["mic_access"] is True
-    assert choices["permissions"]["screen_inspection"] is False
-    wiz.deleteLater()
+    wiz._access_boxes["screen_inspection"].setChecked(True)
+    wiz._go(wiz.READY)
+    wiz._on_next()
+    values = read_env(keystore.ENV_PATH)
+    assert values["NIKKI_OWNER_NAME"] == "Asha" and values["NIKKI_HOME_LOCATION"] == "Pune"
+    assert values["NIKKI_MIC"] == "USB Mic"
+    assert remembered == {"name": "Asha", "lives_in": "Pune"}
+    assert permissions.is_granted("screen_inspection")
+    assert ui_onboarding.ONBOARDING_MARKER.exists() and not ui_setup.needs_setup(ui_setup.SETUP_MARKER)
 
 
-def test_skip_marks_onboarding_done(isolated):
+def test_an_empty_name_leaves_the_saved_one_alone(isolated):
+    env = isolated / ".env"
+    env.write_text("NIKKI_OWNER_NAME=prem\n", encoding="utf-8")
+    ui_onboarding.finish({"name": " "}, env_path=env, marker=isolated / "m.json")
+    assert read_env(env)["NIKKI_OWNER_NAME"] == "prem"
+
+
+def test_skip_marks_setup_done_and_escape_does_not_close_it(wizard):
+    wiz = wizard()
+    wiz.show()
+    QTest.keyClick(wiz, Qt.Key_Escape)
+    assert wiz.isVisible() and not ui_onboarding.ONBOARDING_MARKER.exists()
+    wiz._skip_btn.click()
+    assert not wiz.isVisible()
+    assert ui_onboarding.ONBOARDING_MARKER.exists() and permissions.has_been_prompted()
+    assert not ui_setup.needs_setup(ui_setup.SETUP_MARKER)
+
+
+def test_setup_is_not_modal_so_nikki_can_still_be_dragged(isolated):
     _app()
-    wiz = OnboardingWizard(ask=lambda *_a: False)
-    wiz._on_skip()
-    assert ui_onboarding.ONBOARDING_MARKER.exists()
-    assert permissions.has_been_prompted()
+    closed = []
+    wiz = ui_onboarding.open_wizard(on_closed=lambda: closed.append(1))
+    assert not wiz.isModal() and QApplication.activeModalWidget() is None
+    assert ui_step_aside.front_window() is wiz
+    assert ui_onboarding.open_wizard() is wiz
+    wiz.reject()
+    assert closed == [1] and ui_onboarding._wizard is None
+
+
+def test_downloads_step_starts_what_is_chosen_and_then_lets_you_go_on(wizard):
+    downloads = FakeDownloads()
+    wiz = wizard(downloads=downloads)
+    wiz._go(wiz.DOWNLOADS)
+    wiz._show_catalog(ITEMS, {"voice": False, "memory": True, "camera": False})
+    assert wiz._download_rows["memory"].chip.text() == "Installed"
+    assert wiz._next_btn.text() == "Download 338 MB"
+    wiz._on_next()
+    assert downloads.started == [["voice"]] and wiz._stack.currentIndex() == wiz.DOWNLOADS
+    assert wiz._next_btn.text() == "Continue"
+    wiz._on_next()
+    assert wiz._stack.currentIndex() == wiz.READY
+    assert not wiz._ready_downloads.isHidden()
+
+
+def test_a_row_shows_only_the_bytes_that_arrived(wizard):
+    downloads = FakeDownloads()
+    wiz = wizard(downloads=downloads)
+    wiz._show_catalog(ITEMS, {})
+    row = wiz._download_rows["voice"]
+    downloads.progress["voice"] = setup_downloads.Progress(setup_downloads.DOWNLOADING, 85_000_000, 340_000_000, 5e6)
+    wiz._refresh_live()
+    assert row.chip.text() == "25%" and row.bar.value() == 25
+    assert row.detail.text() == "85 MB of 340 MB · 5 MB/s · less than a minute left"
+    downloads.progress["voice"] = setup_downloads.Progress(setup_downloads.ERROR, 85_000_000, 340_000_000, 0, "No internet.")
+    wiz._refresh_live()
+    assert row.detail.text() == "No internet." and row.chip.text() == "Didn't finish" and not row.retry.isHidden()
+    row.retry.click()
+    assert downloads.started == [["voice"]]
 
 
 def test_brain_state_reports_basic_mode_when_nothing_is_connected(monkeypatch):

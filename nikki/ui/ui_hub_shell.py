@@ -327,7 +327,7 @@ def _build_home(win, *, has_tasks: bool = True) -> QWidget:
     layout.addWidget(section("More"))
     links = []
     for icon, tone, title, sub_text, slot in (
-        ("restart", "purple", "Run the setup again", "Mic, speaker, camera and access, step by step",
+        ("restart", "purple", "Run the setup again", "Permissions, microphone and downloads, step by step",
          win.run_onboarding),
         ("star", "orange", "New in Nikki", "Several steps at once, windows and tabs, plans, learning: try each in one click",
          lambda: win.tabs.setCurrentIndex(4)),

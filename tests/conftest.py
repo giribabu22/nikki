@@ -334,3 +334,12 @@ def reviewed_intents(monkeypatch):
             monkeypatch.setitem(tool_registry._INTENT_PERMISSIONS, name, permission)
 
     return review
+
+
+@pytest.fixture(autouse=True)
+def _no_offline_speech_model(monkeypatch):
+    """Whether this machine has a speech model downloaded mustn't decide
+    what a test sees when the internet is "down"."""
+    from nikki.interaction import speech_model
+
+    monkeypatch.setattr(speech_model, "local_path", lambda name=None: None)

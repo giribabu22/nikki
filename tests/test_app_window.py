@@ -182,7 +182,7 @@ def test_system_doctor_and_wizard():
     doc.close()
 
     from nikki.ui.ui_onboarding import OnboardingWizard
-    wiz = OnboardingWizard(ask=lambda *_a: False)
+    wiz = OnboardingWizard()
     assert wiz._stack.count() == len(OnboardingWizard.PAGE_TITLES)
     wiz.deleteLater()
 

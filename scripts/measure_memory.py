@@ -27,7 +27,7 @@ PEAK_BUDGET_MB = 450
 
 HEAVY = (
     "cv2", "mediapipe", "onnxruntime", "faster_whisper", "ctranslate2", "av",
-    "kokoro_onnx", "tokenizers", "huggingface_hub", "playwright", "numpy", "scipy",
+    "kokoro_onnx", "tokenizers", "huggingface_hub", "numpy", "scipy",
     "PySide6.QtQuick", "PySide6.QtQuick3D", "PySide6.QtQml", "sounddevice",
     "speech_recognition", "psutil", "pyautogui", "uiautomation", "comtypes",
     "mcp", "pydantic", "anyio", "requests", "lxml", "bs4", "PIL", "sklearn",
@@ -96,8 +96,6 @@ FEATURES = {
         "from nikki.perception import gestures\n"
         "h = gestures._make_hands(); f = gestures._make_face_mesh()\n"
         "img = np.zeros((480, 640, 3), dtype=np.uint8); h.process(img); f.process(img)",
-    "playwright driver": "from playwright.sync_api import sync_playwright\n"
-        "p = sync_playwright().start()",
 }
 
 _FEATURE_PROBE = r"""

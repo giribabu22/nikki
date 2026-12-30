@@ -57,7 +57,7 @@ def test_lightweight_tick_refreshes_digests_when_activity_insights_disabled(monk
         daily_announcer=SimpleNamespace(check=_noop),
         uptime_watcher=SimpleNamespace(check=_noop),
     )
-    w = ui.BrowserWorker.__new__(ui.BrowserWorker)
+    w = ui.CommandWorker.__new__(ui.CommandWorker)
     w._jobs = queue.Queue()
     w._light_tick_lock = threading.Lock()
     w.state = state
@@ -93,7 +93,7 @@ def test_propose_weekly_review_attaches_ai_question_with_weekly_goals(monkeypatc
     monkeypatch.setattr(insights_mod, "mark_weekly", lambda now: marked.append(now))
 
     agenda = agenda_mod.Agenda()
-    w = ui.BrowserWorker.__new__(ui.BrowserWorker)
+    w = ui.CommandWorker.__new__(ui.CommandWorker)
     w.state = SimpleNamespace(
         digests=object(),
         notes=object(),
@@ -128,7 +128,7 @@ def test_typed_command_passes_typed_source_and_supports_legacy_3arg_mocks(monkey
 
     monkeypatch.setattr(ui, "handle", fake_handle)
 
-    w = ui.BrowserWorker.__new__(ui.BrowserWorker)
+    w = ui.CommandWorker.__new__(ui.CommandWorker)
     w._jobs = queue.Queue()
     w.bus = EventBus()
     w.state = SimpleNamespace(
@@ -141,14 +141,14 @@ def test_typed_command_passes_typed_source_and_supports_legacy_3arg_mocks(monkey
 
     w.submit_typed("keep")
     kind, *rest = w._jobs.get_nowait()
-    w._run_job(None, kind, rest)
+    w._run_job(kind, rest)
     assert seen_with_source == [("keep", "typed")]
 
     seen_legacy = []
     monkeypatch.setattr(ui, "handle", lambda text, browser, state: seen_legacy.append(text))
     w.submit_typed("drop")
     kind, *rest = w._jobs.get_nowait()
-    w._run_job(None, kind, rest)
+    w._run_job(kind, rest)
     assert seen_legacy == ["drop"]
 
 

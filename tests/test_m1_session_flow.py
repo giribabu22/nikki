@@ -5,7 +5,7 @@
       journal and in the conversation history the LLM sees;
   (c) no fresh greeting within 90 seconds of the last exchange.
 
-Driven through the real tap flow (BrowserWorker._listen_and_respond), the
+Driven through the real tap flow (CommandWorker._listen_and_respond), the
 real commands.handle(), a real EventBus and tts's real said-listener hook
 -- only the microphone, the voice model and the OS are stubbed.
 """
@@ -68,8 +68,8 @@ def voice(monkeypatch, state):
 
 
 def _worker(state, monkeypatch, heard):
-    """A BrowserWorker without its threads/monitors: just the tap flow."""
-    worker = bubble.BrowserWorker.__new__(bubble.BrowserWorker)
+    """A CommandWorker without its threads/monitors: just the tap flow."""
+    worker = bubble.CommandWorker.__new__(bubble.CommandWorker)
     worker.state = state
     worker.bus = state.bus
     worker.level_meter = SimpleNamespace(start=lambda: None, stop=lambda: None)
@@ -88,7 +88,7 @@ def test_a_question_is_answered_by_the_next_tap(state, voice, monkeypatch):
     worker = _worker(state, monkeypatch, heard=["yes"])
     state.threads.open(threads.BREAK_OFFER, "Want to take a quick stretch or water break?")
 
-    worker._listen_and_respond(browser=None)
+    worker._listen_and_respond()
 
     assert state.needs.applied == ["took_break"]
     assert "Hi there!" not in _spoken(state)
@@ -118,12 +118,12 @@ def test_no_greeting_within_90_seconds_of_the_last_exchange(state, voice, monkey
     greetings = []
     state.bus.subscribe("greeted", lambda **_k: greetings.append(1))
 
-    worker._listen_and_respond(browser=None)
-    worker._listen_and_respond(browser=None)
+    worker._listen_and_respond()
+    worker._listen_and_respond()
     assert len(greetings) == 1
 
     worker._last_exchange_at -= bubble._GREETING_QUIET_S + 1
-    worker._listen_and_respond(browser=None)
+    worker._listen_and_respond()
     assert len(greetings) == 2
 
 
@@ -134,7 +134,7 @@ def test_greeting_is_silent_and_never_delays_the_mic(state, voice, monkeypatch):
     monkeypatch.setattr(bubble.tts, "perform", lambda *a, **k: order.append("perform"))
     monkeypatch.setattr(bubble.stt, "listen", lambda **_k: order.append("listen") or "hello")
 
-    worker._listen_and_respond(browser=None)
+    worker._listen_and_respond()
 
     assert order[0] == "listen"
     assert "perform" not in order
@@ -155,7 +155,7 @@ def test_silent_greeting_still_marks_the_first_nickname_milestone(state, voice, 
     marked = []
     monkeypatch.setattr(state.relationship_memory, "mark", lambda key, *a, **k: marked.append(key))
 
-    worker._listen_and_respond(browser=None)
+    worker._listen_and_respond()
 
     assert marked == ["first_nickname"]
 
@@ -166,7 +166,7 @@ def test_a_tap_while_the_speech_model_is_still_loading_says_so_instead_of_hangin
     statuses = []
     state.bus.subscribe("state_changed", lambda status="", **_k: statuses.append(status))
 
-    worker._listen_and_respond(browser=None)
+    worker._listen_and_respond()
 
     assert _spoken(state) == [bubble._STILL_LOADING_LINE]
     assert statuses[-1] == "idle"

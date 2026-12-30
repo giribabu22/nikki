@@ -47,14 +47,17 @@ class WindowInfo:
     minimized: bool
 
 
-def _top_level(include_minimized: bool) -> list[tuple[int, str, int, str, bool]]:
+def _top_level(include_minimized: bool, *, strict: bool = False) -> list[tuple[int, str, int, str, bool]]:
     """(hwnd, title, pid, class, minimized) for every visible, titled
     top-level window, excluding our own process and the desktop/taskbar
-    shell. Empty (never raises) without win32gui or if the walk fails."""
+    shell. Empty (never raises) without win32gui or if the walk fails unless
+    strict=True."""
     try:
         import win32gui
         import win32process
     except ImportError:
+        if strict:
+            raise
         return []
     import ctypes
 
@@ -79,11 +82,14 @@ def _top_level(include_minimized: bool) -> list[tuple[int, str, int, str, bool]]
                 return
             out.append((hwnd, title, pid, cls, minimized))
         except Exception:
-            pass
+            if strict:
+                raise
 
     try:
         win32gui.EnumWindows(_cb, None)
     except Exception:
+        if strict:
+            raise
         return []
     return out
 
@@ -167,13 +173,14 @@ def _info(hwnd: int, title: str, pid: int, cls: str, minimized: bool, cache: dic
     return WindowInfo(hwnd, title, process, app_pid, cls, minimized)
 
 
-def list_windows(include_minimized: bool = True) -> list[WindowInfo]:
+def list_windows(include_minimized: bool = True, *, strict: bool = False) -> list[WindowInfo]:
     """Every window enumerate_windows would see (plus minimized ones by
     default), with handle and owning process, in z-order: topmost first."""
     cache: dict[int, str] = {}
+    rows = _top_level(include_minimized, strict=True) if strict else _top_level(include_minimized)
     return [
         _info(hwnd, title, pid, cls, minimized, cache)
-        for hwnd, title, pid, cls, minimized in _top_level(include_minimized)
+        for hwnd, title, pid, cls, minimized in rows
     ]
 
 
@@ -364,19 +371,6 @@ def minimize_window(hwnd: int) -> bool:
         return False
 
 
-def restore_window(hwnd: int) -> bool:
-    """Restore a minimized window."""
-    try:
-        import ctypes
-
-        SW_RESTORE = 9
-        ctypes.windll.user32.ShowWindow(hwnd, SW_RESTORE)
-        ctypes.windll.user32.SetForegroundWindow(hwnd)
-        return True
-    except Exception:
-        return False
-
-
 def maximize_window(hwnd: int) -> bool:
     """Maximize a window."""
     try:
@@ -390,86 +384,11 @@ def maximize_window(hwnd: int) -> bool:
         return False
 
 
-def snap_window(hwnd: int, side: str = "left") -> bool:
-    """Snap a window to the left or right half of the primary monitor work area."""
-    try:
-        import ctypes
-        from ctypes import wintypes
-        import win32gui
-
-        if not hwnd or not win32gui.IsWindow(hwnd):
-            return False
-
-        ctypes.windll.user32.ShowWindow(hwnd, 9)
-
-        work_area = wintypes.RECT()
-        if not ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(work_area), 0):
-            rect = (0, 0, 1920, 1080)
-        else:
-            rect = (work_area.left, work_area.top, work_area.right, work_area.bottom)
-
-        left, top, right, bottom = rect
-        width = right - left
-        height = bottom - top
-        half_width = width // 2
-
-        if side.lower() in ("left", "l"):
-            new_x, new_y, new_w, new_h = left, top, half_width, height
-        else:
-            new_x, new_y, new_w, new_h = left + half_width, top, half_width, height
-
-        win32gui.MoveWindow(hwnd, new_x, new_y, new_w, new_h, True)
-        ctypes.windll.user32.SetForegroundWindow(hwnd)
-        return True
-    except Exception:
-        return False
-
-
 def focus_app(app_name: str) -> bool:
     """Find and bring an app's window to the front."""
     wins = find_windows(app_name)
     if wins:
         return focus_window(wins[0].hwnd)
-    return False
-
-
-def close_app(app_name: str) -> bool:
-    """Find and close an app's window."""
-    wins = find_windows(app_name)
-    if wins:
-        return close_window(wins[0].hwnd)
-    return False
-
-
-def minimize_app(app_name: str) -> bool:
-    """Find and minimize an app's window."""
-    wins = find_windows(app_name)
-    if wins:
-        return minimize_window(wins[0].hwnd)
-    return False
-
-
-def maximize_app(app_name: str) -> bool:
-    """Find and maximize an app's window."""
-    wins = find_windows(app_name)
-    if wins:
-        return maximize_window(wins[0].hwnd)
-    return False
-
-
-def restore_app(app_name: str) -> bool:
-    """Find and restore an app's window."""
-    wins = find_windows(app_name)
-    if wins:
-        return restore_window(wins[0].hwnd)
-    return False
-
-
-def snap_app(app_name: str, side: str = "left") -> bool:
-    """Find and snap an app's window to the left or right side."""
-    wins = find_windows(app_name)
-    if wins:
-        return snap_window(wins[0].hwnd, side=side)
     return False
 
 
@@ -524,6 +443,40 @@ def covered_by_other_program(hwnd: int, limit: int = 400) -> bool:
     except Exception:
         return False
     return False
+
+
+def is_behind(hwnd: int, front: int, limit: int = 400) -> bool:
+    """Whether `front` sits somewhere above `hwnd` in the window order."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        get_window = ctypes.windll.user32.GetWindow
+        get_window.restype = wintypes.HWND
+        above = get_window(wintypes.HWND(hwnd), _GW_HWNDPREV)
+        for _ in range(limit):
+            if not above:
+                return False
+            if int(above) == int(front):
+                return True
+            above = get_window(wintypes.HWND(above), _GW_HWNDPREV)
+    except Exception:
+        pass
+    return False
+
+
+def place_behind(hwnd: int, front: int) -> bool:
+    """Put `hwnd` right under `front`, without focus. Under a normal window
+    this also takes it out of the always-on-top band."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        return bool(ctypes.windll.user32.SetWindowPos(
+            wintypes.HWND(hwnd), wintypes.HWND(front), 0, 0, 0, 0, _SWP_NOSIZE | _SWP_NOMOVE | _SWP_NOACTIVATE,
+        ))
+    except Exception:
+        return False
 
 
 def raise_topmost(hwnd: int) -> bool:

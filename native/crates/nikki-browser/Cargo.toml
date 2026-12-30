@@ -1,0 +1,19 @@
+[package]
+name = "nikki-browser"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Clean-room browser process matching, sensitive-tab filtering, tab scoring, and accessibility wake helpers for Nikki"
+
+[dependencies]
+thiserror = "2.0"
+serde = { version = "1.0", features = ["derive"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+serde_json = "1.0"

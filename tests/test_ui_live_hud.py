@@ -332,8 +332,8 @@ def test_bubble_overlay_double_esc_streaming_and_typed_continuity(monkeypatch):
         assert back_calls == [state]
         assert stop_calls[-1] == (state, "voice_stream")
 
-        # BrowserWorker.submit_typed ignores blank lines and preserves smooth job flow
-        w = bubble_mod.BrowserWorker.__new__(bubble_mod.BrowserWorker)
+        # CommandWorker.submit_typed ignores blank lines and preserves smooth job flow
+        w = bubble_mod.CommandWorker.__new__(bubble_mod.CommandWorker)
         w.bus = bus
         w.state = state
         w._jobs = queue.Queue()

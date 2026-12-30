@@ -160,7 +160,7 @@ def test_ambient_remarks_stay_silent_in_a_meeting(monkeypatch):
 
 
 def _worker(state):
-    w = ui.BrowserWorker.__new__(ui.BrowserWorker)
+    w = ui.CommandWorker.__new__(ui.CommandWorker)
     w.state = state
     w.bus = _Bus()
     return w

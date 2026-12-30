@@ -37,7 +37,7 @@ def _every_offered_tool():
 
 def test_the_server_scan_finds_tools():
     names = _mcp_server_tool_names()
-    assert {"kill_process", "browser_click", "get_git_status", "open_url_in_browser"} <= names
+    assert {"kill_process", "get_git_status", "open_url_in_browser"} <= names
 
 
 def test_every_tool_nikki_can_offer_has_a_spec():
@@ -52,7 +52,9 @@ def test_every_spec_has_a_class_and_a_known_permission():
 
 
 def test_no_spec_names_a_tool_that_no_longer_exists():
-    stale = sorted(set(reg.SPECS) - _every_offered_tool())
+    rules_only = {s.name for s in reg.SPECS.values() if s.adapter == "browser" and not s.schema}
+    assert not rules_only & _every_offered_tool()
+    stale = sorted(set(reg.SPECS) - _every_offered_tool() - rules_only)
     assert not stale, f"remove from nikki/agent/tool_registry.py: {stale}"
 
 

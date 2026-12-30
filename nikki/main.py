@@ -373,6 +373,9 @@ def main() -> None:
 
         ui_splash.step("Waking up her brain…", 30)
         local_brain.start_in_background()
+        from nikki.ai import cli_brain
+
+        cli_brain.prewarm_in_background()
 
         try:
             ui_splash.step("Checking your PC…", 45)
@@ -405,6 +408,12 @@ def main() -> None:
             _stop_local_api(api_server)
             try:
                 local_brain.stop()
+            except Exception:
+                pass
+            try:
+                from nikki.ai import ollama_client
+
+                ollama_client.unload_used_models()
             except Exception:
                 pass
             try:
@@ -503,23 +512,28 @@ def _settle_pending_update() -> dict | None:
 
 
 def _prepare_brain() -> None:
-    """Background: start a local Ollama and pick an installed model. Anything
-    short of ready also goes to data/nikki.log, since pythonw (start_nikki.bat)
-    has no console for the print."""
-    from nikki.ai import ollama_manager
+    """Background: see which brain Nikki can reach. When there is none it also
+    goes to data/nikki.log, since pythonw (start_nikki.bat) has no console."""
+    from nikki.ai import cli_brain, llm, local_brain, ollama_client, request_router
     from nikki.core import app_log
-    status = ollama_manager.prepare_brain()
-    print(f"Nikki: {status}", flush=True)
-    from nikki.ai import request_router
 
+    tools = ollama_client.repick_tools_model()
     if request_router.enabled():
         request_router.warm()
-    if not status.startswith(("brain: Ollama ready", "brain: not using")):
-        app_log.get("brain").warning(status)
-        from nikki.ui import ui_toast
+    url = os.getenv("NIKKI_LLM_BASE_URL", "").strip()
+    ollama_down = ollama_client.is_ollama_url(url) and not ollama_client.is_running(url)
+    if local_brain.enabled() or cli_brain.ready() or (llm.available() and not ollama_down):
+        print(f"Nikki: brain ready to use, tools on {tools or 'the chat brain'}", flush=True)
+        return
+    status = "Ollama isn't running, so there is no brain to talk to" if ollama_down else "no brain is connected"
+    print(f"Nikki: {status}", flush=True)
+    app_log.get("brain").warning(status)
+    from nikki.ui import ui_toast
 
-        ui_toast.post("Nikki is in basic mode", "She still runs her commands. Connect a brain in Nikki Hub, AI Brain.",
-                      "brain", "orange", 8000)
+    ui_toast.post("Nikki is in basic mode",
+                  "Open the Ollama app, or connect another brain in Nikki Hub, AI Brain." if ollama_down
+                  else "She still runs her commands. Connect a brain in Nikki Hub, AI Brain.",
+                  "brain", "orange", 8000)
 
 
 def _run_bootstrapper_if_needed() -> None:

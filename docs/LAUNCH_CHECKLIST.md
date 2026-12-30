@@ -79,7 +79,7 @@ Steps to cut a release:
 > - **Unified Behavior Director:** One state/behavior engine coordinates idle wandering, mood, gaze, and conversation so actions blend instead of firing random timers.
 > - **Privacy by default:** All memory, journals, and profiles stay locally in `data/`. Neural memory recall runs on `onnxruntime`. An LLM brain is optional (supports on-device LiteRT-LM or an API key).
 > - **Accessibility Mode:** Includes a Calibration Wizard, head-cursor steering, 5-point eye-gaze calibration, Large-Target Mode (enlarged UI + injected CSS hit padding), and hands-free voice web browsing.
-> - **Opt-in Browser Agent & Interview Buddy:** Drives Microsoft Edge via Playwright with explicit confirmation gates before submitting, buying, or changing settings.
+> - **Opt-in Browser Agent & Interview Buddy:** Works in the browser you have open, through a Rust engine, with explicit confirmation gates before submitting, buying, or changing settings.
 >
 > Repo: https://github.com/giribabu22/nikki
 > Happy to answer questions about Qt3D character blending, CPU TTS latency, or packaging with PyInstaller.
@@ -109,7 +109,7 @@ Steps to cut a release:
 ### Reddit — r/Python
 
 **Title:**
-> I built Nikki: a 3D desktop companion in Python 3.11 + PySide6 with CPU voice, Playwright browser tasks, and deterministic pytest stubs
+> I built Nikki: a 3D desktop companion in Python 3.11 + PySide6 with CPU voice, Rust-driven browser tasks, and deterministic pytest stubs
 
 **Body:**
 > Sharing **Nikki**, an MIT-licensed desktop companion built in Python 3.11:

@@ -181,7 +181,7 @@ _brain_prep_hook: Callable[[], object] | None = None
 
 
 def set_brain_prep_hook(fn: Callable[[], object] | None) -> None:
-    """Register the deferred brain/Ollama setup callable from ``main.py``."""
+    """Register the deferred brain check from ``main.py``."""
     global _brain_prep_hook
     with _hook_lock:
         _brain_prep_hook = fn

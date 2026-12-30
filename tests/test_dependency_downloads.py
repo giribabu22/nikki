@@ -1,10 +1,9 @@
 import hashlib
-import subprocess
 
 import pytest
 import requests
 
-from nikki.core import browser_install, deps_check, fetch, model_downloader
+from nikki.core import deps_check, fetch, model_downloader
 
 DATA = bytes(range(256)) * 40
 SHA = hashlib.sha256(DATA).hexdigest()
@@ -90,72 +89,11 @@ def test_after_every_retry_fails_the_partial_file_is_kept_for_next_time(monkeypa
     assert (tmp_path / "f.bin.part").stat().st_size > 0
 
 
-def test_chromium_is_left_alone_when_it_is_there(tmp_path):
-    exe = tmp_path / "chrome.exe"
-    exe.write_bytes(b"x")
-    ran = []
-    assert browser_install.ensure_chromium(exe, run=lambda *a, **k: ran.append(a))
-    assert ran == []
-
-
-def test_missing_chromium_is_downloaded_with_playwrights_installer(monkeypatch, tmp_path):
-    exe = tmp_path / "chromium-1148" / "chrome.exe"
-    monkeypatch.setattr(browser_install, "_driver_command", lambda: ["node.exe", "cli.js"])
-    ran = []
-
-    def fake_run(cmd, **kw):
-        ran.append(cmd)
-        exe.parent.mkdir(parents=True)
-        exe.write_bytes(b"x")
-        return subprocess.CompletedProcess(cmd, 0, "", "")
-
-    assert browser_install.ensure_chromium(exe, run=fake_run)
-    assert ran == [["node.exe", "cli.js", "install", "chromium"]]
-
-
-def test_a_failed_chromium_download_says_so(monkeypatch, tmp_path):
-    monkeypatch.setattr(browser_install, "_driver_command", lambda: ["node.exe", "cli.js"])
-    fail = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, "", "Error: download failed")
-    assert not browser_install.ensure_chromium(tmp_path / "chrome.exe", run=fail)
-    ok, msg = browser_install.install_chromium(run=fail)
-    assert not ok and "download failed" in msg
-
-
-def test_the_bundled_browser_is_fetched_before_launch(monkeypatch):
-    from nikki.automation import browser
-
-    ensured, launched = [], []
-
-    class _Chromium:
-        executable_path = "C:/pw/chrome.exe"
-
-        def launch_persistent_context(self, **opts):
-            launched.append(opts)
-            return "ctx"
-
-    pw = type("PW", (), {"chromium": _Chromium()})()
-    monkeypatch.setattr(browser_install, "ensure_chromium", lambda path: ensured.append(path) or True)
-    assert browser._launch(pw, None) == "ctx"
-    assert ensured == ["C:/pw/chrome.exe"]
-    browser._launch(pw, "msedge")
-    assert ensured == ["C:/pw/chrome.exe"] and launched[-1]["channel"] == "msedge"
-
-
-def test_first_run_setup_also_fetches_memory_and_brain():
+def test_first_run_setup_also_fetches_memory():
     keys = [s.key for s in model_downloader.DEFAULT_MODELS]
-    assert keys[:2] == ["stt", "tts"] and {"memory", "brain"} <= set(keys)
+    assert keys[:2] == ["stt", "tts"] and "memory" in keys
     optional = {s.key for s in model_downloader.DEFAULT_MODELS if not s.required}
-    assert {"memory", "brain"} <= optional
-    assert {"memory", "brain"} <= set(model_downloader._DEFAULT_FETCHERS)
-
-
-def test_brain_row_fails_with_the_reason_when_smollm_isnt_ready(monkeypatch):
-    from nikki.ai import smol_brain
-
-    monkeypatch.setattr(smol_brain, "ensure", lambda progress=None: "smollm: couldn't install Ollama (offline)")
-    monkeypatch.setattr(smol_brain, "ready", lambda: False)
-    with pytest.raises(RuntimeError, match="couldn't install Ollama"):
-        model_downloader._default_download_brain(lambda pct, msg: None)
+    assert "memory" in optional and set(keys) == set(model_downloader._DEFAULT_FETCHERS)
 
 
 def test_checker_reports_and_fixes_what_is_missing(monkeypatch):
@@ -188,7 +126,7 @@ def test_every_download_source_is_checked(monkeypatch, network_lookup_permission
     results = deps_check.check_sources(head=lambda url: asked.append(url) or 200)
     assert all(r.status == deps_check.OK for r in results)
     joined = " ".join(asked)
-    for part in ("kokoro-onnx", "faster-whisper", "all-MiniLM-L6-v2", "OllamaSetup.exe", "smollm2", "pypi.org"):
+    for part in ("kokoro-onnx", "faster-whisper", "all-MiniLM-L6-v2", "pypi.org"):
         assert part in joined
     failing = deps_check.check_sources(head=lambda url: 404)
-    assert all(r.status == deps_check.FAIL for r in failing if "Playwright" not in r.name)
+    assert all(r.status == deps_check.FAIL for r in failing)

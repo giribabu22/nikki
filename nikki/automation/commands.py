@@ -26,7 +26,6 @@ from nikki.perception import hand_play
 from nikki.ai.planner import AIPlanner, PlanStep
 from nikki.agent import everyday
 from nikki.ai import request_router, dialogue_classifier_shadow
-from nikki.automation.browser import Browser
 from nikki.core.config import AI_TOOLS, PROJECTS_DIR, OWNER_NAME
 
 _INITIAL_AI_TOOLS = AI_TOOLS
@@ -80,7 +79,6 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
     ]),
     ("Inside Apps (Notepad, Explorer, VS Code)", [
         "what can I click in notepad",
-        "read the address bar in explorer",
         "click save in notepad",
         "type hello into notepad",
         "replace the text in notepad with hello",
@@ -138,7 +136,7 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "turn the volume down and play some jazz",
     ]),
 
-    ("Web Tasks (my own browser)", [
+    ("Web Tasks (in your open browser)", [
         "research <topic> / compare <this> and <that>",
         "go to <site> and <do something> / start a task: <goal>",
         "open the second link / read the other results",
@@ -842,7 +840,7 @@ def _say(state: NikkiState, text: str, emotion: str | None = None, *, reason: st
     """Speak a line. Recording it in the conversation history happens at
     the voice layer (NikkiState.record_spoken), like every other line.
     Through the Orchestrator's speech gateway when state carries one
-    (BrowserWorker wires this); plain tts otherwise, exactly as before."""
+    (CommandWorker wires this); plain tts otherwise, exactly as before."""
     traits = _traits(state)
     orchestrator = getattr(state, "orchestrator", None)
     if orchestrator is not None:
@@ -1811,6 +1809,25 @@ _THREAD_ANSWERS = {
 _REDIRECT_PREFIX = "redirect:"
 
 
+def _needs_local_ok(context: dict[str, Any]) -> bool:
+    from nikki.agent import approvals, tool_registry
+
+    if approvals.answer_channel() != "api":
+        return False
+    if context.get("approval_id"):
+        return approvals.shared().needs_local(context["approval_id"])
+    args = context.get("args") if isinstance(context.get("args"), dict) else {}
+    tool = context.get("pending_mcp_tool")
+    if tool:
+        return tool_registry.tier(tool_registry.spec_for(tool), args) in ("high", "forbidden")
+    if not context.get("pending_intent"):
+        return False
+    intent = REGISTRY.get(context["pending_intent"])
+    if intent is None or intent.explicit_confirmation:
+        return True
+    return tool_registry.tier(tool_registry.intent_spec(intent), args) in ("high", "forbidden")
+
+
 def _resolve_open_thread(spoken_text: str, state: NikkiState) -> bool | str:
     """If Nikki is waiting on an answer (nikki/ai/threads.py), treat this
     utterance as it and return True. One that isn't an answer still closes
@@ -1829,6 +1846,12 @@ def _resolve_open_thread(spoken_text: str, state: NikkiState) -> bool | str:
         _clear_remaining_plan(thread)
         store.finish(thread, "cancelled")
         _say(state, "Okay, never mind.", reason=f"I said that because you cancelled my {thread.kind.replace('_', ' ')} question.")
+        return True
+    if thread.kind == threads.CONFIRM and threads.parse_yes_no(text) is True and _needs_local_ok(thread.context):
+        from nikki.agent import approvals
+
+        store.open(thread.kind, thread.question, thread.context, now=thread.opened_at)
+        _say(state, approvals.NEEDS_LOCAL, reason="I said that because a yes over the API can't approve this one.")
         return True
     with _trace_scope(state, f"I said that because you answered my {thread.kind.replace('_', ' ')} question.", source=f"thread:{thread.kind}"):
         outcome = _THREAD_ANSWERS[thread.kind](spoken_text, text, thread, state)
@@ -1854,7 +1877,7 @@ def _plan_with_tools(
     state: NikkiState,
     prompt: str,
     history_msgs: list[dict],
-    browser: Browser | None = None,
+    browser: Any | None = None,
 ) -> bool:
     """M6: lets the AI act -- play music, set a reminder, open an app, search the web,
     start an interview -- through the intent registry's safety tiers (ai/planner.py)
@@ -2336,7 +2359,7 @@ def _report_offline(state: NikkiState, spoken_text: str | None = None) -> None:
     _say(state, line, reason=reason)
 
 
-def _ai_reply(state: NikkiState, spoken_text: str, conv, tools: bool = True, browser: Browser | None = None) -> bool:
+def _ai_reply(state: NikkiState, spoken_text: str, conv, tools: bool = True, browser: Any | None = None) -> bool:
     """Answer through the model -- acting through safe tools when that's
     what's asked, else just talking -- then let the reflector learn from
     the exchange. False if the model couldn't be reached."""
@@ -2404,7 +2427,7 @@ def _refresh_topic_hint(conv: Any) -> None:
         debug_log.log("stt", action="topic_hint", status="error")
 
 
-def _dispatch_intent(state: NikkiState, spoken_text: str, browser: Browser | None, source: str,
+def _dispatch_intent(state: NikkiState, spoken_text: str, browser: Any | None, source: str,
                      require_confirmation: bool = False):
     if require_confirmation:
         if everyday.enabled():
@@ -2490,7 +2513,7 @@ def _mentions_memory_deletion(text: str) -> bool:
 
 def handle(
     spoken_text: str | None,
-    browser: Browser,
+    browser: Any,
     state: NikkiState,
     source: str = "voice",
     *,
@@ -2513,7 +2536,7 @@ def handle(
         return
 
     if state.muted:
-        if _WAKE_RE.search(text) or _UNMUTE_TOGGLE_RE.match(text):
+        if muted_reply(text) is None:
             _record_user_turn(spoken_text, state)
             state.muted = False
             state.focus_until = None
@@ -2760,6 +2783,11 @@ def _handle_silent_mode(state: NikkiState, text: str) -> bool:
 _MUTED_REMINDER = "I'm on mute right now -- say \"unmute\" or my name and I'm back."
 _MUTED_REMINDER_GAP_S = 30 * 60.0
 _last_muted_reminder = float("-inf")
+
+
+def muted_reply(text: str) -> str | None:
+    low = str(text or "").lower().strip()
+    return None if _WAKE_RE.search(low) or _UNMUTE_TOGGLE_RE.match(low) else _MUTED_REMINDER
 
 
 def _muted_reminder_due() -> bool:

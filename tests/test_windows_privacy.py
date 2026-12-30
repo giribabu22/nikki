@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QPushButton
 
 from nikki.core import permissions, windows_privacy as wp
 
@@ -57,39 +57,23 @@ def isolated(tmp_path, monkeypatch):
     QApplication.instance() or QApplication([])
 
 
-def test_wizard_offers_windows_settings_when_windows_blocks_the_mic(isolated, monkeypatch):
+def test_setup_shows_which_windows_switch_blocks_the_mic(isolated, monkeypatch):
     from nikki.interaction import stt
     from nikki.ui.ui_onboarding import OnboardingWizard
 
     monkeypatch.setattr(stt, "list_microphones", lambda: [])
-    popups, opened = [], []
-
-    def ask(_parent, title, _text, *buttons):
-        popups.append((title, buttons))
-        return True
-
-    wiz = OnboardingWizard(ask=ask, windows_status=lambda d: wp.BLOCKED_DESKTOP_APPS if d == wp.MICROPHONE else wp.ALLOWED,
+    opened = []
+    state = {"mic": wp.BLOCKED_DESKTOP_APPS}
+    wiz = OnboardingWizard(windows_status=lambda d: state["mic"] if d == wp.MICROPHONE else wp.ALLOWED,
                            open_windows_settings=opened.append)
-    wiz._go(1)
-    assert popups[0][0].startswith("Nikki would like to use your microphone")
-    assert popups[1] == ("Windows is blocking the microphone", ("Open Windows Settings", "Later"))
+    wiz._go(wiz.MICROPHONE)
+    assert not wiz._mic_fix.isHidden() and "desktop apps" in wiz._mic_fix.sub.text()
+    assert opened == []
+    wiz._mic_fix.findChildren(QPushButton)[0].click()
     assert opened == [wp.MICROPHONE]
-    assert not wiz._mic_win_row[1].isHidden()
-    assert "desktop apps" in wiz._mic_win_row[0].text()
-    wiz.deleteLater()
-
-
-def test_wizard_stays_quiet_when_windows_allows(isolated, monkeypatch):
-    from nikki.interaction import stt
-    from nikki.ui.ui_onboarding import OnboardingWizard
-
-    monkeypatch.setattr(stt, "list_microphones", lambda: [])
-    popups = []
-    wiz = OnboardingWizard(ask=lambda _p, title, *_r: popups.append(title) or True,
-                           windows_status=lambda _d: wp.ALLOWED, open_windows_settings=lambda _d: pytest.fail("opened"))
-    wiz._go(1)
-    assert len(popups) == 1
-    assert wiz._mic_win_row[1].isHidden()
+    state["mic"] = wp.ALLOWED
+    wiz._refresh_live()
+    assert wiz._mic_fix.isHidden()
     wiz.deleteLater()
 
 

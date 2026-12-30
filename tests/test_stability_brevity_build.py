@@ -190,7 +190,7 @@ def test_safe_mcp_read_file_and_security_gates(tmp_path, monkeypatch):
 def test_typed_command_never_opens_mic_and_clears_pending_question(monkeypatch):
     from nikki.ui import bubble as ui
 
-    w = ui.BrowserWorker.__new__(ui.BrowserWorker)
+    w = ui.CommandWorker.__new__(ui.CommandWorker)
     w.state = SimpleNamespace(muted=False)
     w.bus = SimpleNamespace(publish=lambda *_a, **_k: None)
     w._in_conversation = False
@@ -203,12 +203,12 @@ def test_typed_command_never_opens_mic_and_clears_pending_question(monkeypatch):
     w._needs_reauth = lambda: False
     w._listen_once = lambda timeout=0: listens.append(timeout) or "accidental mic noise"
 
-    def _respond_with_q(phrase, browser):
+    def _respond_with_q(phrase):
         w._question_pending = True
 
     w._respond = _respond_with_q
     w._current_command_typed = True
-    w._run_command(browser=None, phrase="why?")
+    w._run_command(phrase="why?")
 
     assert listens == []
     assert w._question_pending is False
@@ -426,6 +426,3 @@ def test_distress_detection_and_emotion_fallback(monkeypatch):
     state.muted = False
     commands.handle("I can't do this anymore", browser=None, state=state, source="typed")
     assert spoken and "14416" in spoken[-1]
-
-
-

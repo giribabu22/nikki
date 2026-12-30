@@ -133,7 +133,7 @@ def test_planner_web_commands_are_not_taken(run):
 ])
 def test_youtube_plays_what_was_asked(monkeypatch, text, query, network_lookup_permission):
     got = []
-    monkeypatch.setattr(web_actions, "open_youtube_search", lambda browser, q: got.append(q))
+    monkeypatch.setattr(web_actions, "open_youtube_search", lambda q: got.append(q))
     monkeypatch.setattr(commands, "_action_done", lambda *a, **k: None)
     intent, info = REGISTRY.match(text)
     assert intent.name == "YOUTUBE_SEARCH"
@@ -147,12 +147,15 @@ def test_youtube_plays_what_was_asked(monkeypatch, text, query, network_lookup_p
     ("open the website python.org", "https://python.org"),
     ("go to https://example.com/page", "https://example.com/page"),
 ])
-def test_open_website_opens_the_address_that_was_said(monkeypatch, text, url):
+@pytest.mark.parametrize("engine_here", [True, False])
+def test_open_website_opens_the_address_that_was_said(monkeypatch, text, url, engine_here):
     opened = []
+    monkeypatch.setattr(web_actions, "in_open_browser", lambda: engine_here)
+    monkeypatch.setattr(web_actions, "_open", lambda address, said="": opened.append(address) or address)
     monkeypatch.setattr(command_intents.info.webbrowser, "open", opened.append)
     monkeypatch.setattr(command_intents.info.tts, "say", lambda *a, **k: None)
     monkeypatch.setattr(commands, "_action_done", lambda *a, **k: None)
     intent, info = REGISTRY.match(text)
     assert intent.name == "OPEN_WEBSITE"
-    intent.handler(SimpleNamespace(accessibility=None), text, match_info=info, browser=None)
+    intent.handler(SimpleNamespace(accessibility=None), text, match_info=info)
     assert opened == [url]

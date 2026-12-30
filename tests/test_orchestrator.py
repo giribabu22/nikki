@@ -213,7 +213,7 @@ def test_perform_forwards_to_tts_perform(monkeypatch):
 
 
 def test_bubbles_own_lines_go_through_the_gateway(monkeypatch):
-    """BrowserWorker._reverify, _listen_and_respond etc. now call
+    """CommandWorker._reverify, _listen_and_respond etc. now call
     self.orchestrator.say/perform instead of tts directly -- every line it
     speaks still reaches the trace exactly as before (the said-listener
     hook is unchanged), confirming the migration changed the door, not the

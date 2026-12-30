@@ -243,5 +243,5 @@ def migrate_env_key(env_path: Path | None = None, path: Path | None = None, name
         log.warning("%s was encrypted but %s could not be updated (%s); it stays there too",
                     name, env_path.name, type(exc).__name__)
         return False
-    log.info("Moved %s from %s into the encrypted store", name, env_path.name)
+    log.warning("Moved %s from %s into the encrypted store", name, env_path.name)
     return True

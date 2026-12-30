@@ -100,6 +100,7 @@ def test_r5_balanced_profile_warms_at_startup_and_reports_failures_honestly(monk
 
 
 def test_r5_high_profile_startup_warm_never_unloads_another_model(monkeypatch, ollama):
+    monkeypatch.setattr(resources, "available_ram_gb", lambda: 6.0)
     _use_profile(monkeypatch, "high")
     job = _finished(rr.warm())
     assert job.ok is True and ollama["posts"][-1][1]["keep_alive"] == "5m"

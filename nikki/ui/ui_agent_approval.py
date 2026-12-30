@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QFrame, QGridLayout, QHBoxL
 
 from nikki.ui import ui_material as mat
 
-_LABELS = {"site": "Site", "action": "Action", "element": "On", "value": "Value", "sends to": "Sends to", "file": "File"}
+_LABELS = {"site": "Site", "app": "App", "window": "Window", "action": "Action", "element": "On", "value": "Value", "sends to": "Sends to", "file": "File"}
 
 
 class AgentApprovalDialog(QDialog):
@@ -81,7 +81,14 @@ class AgentApprovalDialog(QDialog):
             self.rows[key] = v
         root.addWidget(card)
 
-        hint = QLabel("You can also say yes or no. Look at the browser window first if you want.")
+        where = "app window" if "app" in dict(self.req.details) else "browser window"
+        scope_note = ""
+        low_summary = str(self.req.summary).lower()
+        if "all drawing steps" in low_summary:
+            scope_note = " Covers safe drawing steps in this window only — saving, closing, and deleting still ask."
+        elif "safe actions for" in low_summary:
+            scope_note = " Covers safe actions for this task only — saving, closing, deleting, paying, and submitting still ask."
+        hint = QLabel(f"You can also say yes or no. Look at the {where} first if you want.{scope_note}")
         hint.setObjectName("hint")
         hint.setWordWrap(True)
         root.addWidget(hint)

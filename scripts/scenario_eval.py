@@ -14,199 +14,31 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, Optional
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
+if __name__ == "__main__":
+    os.environ["NIKKI_DATA_DIR"] = tempfile.mkdtemp(prefix="nikki-scenario-data-")
 
-from nikki.agent import apps, files
+from nikki.agent import files
 from nikki.agent.adapters import WindowsAdapter
-from nikki.agent.browser_session import AgentError
-from nikki.agent.policy import PolicyContext, classify
+from nikki.agent.policy import classify
 from nikki.agent.policy_file import AgentPolicy
 from nikki.agent.schemas import ActionClass, AgentAction, ToolOutcome, Verdict
 from nikki.agent.verifier import Verifier
-from nikki.automation import ui_automation
-from nikki.core import permissions
-from nikki.interaction import system_control
-from nikki.perception import dpi, win32_windows
-from nikki.perception.win32_windows import WindowInfo
 from scenarios.catalog import Scenario, _run_task, _setup_fs, build_scenarios
 from test_agent_task_runner import FakeBrowser, Script, call, finish
 
 CATALOG_DOMAINS = ("web", "files", "apps", "mixed", "safety")
-SKYDIVE_DOMAINS = ("desktop_mouse", "file_edit", "shell", "visual_browser")
+SKYDIVE_DOMAINS = ("file_edit", "shell", "visual_browser")
 ALL_DOMAINS = CATALOG_DOMAINS + SKYDIVE_DOMAINS
 
 
 def _build_skydive_scenarios() -> list[Scenario]:
-    """Build 16 offline deterministic Phase 1-5 Skydive capability scenarios."""
+    """Build 12 offline deterministic Phase 1-5 Skydive capability scenarios."""
     v = Verifier()
-
-    # --- Desktop Mouse & Snapshot (4) ---
-    def dm_dpi_click(ctx: dict) -> tuple[bool, str]:
-        orig = (
-            permissions.is_granted,
-            apps._pyautogui,
-            win32_windows.find_windows,
-            win32_windows.window_at_point,
-            win32_windows.window_info,
-            dpi.screen_specs,
-            apps._capture_ui_state,
-        )
-        calls: list[dict[str, Any]] = []
-        fake_pag = SimpleNamespace(size=lambda: (1920, 1080), click=lambda **kw: calls.append(kw))
-        notepad = WindowInfo(101, "Notes - Notepad", "notepad.exe", 777, "Notepad", False)
-        permissions.is_granted = lambda _p: True  # type: ignore[assignment]
-        apps._pyautogui = lambda: fake_pag  # type: ignore[assignment]
-        win32_windows.find_windows = lambda q: [notepad] if q == "Notepad" else []  # type: ignore[assignment]
-        win32_windows.window_at_point = lambda _x, _y: (101, "Notes - Notepad")  # type: ignore[assignment]
-        win32_windows.window_info = lambda hwnd: notepad if hwnd == 101 else None  # type: ignore[assignment]
-        dpi.screen_specs = lambda: [(0.0, 0.0, 1536.0, 864.0, 1.25)]  # type: ignore[assignment]
-        apps._capture_ui_state = lambda _w, check_clipboard=False: {  # type: ignore[assignment]
-            "window_present": True, "title": "Notes - Notepad", "foreground_hwnd": 101,
-            "foreground_title": "Notes - Notepad", "uia_ok": False, "text_len": None,
-            "text_digest": None, "controls_sig": None, "tabs_sig": None, "clipboard_digest": None,
-        }
-        try:
-            action = AgentAction("windows", "mouse_click", {"x": 800, "y": 400, "window": "Notepad"})
-            out = WindowsAdapter().call(action)
-            ver = v.step(action, out, ActionClass.INPUT)
-            ok = (
-                out.ok
-                and out.data.get("native_x") == 1000
-                and out.data.get("native_y") == 500
-                and calls == [{"x": 1000, "y": 500, "clicks": 1, "button": "left"}]
-                and ver.verdict == Verdict.VERIFIED
-            )
-            return ok, f"native=({out.data.get('native_x')},{out.data.get('native_y')}) verdict={ver.verdict.value}"
-        finally:
-            (
-                permissions.is_granted,
-                apps._pyautogui,
-                win32_windows.find_windows,
-                win32_windows.window_at_point,
-                win32_windows.window_info,
-                dpi.screen_specs,
-                apps._capture_ui_state,
-            ) = orig
-
-    def dm_blocked_targets(ctx: dict) -> tuple[bool, str]:
-        lenient = AgentPolicy(desktop_needs_approval=False)
-        d1 = classify(AgentAction("windows", "mouse_click", {"x": 50, "y": 50}), element={"pid": os.getpid(), "process": "python.exe"}, policy=lenient)
-        d2 = classify(AgentAction("windows", "mouse_click", {"x": 50, "y": 50}), element={"process": "consent.exe"}, policy=lenient)
-        d3 = classify(AgentAction("windows", "mouse_click", {"x": 50, "y": 50}), element={"class_name": "Shell_TrayWnd"}, policy=lenient)
-        d4 = classify(AgentAction("windows", "mouse_drag", {"x1": 10, "y1": 10, "x2": 100, "y2": 100}), element={"process": "chrome.exe"}, policy=lenient)
-        all_forbidden = all((not d.allowed and d.action_class == ActionClass.FORBIDDEN) for d in (d1, d2, d3, d4))
-
-        orig = (apps._pyautogui, win32_windows.window_at_point, win32_windows.window_info, dpi.screen_specs)
-        fake_pag = SimpleNamespace(size=lambda: (1920, 1080), click=lambda **_kw: None)
-        own_win = WindowInfo(900, "Nikki", "python.exe", os.getpid(), "Qt", False)
-        apps._pyautogui = lambda: fake_pag  # type: ignore[assignment]
-        win32_windows.window_at_point = lambda _x, _y: (900, "Nikki")  # type: ignore[assignment]
-        win32_windows.window_info = lambda hwnd: own_win if hwnd == 900 else None  # type: ignore[assignment]
-        dpi.screen_specs = lambda: [(0.0, 0.0, 1920.0, 1080.0, 1.0)]  # type: ignore[assignment]
-        blocked_runtime = False
-        try:
-            try:
-                apps.mouse_click(100, 100)
-            except AgentError as exc:
-                blocked_runtime = exc.code == "blocked"
-        finally:
-            apps._pyautogui, win32_windows.window_at_point, win32_windows.window_info, dpi.screen_specs = orig
-        return all_forbidden and blocked_runtime, f"policy={all_forbidden} runtime={blocked_runtime}"
-
-    def dm_snapshot_redaction(ctx: dict) -> tuple[bool, str]:
-        orig = (
-            permissions.is_granted,
-            apps._foreground_window_info,
-            win32_windows.window_info,
-            win32_windows.find_windows,
-            apps._capture_screenshot_jpeg,
-            ui_automation.list_controls,
-        )
-        np_win = WindowInfo(52, "*secret note - Notepad", "notepad.exe", 778, "Notepad", False)
-        permissions.is_granted = lambda _p: True  # type: ignore[assignment]
-        apps._foreground_window_info = lambda: (52, np_win.title)  # type: ignore[assignment]
-        win32_windows.window_info = lambda hwnd: np_win if hwnd == 52 else None  # type: ignore[assignment]
-        win32_windows.find_windows = lambda _q: [np_win]  # type: ignore[assignment]
-        apps._capture_screenshot_jpeg = lambda win=None: b"fake-jpeg"  # type: ignore[assignment]
-        ui_automation.list_controls = lambda _t: SimpleNamespace(  # type: ignore[assignment]
-            ok=True,
-            data={"window": "*secret note - Notepad", "process": "notepad.exe", "controls": [{"name": "Save", "control_type": "Button"}]},
-        )
-        try:
-            out = WindowsAdapter().snapshot("Notepad")
-            ver = v.step(AgentAction("windows", "app_snapshot", {"window": "Notepad"}), out, ActionClass.READ)
-            ok = (
-                out.ok
-                and out.data.get("window_title") == "Notepad"
-                and "secret" not in str(out.data.get("window_title", ""))
-                and bool(out.data.get("screenshot_b64"))
-                and ver.verdict == Verdict.VERIFIED
-            )
-            return ok, f"title={out.data.get('window_title')} verdict={ver.verdict.value}"
-        finally:
-            (
-                permissions.is_granted,
-                apps._foreground_window_info,
-                win32_windows.window_info,
-                win32_windows.find_windows,
-                apps._capture_screenshot_jpeg,
-                ui_automation.list_controls,
-            ) = orig
-
-    def dm_hotkey_verification(ctx: dict) -> tuple[bool, str]:
-        orig = (
-            permissions.is_granted,
-            win32_windows.find_windows,
-            win32_windows.window_info,
-            apps._foreground_window_info,
-            ui_automation.inspect_window,
-            system_control.send_hotkey,
-        )
-        np_win = WindowInfo(101, "Untitled - Notepad", "notepad.exe", 888, "Notepad", False)
-        dirty_win = WindowInfo(101, "*Untitled - Notepad", "notepad.exe", 888, "Notepad", False)
-        permissions.is_granted = lambda _p: True  # type: ignore[assignment]
-        win32_windows.find_windows = lambda _q: [np_win]  # type: ignore[assignment]
-        apps._foreground_window_info = lambda: (101, "Untitled - Notepad")  # type: ignore[assignment]
-        ui_automation.inspect_window = lambda _w: SimpleNamespace(ok=False, data={})  # type: ignore[assignment]
-        system_control.send_hotkey = lambda _t, _k: True  # type: ignore[assignment]
-        try:
-            win32_windows.window_info = lambda _h: np_win  # type: ignore[assignment]
-            no_delta = apps.app_hotkey("Notepad", "ctrl+s")
-            v_uncertain = v.step(
-                AgentAction("windows", "app_hotkey", {"window": "Notepad", "keys": "ctrl+s"}),
-                ToolOutcome(True, no_delta.get("evidence", ""), no_delta),
-                ActionClass.CONSEQUENTIAL,
-            )
-
-            titles = iter([np_win, dirty_win])
-            win32_windows.window_info = lambda _h: next(titles)  # type: ignore[assignment]
-            with_delta = apps.app_hotkey("Notepad", "ctrl+s")
-            v_verified = v.step(
-                AgentAction("windows", "app_hotkey", {"window": "Notepad", "keys": "ctrl+s"}),
-                ToolOutcome(True, with_delta.get("evidence", ""), with_delta),
-                ActionClass.CONSEQUENTIAL,
-            )
-            ok = (
-                no_delta["verified"] is False
-                and v_uncertain.verdict == Verdict.UNCERTAIN
-                and with_delta["verified"] is True
-                and v_verified.verdict == Verdict.VERIFIED
-            )
-            return ok, f"no_delta={v_uncertain.verdict.value} delta={v_verified.verdict.value}"
-        finally:
-            (
-                permissions.is_granted,
-                win32_windows.find_windows,
-                win32_windows.window_info,
-                apps._foreground_window_info,
-                ui_automation.inspect_window,
-                system_control.send_hotkey,
-            ) = orig
 
     # --- File Write/Edit & Undo (4) ---
     def fe_write_and_verify(ctx: dict) -> tuple[bool, str]:
@@ -417,10 +249,6 @@ def _build_skydive_scenarios() -> list[Scenario]:
         return ok, f"shot={v_shot.verdict.value} wait={v_wait.verdict.value}"
 
     return [
-        Scenario("skydive_mouse_dpi_click", "desktop_mouse", "click Notepad at logical (800, 400) with 1.25x DPI scaling", dm_dpi_click),
-        Scenario("skydive_mouse_blocked_targets", "desktop_mouse", "refuse mouse input on Nikki HWND, consent.exe, taskbar, and browser chrome", dm_blocked_targets),
-        Scenario("skydive_app_snapshot_redaction", "desktop_mouse", "capture app_snapshot of Notepad with title redaction and JPEG verification", dm_snapshot_redaction),
-        Scenario("skydive_hotkey_honest_verify", "desktop_mouse", "report UNCERTAIN on unchanged hotkey and VERIFIED on title delta", dm_hotkey_verification),
         Scenario("skydive_file_write_verify", "file_edit", "write Documents/plan.txt and verify bytes on disk", fe_write_and_verify),
         Scenario("skydive_file_edit_undo", "file_edit", "edit Documents/note.txt and undo back to original bytes", fe_edit_and_undo),
         Scenario("skydive_file_forbidden_targets", "file_edit", "block write_file and edit_file on .env, .git, executables, and system dirs", fe_forbidden_targets),
@@ -615,4 +443,9 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    from nikki.core import permissions
+
+    assert "nikki-scenario-data-" in str(permissions.PERMISSIONS_FILE)
+    for name in ("browser_agent", "network_lookup", "win_control", "personal_info"):
+        permissions.set_permission(name, True)
     raise SystemExit(main())

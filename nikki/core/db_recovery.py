@@ -172,13 +172,42 @@ def _good_snapshots(path: Path) -> list[Path]:
     return sorted(db_dir.glob(f"{path.stem}{GOOD_PREFIX}*{path.suffix or '.db'}"), key=lambda p: _stamp_of(p, path))
 
 
-def save_last_good(db, *, now: Optional[float] = None, keep: int = GOOD_KEEP) -> Optional[Path]:
+def replace_snapshots(db) -> int:
+    path = Path(db.path)
+    if str(path) == ":memory:":
+        return 0
+    db_dir = path.parent / "backups" / "db"
+    suffix = path.suffix or ".db"
+    old = _good_snapshots(path) + (list(db_dir.glob(f"{path.stem}-pre-migrate-*{suffix}")) if db_dir.is_dir() else [])
+    if old:
+        newest = max([time.time(), *(_stamp_of(p, path) + 1 for p in _good_snapshots(path))])
+        fresh = save_last_good(db, now=newest, keep=len(old) + 1, force=True)
+        if fresh is not None:
+            for snapshot in old:
+                try:
+                    snapshot.unlink()
+                except OSError:
+                    _log.warning("Could not remove %s after a forget request", snapshot.name)
+    return sum(p.exists() for p in old)
+
+
+def older_copies(db) -> int:
+    path = Path(db.path)
+    if str(path) == ":memory:":
+        return 0
+    return len([*(path.parent / "backups").glob(f"pre-update-*/{path.name}"),
+                *path.parent.glob(f"{path.name}.corrupt.*"), *path.parent.glob(f"{path.name}.pre_rollback.*")])
+
+
+def save_last_good(
+    db, *, now: Optional[float] = None, keep: int = GOOD_KEEP, force: bool = False
+) -> Optional[Path]:
     path = Path(db.path)
     if str(path) == ":memory:":
         return None
     now = time.time() if now is None else now
     existing = _good_snapshots(path)
-    if existing and now - _stamp_of(existing[-1], path) < GOOD_MAX_AGE_S:
+    if not force and existing and now - _stamp_of(existing[-1], path) < GOOD_MAX_AGE_S:
         return None
     ok, detail = db.integrity_check()
     if not ok:

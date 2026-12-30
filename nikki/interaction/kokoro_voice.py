@@ -132,16 +132,34 @@ def download_size_mb(which: str | None = None) -> int:
     return MODEL_FILES[which or variant()].size_mb + VOICES_FILE.size_mb
 
 
+_download_lock = threading.Lock()
+_download_state = (0, 0)
+
+
 def download(
     progress_cb: Callable[[int, str], None] | None = None,
     which: str | None = None,
     model_dir: Path | None = None,
     fetch: Callable[[str], Iterable[bytes]] | None = None,
+    on_bytes: Callable[[int, int], None] | None = None,
 ) -> None:
     """Fetch whichever model files are missing, each verified against its
     pinned SHA-256 before it replaces anything. Over HTTP a dropped
     connection is retried and resumed; a file that fails the check is
-    deleted and KokoroUnavailable raised. `fetch` swaps in a chunk source."""
+    deleted and KokoroUnavailable raised. `fetch` swaps in a chunk source.
+    Only one download runs at a time; a second caller waits and reports the
+    first one's bytes through on_bytes(done, total)."""
+    while not _download_lock.acquire(timeout=0.25):
+        if on_bytes is not None and _download_state[1]:
+            on_bytes(*_download_state)
+    try:
+        _download_missing(progress_cb, which, model_dir, fetch, on_bytes)
+    finally:
+        _download_lock.release()
+
+
+def _download_missing(progress_cb, which, model_dir, fetch, on_bytes) -> None:
+    global _download_state
     from nikki.core.fetch import DownloadError, download_file
 
     target_dir = model_dir or MODEL_DIR
@@ -154,8 +172,12 @@ def download(
     before = 0
     for spec in missing:
         def _progress(done: int, _total: int, base: int = before) -> None:
+            global _download_state
+            got = base + done
+            _download_state = (min(got, total), total)
+            if on_bytes is not None:
+                on_bytes(min(got, total), total)
             if progress_cb is not None:
-                got = base + done
                 pct = min(99, int(100 * got / max(total, 1)))
                 progress_cb(pct, f"Downloading Nikki's voice ({got // 2**20} of {total // 2**20} MB)")
 

@@ -4,17 +4,18 @@ import logging
 import os
 import threading
 
-from PySide6.QtCore import QEasingCurve, QObject, QPropertyAnimation, Qt, Signal
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
-    QGraphicsOpacityEffect,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -23,7 +24,7 @@ from nikki.core import permissions, windows_privacy
 from nikki.ui import ui_logo
 from nikki.ui.ui_material import M, IconBadge, glyph_icon
 from nikki.ui.ui_polish import strip_emoji
-from nikki.ui.ui_rows import LinkRow, StatusCard, group, section
+from nikki.ui.ui_rows import LinkRow, StatusCard, group, section, set_pos
 
 HOME_INDEX = 5
 TASKS_INDEX = 6
@@ -101,14 +102,21 @@ def speaker_state() -> tuple[str, str, str]:
     return OK, f"Plays on {name}.", "test"
 
 
+def _friendly_name(name: str) -> str:
+    cleaned = " ".join((name or "").strip().split())
+    if not cleaned:
+        return "there"
+    return " ".join(part[:1].upper() + part[1:] for part in cleaned.split(" "))
+
+
 def brain_card(state: str, line: str) -> tuple[str, str, str]:
     from nikki.ui import ui_onboarding
 
     if state == ui_onboarding.BRAIN_READY:
-        return OK, "Connected. Nikki can chat about anything.", "brain"
+        return OK, line or "Ready — Nikki can chat about anything.", "brain"
     if state == ui_onboarding.BRAIN_LOADING:
-        return WARN, "Starting up. Basic mode until it's ready.", "brain"
-    return WARN, "Basic mode: commands work, free chat doesn't.", "brain"
+        return WARN, "Warming up — basic commands already work.", "brain"
+    return WARN, line or "Basic mode — commands work. Add an AI for free chat.", "brain"
 
 
 _ACTION_LABELS = {
@@ -144,18 +152,22 @@ class LazyPage(QWidget):
         if self.page is None:
             from nikki.ui import ui_polish
 
+            self.setUpdatesEnabled(False)
             try:
-                page = self._build()
-            except Exception as exc:
-                logging.getLogger(__name__).exception("Hub page failed to build")
-                page = self._error_page(exc)
-            page = page if page is not None else self._error_page(RuntimeError("This page returned no content."))
-            ui_polish.fix_texts(page)
-            if self._tighten:
-                _tighten(page)
-            self.page = page
-            self.layout().addWidget(page)
-            page.show()
+                try:
+                    page = self._build()
+                except Exception as exc:
+                    logging.getLogger(__name__).exception("Hub page failed to build")
+                    page = self._error_page(exc)
+                page = page if page is not None else self._error_page(RuntimeError("This page returned no content."))
+                ui_polish.fix_texts(page)
+                if self._tighten:
+                    _tighten(page)
+                self.page = page
+                self.layout().addWidget(page)
+                page.show()
+            finally:
+                self.setUpdatesEnabled(True)
         return self.page
 
     def _error_page(self, error: Exception) -> QWidget:
@@ -197,7 +209,7 @@ def built(win, index: int) -> QWidget | None:
     return widget.page if isinstance(widget, LazyPage) else widget
 
 
-def _build_home(win) -> QWidget:
+def _build_home(win, *, has_tasks: bool = True) -> QWidget:
     from nikki.core import config
 
     page = QWidget()
@@ -209,26 +221,25 @@ def _build_home(win) -> QWidget:
     body = QWidget()
     layout = QVBoxLayout(body)
     layout.setContentsMargins(0, 0, 10, 16)
-    layout.setSpacing(12)
+    layout.setSpacing(8)
 
     hero = QFrame()
     hero.setObjectName("heroCard")
     hl = QHBoxLayout(hero)
-    hl.setContentsMargins(32, 28, 32, 28)
+    hl.setContentsMargins(28, 20, 28, 20)
     hl.setSpacing(24)
     text_col = QVBoxLayout()
-    text_col.setSpacing(6)
-    hi = QLabel(f"Hi {config.OWNER_NAME}")
+    text_col.setSpacing(4)
+    hi = QLabel(f"Hi {_friendly_name(config.OWNER_NAME)}")
     hi.setObjectName("heroTitle")
     text_col.addWidget(hi)
-    sub = QLabel("Click Nikki on your desktop or press Talk. "
-                 "Anything marked “Needs a click” below is one button away from working.")
+    sub = QLabel("Click Nikki on your desktop or tap Talk — anything marked “Needs a click” is just one step away.")
     sub.setObjectName("heroSub")
     sub.setWordWrap(True)
     text_col.addWidget(sub)
     hl.addLayout(text_col, 1)
     btn_col = QVBoxLayout()
-    btn_col.setSpacing(10)
+    btn_col.setSpacing(8)
     talk = QPushButton("Talk to Nikki")
     talk.setIcon(glyph_icon("mic", M["on_primary"], 18))
     talk.setProperty("variant", "primary")
@@ -236,7 +247,7 @@ def _build_home(win) -> QWidget:
     talk.clicked.connect(win._trigger_voice_talk)
     btn_col.addWidget(talk)
     type_btn = QPushButton("Type a message")
-    type_btn.setIcon(glyph_icon("keyboard", M["on_pc"], 18))
+    type_btn.setIcon(glyph_icon("keyboard", "#ffffff", 18))
     type_btn.setProperty("variant", "hero")
     type_btn.setCursor(Qt.PointingHandCursor)
     type_btn.clicked.connect(lambda: win.tabs.setCurrentIndex(0))
@@ -255,11 +266,11 @@ def _build_home(win) -> QWidget:
     win._home_message_input.returnPressed.connect(quick_send.click)
     quick_row.addWidget(win._home_message_input, 1)
     quick_row.addWidget(quick_send)
-    text_col.addSpacing(8)
+    text_col.addSpacing(6)
     text_col.addLayout(quick_row)
     layout.addWidget(hero)
 
-    layout.addSpacing(12)
+    layout.addSpacing(8)
     layout.addWidget(section("Is everything working?"))
     win._home_cards = {
         "mic": StatusCard("mic", "green", "Microphone"),
@@ -271,11 +282,52 @@ def _build_home(win) -> QWidget:
         card.button.clicked.connect(lambda _=False, k=key: _run_action(win, k))
     layout.addLayout(group(list(win._home_cards.values())))
 
+    layout.addSpacing(8)
+    layout.addWidget(section("Quick actions"))
+    quick_items: list[tuple[str, str, str, str, object]] = []
+    if has_tasks:
+        quick_items.append((
+            "tasks", "orange", "Voice & desktop controls",
+            "Ask Nikki to do tasks on your PC and watch each step",
+            lambda: win.tabs.setCurrentIndex(TASKS_INDEX),
+        ))
+    quick_items.append((
+        "brain", "pink", "AI providers & sign-ins",
+        "Connect Gemini, ChatGPT, Claude, or a free private AI",
+        lambda: win.tabs.setCurrentIndex(2),
+    ))
+    reopen_live_bar = getattr(win, "_reopen_live_bar", None)
+    if callable(reopen_live_bar):
+        quick_items.append((
+            "window", "blue", "Live control bar",
+            "Show the small floating control bar on your screen",
+            reopen_live_bar,
+        ))
+    quick_items.append((
+        "flash", "teal", "Things you can ask Nikki",
+        "Try ready-made requests for apps, web, and daily tasks",
+        lambda: win.tabs.setCurrentIndex(4),
+    ))
+    quick_grid = QGridLayout()
+    quick_grid.setContentsMargins(0, 0, 0, 0)
+    quick_grid.setHorizontalSpacing(10)
+    quick_grid.setVerticalSpacing(10)
+    quick_grid.setColumnStretch(0, 1)
+    quick_grid.setColumnStretch(1, 1)
+    total_quick = len(quick_items)
+    for idx, (icon, tone, title, sub_text, slot) in enumerate(quick_items):
+        row = LinkRow(icon, tone, title, sub_text)
+        set_pos(row, 0, 1)
+        row.clicked.connect(slot)
+        span = 2 if idx == total_quick - 1 and total_quick % 2 == 1 else 1
+        quick_grid.addWidget(row, idx // 2, idx % 2, 1, span)
+    layout.addLayout(quick_grid)
+
     layout.addSpacing(12)
     layout.addWidget(section("More"))
     links = []
     for icon, tone, title, sub_text, slot in (
-        ("restart", "purple", "Run the setup again", "Mic, speaker, camera and access, step by step",
+        ("restart", "purple", "Run the setup again", "Permissions, microphone and downloads, step by step",
          win.run_onboarding),
         ("star", "orange", "New in Nikki", "Several steps at once, windows and tabs, plans, learning: try each in one click",
          lambda: win.tabs.setCurrentIndex(4)),
@@ -337,6 +389,11 @@ def _show(win, key: str, state: tuple[str, str, str]) -> None:
     card.show_state(level, text, _ACTION_LABELS.get((key, action), "Open"), _CHIPS.get(level, ""))
 
 
+def _on_home_brain_checked(win, state: str, line: str) -> None:
+    win._home_brain_busy = False
+    _show(win, "brain", brain_card(state, line))
+
+
 def refresh_home(win) -> None:
     if not hasattr(win, "_home_cards"):
         return
@@ -345,6 +402,9 @@ def refresh_home(win) -> None:
     _show(win, "camera", camera_state())
     if os.environ.get("PYTEST_CURRENT_TEST"):
         return
+    if getattr(win, "_home_brain_busy", False):
+        return
+    win._home_brain_busy = True
 
     def run() -> None:
         from nikki.ui import ui_onboarding
@@ -353,9 +413,16 @@ def refresh_home(win) -> None:
             state, line = ui_onboarding.brain_state()
         except Exception:
             state, line = ui_onboarding.BRAIN_NONE, ""
-        win._shell_signals.brain_checked.emit(state, line)
+        try:
+            win._shell_signals.brain_checked.emit(state, line)
+        except Exception:
+            win._home_brain_busy = False
 
-    threading.Thread(target=run, name="hub-home-brain", daemon=True).start()
+    try:
+        threading.Thread(target=run, name="hub-home-brain", daemon=True).start()
+    except Exception:
+        win._home_brain_busy = False
+        raise
 
 
 class _NavItem(QPushButton):
@@ -364,14 +431,15 @@ class _NavItem(QPushButton):
         self.setProperty("nav", "true")
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedHeight(36)
+        self.setFixedHeight(32)
+        self.setStyleSheet('QPushButton[nav="true"] { min-height: 32px; max-height: 32px; border-radius: 12px; }')
         self.setAccessibleName(label)
         self.setAccessibleDescription(description)
         self.setToolTip(description)
         row = QHBoxLayout(self)
-        row.setContentsMargins(6, 2, 14, 2)
-        row.setSpacing(12)
-        row.addWidget(IconBadge(icon, tone, 28))
+        row.setContentsMargins(6, 2, 10, 2)
+        row.setSpacing(10)
+        row.addWidget(IconBadge(icon, tone, 24))
         self.label = QLabel(label)
         self.label.setAttribute(Qt.WA_TransparentForMouseEvents)
         row.addWidget(self.label, 1)
@@ -379,7 +447,7 @@ class _NavItem(QPushButton):
         self._mark(False)
 
     def _mark(self, on: bool) -> None:
-        self.label.setStyleSheet(f"font-size: 15px; font-weight: {700 if on else 500}; "
+        self.label.setStyleSheet(f"font-size: 14px; font-weight: {700 if on else 500}; "
                                  f"color: {M['on_sc'] if on else M['onv']};")
 
 
@@ -404,7 +472,10 @@ def _tasks_available() -> bool:
 def _build_tasks(win) -> QWidget:
     from nikki.ui.ui_agent_tasks import AgentTasksPage
 
-    tasks = AgentTasksPage(state_getter=lambda: getattr(getattr(win, "_worker", None), "state", None))
+    tasks = AgentTasksPage(
+        state_getter=lambda: getattr(getattr(win, "_worker", None), "state", None),
+        command_submit=win._execute_guide_prompt,
+    )
     scrolled = getattr(win, "_scrolled", None)
     return scrolled(tasks) if scrolled is not None else tasks
 
@@ -468,14 +539,15 @@ def open_page(win, name: str) -> bool:
 
 
 def apply_shell(win) -> None:
+    win._home_brain_busy = False
     win._shell_signals = _Signals()
-    win._shell_signals.brain_checked.connect(lambda s, line: _show(win, "brain", brain_card(s, line)))
+    win._shell_signals.brain_checked.connect(lambda s, line: _on_home_brain_checked(win, s, line))
 
     for i in range(win.tabs.count()):
         if not isinstance(win.tabs.widget(i), LazyPage):
             _tighten(win.tabs.widget(i))
-    win.tabs.addTab(_build_home(win), "Home")
     has_tasks = _tasks_available()
+    win.tabs.addTab(_build_home(win, has_tasks=has_tasks), "Home")
     win.tabs.addTab(LazyPage(lambda: _build_tasks(win)) if has_tasks else QWidget(), "Tasks")
     _add_menu_pages(win)
     _add_window_pages(win)
@@ -490,12 +562,12 @@ def apply_shell(win) -> None:
 
     sidebar = QFrame()
     sidebar.setObjectName("sidebar")
-    sidebar.setFixedWidth(232)
+    sidebar.setFixedWidth(256)
     side = QVBoxLayout(sidebar)
-    side.setContentsMargins(12, 22, 12, 14)
-    side.setSpacing(4)
+    side.setContentsMargins(10, 14, 10, 12)
+    side.setSpacing(2)
     brand_row = QHBoxLayout()
-    brand_row.setContentsMargins(10, 0, 0, 0)
+    brand_row.setContentsMargins(8, 0, 0, 0)
     brand_row.setSpacing(10)
     brand_row.addWidget(ui_logo.LogoBadge(32))
     brand = QLabel("Nikki")
@@ -503,20 +575,25 @@ def apply_shell(win) -> None:
     brand_row.addWidget(brand, 1)
     side.addLayout(brand_row)
     status_row = QHBoxLayout()
-    status_row.setContentsMargins(10, 8, 0, 0)
+    status_row.setContentsMargins(8, 4, 4, 0)
     status_row.setSpacing(6)
-    for pill in (win._status_badge, win._header_brain_pill):
-        pill.setProperty("pill", True)
-        status_row.addWidget(pill)
+    win._status_badge.setProperty("pill", True)
+    win._status_badge.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+    status_row.addWidget(win._status_badge, 0, Qt.AlignVCenter)
+    win._header_brain_pill.setProperty("pill", True)
+    win._header_brain_pill.setMaximumWidth(156)
+    win._header_brain_pill.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+    win._header_brain_pill.setCursor(Qt.PointingHandCursor)
+    status_row.addWidget(win._header_brain_pill, 0, Qt.AlignVCenter)
     status_row.addStretch()
     side.addLayout(status_row)
-    side.addSpacing(10)
+    side.addSpacing(6)
 
     nav_panel = QFrame()
     nav_panel.setObjectName("navPanel")
     nav = QVBoxLayout(nav_panel)
     nav.setContentsMargins(0, 0, 0, 0)
-    nav.setSpacing(2)
+    nav.setSpacing(1)
     win._nav_group = QButtonGroup(sidebar)
     win._nav_group.setExclusive(True)
     win._nav_buttons = {}
@@ -526,6 +603,7 @@ def apply_shell(win) -> None:
         if index in NAV_SECTIONS:
             heading = QLabel(NAV_SECTIONS[index])
             heading.setObjectName("navSection")
+            heading.setStyleSheet("padding: 6px 0 2px 10px;")
             nav.addWidget(heading)
         b = _NavItem(icon, tone, label, desc)
         b.clicked.connect(lambda _=False, i=index: win.tabs.setCurrentIndex(i))
@@ -539,15 +617,15 @@ def apply_shell(win) -> None:
     nav_scroll.setFrameShape(QFrame.NoFrame)
     nav_scroll.setWidget(nav_panel)
     side.addWidget(nav_scroll, 1)
-    side.addSpacing(8)
+    side.addSpacing(4)
     for b, icon in ((win._doctor_btn, "repair"), (win._avatar_toggle_btn, "eye"), (win._quit_btn, "power")):
         side.addWidget(_ghost(b, icon))
     row.addWidget(sidebar)
 
     main = QWidget()
     main_col = QVBoxLayout(main)
-    main_col.setContentsMargins(32, 18, 22, 4)
-    main_col.setSpacing(18)
+    main_col.setContentsMargins(28, 12, 20, 4)
+    main_col.setSpacing(12)
     header = QHBoxLayout()
     titles = QVBoxLayout()
     titles.setSpacing(4)
@@ -570,9 +648,11 @@ def apply_shell(win) -> None:
     row.addWidget(main, 1)
 
     win.setCentralWidget(root)
+    prev_index = win.tabs.currentIndex()
     win.tabs.currentChanged.connect(lambda i: _on_page(win, i))
     win.tabs.setCurrentIndex(HOME_INDEX)
-    _on_page(win, HOME_INDEX)
+    if prev_index == HOME_INDEX:
+        _on_page(win, HOME_INDEX)
     win.setMinimumSize(1040, 720)
     if win.width() < 1240:
         win.resize(1240, max(win.height(), 840))
@@ -589,23 +669,8 @@ def _tighten(page: QWidget) -> None:
             inner.layout().setContentsMargins(0, 0, 10, 12)
 
 
-def _fade_in(widget: QWidget | None) -> None:
-    if widget is None or os.environ.get("PYTEST_CURRENT_TEST"):
-        return
-    effect = QGraphicsOpacityEffect(widget)
-    widget.setGraphicsEffect(effect)
-    fade = QPropertyAnimation(effect, b"opacity", widget)
-    fade.setDuration(140)
-    fade.setStartValue(0.0)
-    fade.setEndValue(1.0)
-    fade.setEasingCurve(QEasingCurve.OutCubic)
-    fade.finished.connect(lambda: widget.setGraphicsEffect(None))
-    fade.start(QPropertyAnimation.DeleteWhenStopped)
-
-
 def _on_page(win, index: int) -> None:
     page(win, index)
-    _fade_in(win.tabs.widget(index))
     for i, _icon, _tone, label, desc in PAGES:
         if i == index:
             win._page_title.setText(label)

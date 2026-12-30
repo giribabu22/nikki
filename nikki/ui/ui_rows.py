@@ -35,7 +35,8 @@ def texts(title: str, sub: str = "") -> tuple[QVBoxLayout, QLabel, QLabel]:
     s = QLabel(sub)
     s.setObjectName("rowSub")
     s.setWordWrap(True)
-    s.setVisible(bool(sub))
+    if not sub:
+        s.hide()
     for label in (t, s):
         label.setAttribute(Qt.WA_TransparentForMouseEvents)
     col.addWidget(t)

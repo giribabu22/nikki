@@ -23,17 +23,6 @@ class _Audit:
         return []
 
 
-class _Docker:
-    SERVICES = {}
-    SEARXNG_URL = "http://localhost:8080"
-
-    def docker_state(self):
-        return False, "Docker is unavailable."
-
-    def status(self):
-        return {}
-
-
 class _Control:
     def __init__(self, bus):
         self._wired_state = SimpleNamespace(bus=bus)
@@ -83,8 +72,6 @@ def test_tasks_page_skydive_controls_publish_save_undo_and_add_apps(monkeypatch,
         control=control,
         search_path=tmp_path / "search.json",
         brave_key_store=(lambda: "", lambda _value: True),
-        docker=_Docker(),
-        spawn=lambda work: work(),
         bus=bus,
     )
     try:
@@ -99,10 +86,10 @@ def test_tasks_page_skydive_controls_publish_save_undo_and_add_apps(monkeypatch,
         }
         page.task_category_combo.setCurrentText("Developer assistance")
         examples = [page.task_examples_list.item(i).text() for i in range(page.task_examples_list.count())]
-        assert any("Docker logs" in example for example in examples)
-        page.task_examples_list.setCurrentRow(next(i for i, text in enumerate(examples) if "Docker logs" in text))
+        assert any("Run git diff" in example for example in examples)
+        page.task_examples_list.setCurrentRow(next(i for i, text in enumerate(examples) if "Run git diff" in text))
         page.use_example_btn.click()
-        assert "Docker logs" in page.task_edit.text()
+        assert "Run git diff" in page.task_edit.text()
 
         assert page.advanced_controls.isHidden()
         assert page.advanced_toggle_btn.text() == "Show agent, MCP & advanced settings"
@@ -223,4 +210,3 @@ def test_existing_hub_connects_when_worker_arrives_later():
         assert win._connected_worker_bus is None
         assert win._worker_bus_subscriptions == []
         win.deleteLater()
-

@@ -13,7 +13,6 @@
 !scripts/
 !docs/
 !packaging/
-!infrastructure/docker/docker-compose.yml
 **/__pycache__
 **/*.pyc
 **/.env

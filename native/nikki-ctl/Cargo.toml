@@ -1,0 +1,49 @@
+[package]
+name = "nikki-ctl"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Minimal supervised Rust UIA/native control sidecar for Nikki"
+
+[[bin]]
+name = "nikki-ctl"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0"
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+nikki-uia = { path = "../crates/nikki-uia" }
+nikki-desktop = { path = "../crates/nikki-desktop" }
+nikki-browser = { path = "../crates/nikki-browser" }
+nikki-vision = { path = "../crates/nikki-vision" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.43", features = ["rt-multi-thread", "sync", "time", "macros"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Graphics_Imaging",
+    "Media_Control",
+    "Media_Ocr",
+    "Security_Cryptography",
+    "Storage_Streams",
+    "Wdk_System_Threading",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_Storage_Xps",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_DataExchange",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-core = "0.58"

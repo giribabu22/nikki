@@ -65,7 +65,7 @@ def test_forget_about_topic_clears_and_says_what_is_left(run):
     run.state.semantic_memory.remember("likes", "pizza")
     run.state.episodic_memory.record("conversation", "talked about nikki")
     asked = run("forget everything about nikki")
-    assert asked.startswith("Permanently delete every fact, memory and guess I have about nikki?")
+    assert asked.startswith("Permanently delete every fact, memory and guess I have about nikki, and the ")
     assert run.state.semantic_memory.facts_for("works_on") == ["the nikki planner"]
     said = run("yes")
     assert "1 fact, 1 memory and 0 guesses about that" in said and "cleared it from my logs" in said

@@ -518,6 +518,38 @@ class AgentStore:
             return cur.rowcount
 
 
+    def forget_tasks(self, term: Optional[str] = None, since: Optional[float] = None, keep: str = "") -> int:
+        needle = None if term is None else term.strip().lower()
+        if needle == "":
+            return 0
+        live = ("created", "planning", "running", "verifying", "waiting_approval", "waiting_user")
+        with self._lock:
+            rows = [dict(r) for r in self._db.execute("SELECT * FROM agent_tasks").fetchall()]
+            gone = []
+            for row in rows:
+                if row["id"] == keep or (row["task_type"] != "work" and row["status"] in live):
+                    continue
+                if since is not None and float(row["created_at"] or 0.0) < since:
+                    continue
+                if needle is not None:
+                    parts = [row.get(c) for c in ("user_request", "result_summary", "project", "interrupted_reason")]
+                    for column in ("plan_json", "checkpoint_json"):
+                        try:
+                            parts.append(json.dumps(json.loads(row.get(column) or "null"), ensure_ascii=False))
+                        except ValueError:
+                            parts.append(row.get(column))
+                    parts += [r[0] for r in self._db.execute(
+                        "SELECT coalesce(result_summary, '') || ' ' || coalesce(error_message, '')"
+                        " FROM agent_action_events WHERE task_id = ?"
+                        " UNION ALL SELECT summary FROM action_approvals WHERE task_id = ?", (row["id"], row["id"]))]
+                    if needle not in " ".join(str(p) for p in parts if p).lower():
+                        continue
+                gone.append(row["id"])
+            for task_id in gone:
+                self._db.execute("DELETE FROM agent_tasks WHERE id = ?", (task_id,))
+        return len(gone)
+
+
 def import_legacy(store: AgentStore, old: Path) -> int:
     if not old.exists() or old.resolve() == Path(store.path).resolve():
         return 0

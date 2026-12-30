@@ -117,6 +117,22 @@ def _default_audit() -> Any:
     return audit.log()
 
 
+def _lifecycle_health(snapshot_getter: Optional[Callable[[], Any]] = None) -> dict[str, Any]:
+    try:
+        from nikki.core.lifecycle import health_summary
+
+        return health_summary(snapshot_getter)
+    except Exception as exc:
+        log.debug("lifecycle summary unavailable (%s)", type(exc).__name__)
+        return {
+            "available": False,
+            "overall": "unknown",
+            "counts": {"total": 0, "running": 0, "degraded": 0, "failed": 0},
+            "degraded": [],
+            "failed": [],
+        }
+
+
 def create_app(
     *,
     token: Optional[str] = None,
@@ -125,9 +141,10 @@ def create_app(
     broker_getter: Optional[Callable[[], Any]] = None,
     audit_getter: Callable[[], Any] = _default_audit,
     control: Any = None,
-    chat_handler: Optional[Callable[[str], str]] = None,
+    chat_handler: Optional[Callable[[str], str | dict[str, Any]]] = None,
     memory_getter: Optional[Callable[[], Any]] = None,
     health_getter: Optional[Callable[[], dict]] = None,
+    lifecycle_getter: Optional[Callable[[], Any]] = None,
     thumbnail_getter: Optional[Callable[[], Optional[str]]] = None,
     bus_getter: Optional[Callable[[], Any]] = None,
 ) -> FastAPI:
@@ -307,6 +324,12 @@ def create_app(
     app.state.publish_event = _publish
     app.state.ensure_listeners = _ensure_listeners
     app.state.attach_bus = _attach_bus
+
+    def _attach_chat_handler(handler: Optional[Callable[[str], str | dict[str, Any]]]) -> None:
+        app.state.chat_handler = handler
+
+    app.state.chat_handler = None
+    app.state.attach_chat_handler = _attach_chat_handler
 
     def _get_memory() -> Any:
         mem = memory_getter() if memory_getter is not None else None
@@ -568,7 +591,15 @@ def create_app(
             raise HTTPException(status_code=400, detail="goal is required")
         runner = _ensure_runner_listener()
         if runner is not None and getattr(runner, "active", False):
-            raise HTTPException(status_code=409, detail="A task is already running")
+            active_id = str(getattr(runner, "task_id", "") or "")
+            active_status = str(getattr(runner, "status", "") or "active")
+            detail = (
+                f"A task is already running (id={active_id}, status={active_status}). "
+                f"Cancel it via POST /v1/tasks/{active_id}/cancel or wait for it to finish."
+                if active_id
+                else "A task is already running"
+            )
+            raise HTTPException(status_code=409, detail=detail)
         if hasattr(control, "start_for_api"):
             ok, msg, task_id = control.start_for_api(goal, body.kind)
             _ensure_listeners()
@@ -837,13 +868,18 @@ def create_app(
         text = (body.text or "").strip()
         if not text:
             raise HTTPException(status_code=400, detail="text is required")
-        if chat_handler is not None:
-            reply = chat_handler(text)
-            return {"reply": reply}
-        from nikki.ai import llm
-
-        reply = llm.chat([{"role": "user", "content": text}]) or ""
-        return {"reply": reply}
+        handler = chat_handler or getattr(app.state, "chat_handler", None)
+        if handler is None:
+            raise HTTPException(status_code=503, detail="Nikki isn't ready to chat yet")
+        try:
+            turn = handler(text)
+        except TimeoutError:
+            raise HTTPException(status_code=504, detail="Nikki didn't answer in time")
+        except ConnectionError:
+            raise HTTPException(status_code=503, detail="Nikki isn't ready to chat yet")
+        if isinstance(turn, dict):
+            return {"reply": str(turn.get("reply") or ""), "muted": bool(turn.get("muted"))}
+        return {"reply": turn or "", "muted": False}
 
     # --- Memory ---
 
@@ -939,10 +975,15 @@ def create_app(
     @app.get("/v1/health", dependencies=[auth_dep])
     def health() -> dict:
         if health_getter is not None:
-            return health_getter()
-        from nikki.ai import smol_brain
+            raw = health_getter()
+            payload = dict(raw) if isinstance(raw, Mapping) else {"ok": True}
+        else:
+            from nikki.ai import ollama_client
 
-        return {"ok": True, "runtime": smol_brain.runtime_summary()}
+            payload = {"ok": True, "runtime": ollama_client.runtime_summary()}
+        if "lifecycle" not in payload:
+            payload["lifecycle"] = _lifecycle_health(lifecycle_getter)
+        return payload
 
     return app
 

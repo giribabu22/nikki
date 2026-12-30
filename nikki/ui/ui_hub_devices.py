@@ -2,7 +2,7 @@
 with a live sound meter and a camera preview card."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -126,15 +126,20 @@ def _camera(win, col: QVBoxLayout) -> None:
     win._cam_combo = QComboBox()
     win._cam_combo.currentIndexChanged.connect(win._on_camera_device_changed)
     win._cam_backend_combo = QComboBox()
-    win._cam_backend_combo.addItems(["dshow (DirectShow - Standard)", "msmf (Media Foundation)", "any (Auto)"])
+    for label, code in (
+        ("Standard (recommended)", "dshow"),
+        ("Modern Windows", "msmf"),
+        ("Automatic", "any"),
+    ):
+        win._cam_backend_combo.addItem(label, code)
     saved = settings.get_str("NIKKI_CAMERA_BACKEND").lower()
-    for i in range(win._cam_backend_combo.count()):
-        if win._cam_backend_combo.itemText(i).split()[0].lower() == saved:
-            win._cam_backend_combo.setCurrentIndex(i)
+    saved_idx = win._cam_backend_combo.findData(saved)
+    if saved_idx >= 0:
+        win._cam_backend_combo.setCurrentIndex(saved_idx)
     win._cam_backend_combo.currentTextChanged.connect(win._on_camera_backend_changed)
     col.addLayout(group([
         _combo_row("camera", "orange", "Camera", "Optional. Nikki only looks when you ask.", win._cam_combo),
-        _combo_row("settings", "grey", "Camera driver", "Change only if the preview stays black", win._cam_backend_combo),
+        _combo_row("settings", "grey", "Camera driver", "Only change this if your camera preview looks black", win._cam_backend_combo),
     ]))
 
     col.addWidget(section("What Nikki does with the camera"))
@@ -151,14 +156,16 @@ def _camera(win, col: QVBoxLayout) -> None:
     ]))
 
 
-_PACK_ICONS = {"camera": ("camera", "orange"), "gestures": ("hand", "teal"), "browser": ("open", "blue")}
+_PACK_ICONS = {"camera": ("camera", "orange"), "gestures": ("hand", "teal")}
 
 
-def _pack_status(name: str) -> str:
+def _pack_status(name: str, installed: bool | None = None) -> str:
     from nikki.core import packs
 
     pack = packs.PACKS[name]
-    if packs.installed(name):
+    if installed is None:
+        installed = packs.installed(name)
+    if installed:
         return f"Installed. Used for {pack.purpose}."
     return f"Not downloaded (about {packs.download_mb(name)} MB). Used for {pack.purpose}."
 
@@ -167,18 +174,22 @@ def _addons(win, col: QVBoxLayout) -> None:
     from nikki.core import packs
     from nikki.ui import ui_packs
 
-    col.addWidget(section("Add-ons"))
+    col.addWidget(section("Optional extras"))
     rows = []
     win._pack_rows = {}
+    updaters = []
     for name, pack in packs.PACKS.items():
+        if name not in _PACK_ICONS:
+            continue
         icon, tone = _PACK_ICONS.get(name, ("download", "grey"))
-        row = Row(icon, tone, pack.title, _pack_status(name))
+        row = Row(icon, tone, pack.title, "Checking…")
         button = _button("Download", "text", "download")
-        button.setVisible(not packs.installed(name))
+        button.setVisible(False)
 
         def refresh(_ok=True, _msg="", name=name, row=row, button=button) -> None:
-            row.sub.setText(_pack_status(name))
-            button.setVisible(not packs.installed(name))
+            installed = packs.installed(name)
+            row.sub.setText(_pack_status(name, installed))
+            button.setVisible(not installed)
             button.setEnabled(True)
 
         def start(_checked=False, name=name, row=row, button=button, refresh=refresh) -> None:
@@ -190,7 +201,17 @@ def _addons(win, col: QVBoxLayout) -> None:
         row.trail(button)
         win._pack_rows[name] = row
         rows.append(row)
+        updaters.append(refresh)
     col.addLayout(group(rows))
+
+    def _populate() -> None:
+        for fn in updaters:
+            fn()
+
+    populate_timer = QTimer(win._pack_rows[next(iter(win._pack_rows))] if win._pack_rows else None)
+    populate_timer.setSingleShot(True)
+    populate_timer.timeout.connect(_populate)
+    populate_timer.start(0)
 
 
 def build(win) -> QWidget:

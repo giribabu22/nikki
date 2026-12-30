@@ -35,7 +35,7 @@ import speech_recognition as sr
 
 from nikki.core import config, debug_log, language, latency, permissions, resources, windows_privacy
 from nikki.core.config import MIC_DEVICE, OWNER_NAME, STT_BACKEND, STT_DEVICE, STT_LANGUAGE, STT_MODEL
-from nikki.interaction import audio_duck, audio_lock, follow_up, stt_filter, tts
+from nikki.interaction import audio_duck, audio_lock, flac_audio, follow_up, speech_model, stt_filter, tts
 
 _INITIAL_MIC_DEVICE = MIC_DEVICE
 _last_mic_spec: str | None = None
@@ -249,7 +249,7 @@ def _load_whisper():
         for device, compute_type in attempts:
             init_kwargs = _whisper_init_kwargs(WhisperModel, device, compute_type)
             try:
-                model = WhisperModel(STT_MODEL, **init_kwargs)
+                model = WhisperModel(speech_model.source(STT_MODEL), **init_kwargs)
                 list(model.transcribe(np.zeros(8000, dtype=np.float32), language="en")[0])
             except Exception as exc:
                 reason = f"{type(exc).__name__}: {exc}"
@@ -499,7 +499,7 @@ def _google_hear(audio: sr.AudioData) -> tuple[str, float | None]:
     heard, sr.RequestError when Google can't be reached."""
     global last_alternatives
     last_alternatives = []
-    result = _recognizer.recognize_google(audio, show_all=True, **_google_language())
+    result = _recognizer.recognize_google(flac_audio.portable(audio), show_all=True, **_google_language())
     if isinstance(result, str):
         return result, None
     alternatives = [a for a in (result.get("alternative") if isinstance(result, dict) else None) or []
@@ -510,6 +510,31 @@ def _google_hear(audio: sr.AudioData) -> tuple[str, float | None]:
     confidence = float(confidence) if confidence is not None else None
     last_alternatives = [str(a["transcript"]).strip() for a in alternatives[:4]]
     return _pick_alternative(alternatives, confidence), confidence
+
+
+def _hear_offline(audio: sr.AudioData) -> str | None:
+    """The internet is down: use the downloaded speech model. None when there
+    isn't one, "" when it heard no words."""
+    global _whisper_active, _last_whisper_use
+    if speech_model.local_path(STT_MODEL) is None:
+        return None
+    model = _load_whisper()
+    if model is None:
+        return None
+    with _whisper_lock:
+        _whisper_active += 1
+        _last_whisper_use = time.monotonic()
+    try:
+        text = _transcribe_whisper(audio, model) or ""
+    except Exception as exc:
+        debug_log.log("stt", action="transcribe_error", backend="whisper", error=type(exc).__name__)
+        return None
+    finally:
+        with _whisper_lock:
+            _whisper_active = max(0, _whisper_active - 1)
+            _last_whisper_use = time.monotonic()
+    debug_log.log("stt", action="transcribe", backend="whisper_offline", heard=bool(text))
+    return text
 
 
 def _transcribe(audio: sr.AudioData) -> str | None:
@@ -558,6 +583,12 @@ def _transcribe(audio: sr.AudioData) -> str | None:
     except sr.RequestError:
         last_confidence = None
         last_avg_logprob = None
+        offline = _hear_offline(audio)
+        if offline is not None:
+            last_transcribe_s = time.monotonic() - started
+            if not offline:
+                last_status = "unclear"
+            return offline or None
         last_status = "network"
         tts.say(f"{config.owner_name()}, network error, check your wifi")
         return None
@@ -673,7 +704,8 @@ class _GuardedMicrophone:
 
 def _microphone() -> _GuardedMicrophone:
     index = _resolve_device()
-    return _GuardedMicrophone(sr.Microphone() if index is None else sr.Microphone(device_index=index))
+    with audio_lock.LOCK:
+        return _GuardedMicrophone(sr.Microphone() if index is None else sr.Microphone(device_index=index))
 
 
 def microphone_name() -> str:
@@ -766,7 +798,7 @@ class _CancellableStream:
 
 def cancel_listen() -> None:
     """End the listen in progress now, with last_status "cancelled": the
-    user typed instead of talking (BrowserWorker.submit_typed). No-op when
+    user typed instead of talking (CommandWorker.submit_typed). No-op when
     the mic isn't open."""
     _cancel_requested.set()
 
@@ -835,6 +867,29 @@ def clear_stop_interrupt() -> None:
     with _stop_interrupt_lock:
         _stop_interrupt_text = ""
         _stop_interrupt_event.clear()
+
+
+def something_to_stop() -> bool:
+    try:
+        from nikki.agent import everyday
+
+        if everyday.status_line() is not None:
+            return True
+    except Exception:
+        pass
+    try:
+        from nikki.agent import task_runner
+
+        if getattr(task_runner.peek(), "active", False):
+            return True
+    except Exception:
+        pass
+    try:
+        from nikki.interaction import tts
+
+        return bool(tts.is_busy() or tts.is_speaking())
+    except Exception:
+        return False
 
 
 def _cancel_active_chains() -> None:
@@ -1301,10 +1356,11 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
         return None
     if text is None:
         return None
+    if require_wake_word and wake_word_enabled() and not matches_wake_word(text):
+        if not (is_stop_interrupt(text) and something_to_stop()):
+            last_status = "wake_word_missed"
+            return None
     check_stop_interrupt(text, cancel_chains=True)
-    if require_wake_word and wake_word_enabled() and not matches_wake_word(text) and not is_stop_interrupt(text):
-        last_status = "wake_word_missed"
-        return None
     latency.heard(phrase_ended)
     last_status = "heard"
     print(f"You: {text}", flush=True)

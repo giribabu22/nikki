@@ -184,9 +184,10 @@ def test_f08_a_cadence_offer_at_night_still_honours_mute_meeting_focus_and_away(
 
 
 @pytest.mark.usefixtures("at_night")
-def test_f08_a_cadence_offer_at_night_with_no_other_guard_keeps_its_cadence():
+def test_f08_a_cadence_offer_at_night_waits_for_the_end_of_quiet_hours():
     state = SimpleNamespace(muted=False, agenda=Agenda())
-    assert triggers.propose_logged(state, "break_offer", "Break?", 0.6, 1200.0, "work", threads.BREAK_OFFER) is True
+    assert triggers.propose_logged(state, "break_offer", "Break?", 0.6, 1200.0, "work", threads.BREAK_OFFER) is False
+    assert state.agenda.pending() == []
 
 
 def test_f08_an_explicit_night_stamp_is_still_held_by_quiet_hours():

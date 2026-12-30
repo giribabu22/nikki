@@ -59,7 +59,7 @@ def test_speak_unprompted_suppresses_question_asked_on_bus(monkeypatch):
     seen = []
     bus.subscribe("question_asked", lambda **p: seen.append(p))
 
-    worker = ui.BrowserWorker(bus)
+    worker = ui.CommandWorker(bus)
     worker.state = state
 
     class FakeBubble(SpeechMixin):
@@ -91,7 +91,7 @@ def test_run_command_question_opens_mic_without_1_8s_dead_air(monkeypatch):
     state = NikkiState()
     state.bus = bus
     state.threads = threads.ThreadStore()
-    worker = ui.BrowserWorker(bus)
+    worker = ui.CommandWorker(bus)
     worker.state = state
     worker._needs_reauth = lambda: False
 
@@ -102,7 +102,7 @@ def test_run_command_question_opens_mic_without_1_8s_dead_air(monkeypatch):
     monkeypatch.setattr(worker, "_listen_once", lambda timeout: None)
 
     started = time.monotonic()
-    worker._run_command(browser=None, phrase="weather")
+    worker._run_command(phrase="weather")
     elapsed = time.monotonic() - started
     assert elapsed < 0.4
 
@@ -198,7 +198,7 @@ def test_play_loop_toggles_voice_interrupt_dynamically(monkeypatch):
 @pytest.mark.parametrize("scenario", ["conv_mode_off", "after_thanks", "at_max_followups"])
 def test_converse_honors_voice_barge_in_in_all_three_states(monkeypatch, scenario):
     bus = EventBus()
-    w = ui.BrowserWorker.__new__(ui.BrowserWorker)
+    w = ui.CommandWorker.__new__(ui.CommandWorker)
     w.bus = bus
     w.state = SimpleNamespace(
         muted=False,
@@ -237,7 +237,7 @@ def test_converse_honors_voice_barge_in_in_all_three_states(monkeypatch, scenari
     monkeypatch.setattr(ui, "handle", fake_handle)
     monkeypatch.setattr(w, "_listen_once", fake_listen)
 
-    w._converse(initial, browser=None)
+    w._converse(initial)
     if scenario == "at_max_followups":
         assert handled == ["first", "second", "third"]
     elif scenario == "after_thanks":

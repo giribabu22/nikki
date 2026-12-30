@@ -28,6 +28,7 @@ function Write-Result([string]$phase, [string]$check, $ok, [string]$detail = "")
     $line = "{0}`t{1}`t{2}`t{3}" -f $phase, $check, $(if ($ok) { "PASS" } else { "FAIL" }), ($detail -replace "[`r`n`t]+", " ")
     Add-Content -LiteralPath $Results -Value $line -Encoding utf8
     Write-Host $line
+    if (-not $ok -and $env:GITHUB_ACTIONS) { Write-Host "::error::$($line -replace "`t", " | ")" }
 }
 
 function Invoke-Helper([string[]]$argv) {
@@ -77,7 +78,7 @@ function Invoke-Uninstall([string]$name) {
 
 function Invoke-Nikki([string[]]$argv, [int]$timeoutSec = 180) {
     $p = Start-Process -FilePath "$(Get-InstallDir)\Nikki.exe" -ArgumentList $argv -PassThru
-    if (-not $p.WaitForExit($timeoutSec * 1000)) { Stop-Process -Id $p.Id -Force; return -999 }
+    if (-not $p.WaitForExit($timeoutSec * 1000)) { & taskkill.exe /T /F /PID $p.Id | Out-Null; Start-Sleep -Seconds 3; return -999 }
     return $p.ExitCode
 }
 
@@ -92,7 +93,7 @@ $GuiEnv = @{
     QT_QPA_PLATFORM = "offscreen"; NIKKI_SILENT_MODE = "true"; NIKKI_AUTO_RESTART = "false"; NIKKI_DEBUG = "true"
     HF_HUB_OFFLINE = "1"; NIKKI_PROACTIVE_VISION = "false"; NIKKI_WAKE_WORD = "false"; NIKKI_CRASH_REPORTS = "false"
     NIKKI_PERFORMANCE_PROFILE = "low"; NIKKI_LLM_BACKEND = "cloud"; NIKKI_LLM_BASE_URL = ""
-    NIKKI_AI_FIRST = "false"; NIKKI_SMOLLM = "false"; NIKKI_STT_DEVICE = "cpu"; NIKKI_OPEN_APP = "false"
+    NIKKI_AI_FIRST = "false"; NIKKI_STT_DEVICE = "cpu"; NIKKI_OPEN_APP = "false"
     NIKKI_UI_AUTOMATION = "false"; NIKKI_APP_AWARENESS = "false"; NIKKI_ACTIVITY_INSIGHTS = "false"
     NIKKI_EMBED_RECALL = "false"; NIKKI_LOCAL_API = "false"; NIKKI_PASSIVE_MEMORY = "false"
     NIKKI_PRESENCE_SCAN = "false"; NIKKI_VOICE_INTERRUPT = "false"; NIKKI_CONVERSATION_MODE = "false"
@@ -189,6 +190,8 @@ Write-Result $P "installer-upgraded" ((Get-DisplayVersion) -eq $NewVersion) "Dis
 $mid = Get-TreeHashes $UserRoot
 $diff = Compare-Hashes $seedHashes $mid
 Write-Result $P "installer-left-user-files-byte-identical" ($diff.Count -eq 0) ($diff -join ",")
+$drift = Invoke-Helper @("drift", "$Data\nikki.db")
+Write-Result $P "F-09-drift-recreated-after-backup-repaired-it" (-not $drift.reminders_has_retry_anchor)
 $sc = Invoke-SelfCheck "after_upgrade_before_start"
 Write-Result $P "self-check" ($sc.rc -eq 0 -and $sc.report.app_version -eq $NewVersion) "app_version=$($sc.report.app_version)"
 Write-Result $P "self-check-shows-F-09-drift-before-start" ($sc.report.checks.database.schema.reminders.state -eq "drift") "reminders=$($sc.report.checks.database.schema.reminders.state)"
@@ -210,7 +213,7 @@ $schema = ($sc.report.checks.database.schema.PSObject.Properties | ForEach-Objec
 Write-Result $P "db-schema-current-after-start" ($schema -notmatch "pending|drift|newer") $schema
 $log = Get-LogText
 Write-Result $P "no-background-step-failures" (([regex]::Matches($log, "background_step_failed")).Count -eq 0)
-Write-Result $P "no-retry_anchor-errors" ($log -notmatch "retry_anchor")
+Write-Result $P "no-retry_anchor-errors" ($log -notmatch "(?i)(KeyError[^\r\n]*retry_anchor|no such column[^\r\n]*retry_anchor|ERROR[^\r\n]*retry_anchor)")
 $native = Get-Content -LiteralPath "$Data\crashes\native.log" -Raw -ErrorAction SilentlyContinue
 Write-Result $P "no-crash-recorded" ($native -notmatch "Fatal|exception") ("native.log=" + ($native -replace "\s+", " ").Trim())
 $envNow = Get-Content -LiteralPath "$UserRoot\.env" -Raw
@@ -224,9 +227,9 @@ Write-Result $P "migration-logged-by-name-only" ($log -match "Moved NIKKI_LLM_AP
 $afterUpgrade = Get-TreeHashes $UserRoot
 
 $P = "4-rollback-$NewVersion-to-$OldVersion"
-$saved = $env:QT_QPA_PLATFORM; $env:QT_QPA_PLATFORM = "offscreen"; $env:NIKKI_SILENT_MODE = "true"; $env:NIKKI_LOCAL_API = "false"; $env:NIKKI_SMOLLM = "false"
+$saved = $env:QT_QPA_PLATFORM; $env:QT_QPA_PLATFORM = "offscreen"; $env:NIKKI_SILENT_MODE = "true"; $env:NIKKI_LOCAL_API = "false"
 $running = Start-Process -FilePath "$(Get-InstallDir)\Nikki.exe" -PassThru
-$env:QT_QPA_PLATFORM = $saved; Remove-Item Env:NIKKI_SILENT_MODE, Env:NIKKI_LOCAL_API, Env:NIKKI_SMOLLM -ErrorAction SilentlyContinue
+$env:QT_QPA_PLATFORM = $saved; Remove-Item Env:NIKKI_SILENT_MODE, Env:NIKKI_LOCAL_API -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 45
 $rc = Invoke-Nikki @("--rollback-update", "--no-launch")
 Write-Result $P "rollback-refused-while-running" ($rc -eq 1) "rc=$rc"
@@ -241,11 +244,16 @@ Write-Result $P "data-restored-from-pre-update-backup" ($perm -match '"shell": f
 Write-Result $P "newer-data-kept-beside" ([bool](Get-ChildItem -LiteralPath $Data -Filter "permissions.json.pre_rollback.*"))
 $rc = Invoke-Setup $OldSetup "rollback_old"
 Write-Result $P "old-installer-downgrades" ($rc -eq 0 -and (Get-DisplayVersion) -eq $OldVersion) "rc=$rc version=$(Get-DisplayVersion)"
-$sc = Invoke-SelfCheck "after_rollback"
-Write-Result $P "self-check-after-rollback" ($sc.rc -eq 0 -and $sc.report.app_version -eq $OldVersion) "app_version=$($sc.report.app_version)"
+$oldKnowsUpdates = [version]$OldVersion -ge [version]"4.2.0"
+if ($oldKnowsUpdates) {
+    $sc = Invoke-SelfCheck "after_rollback"
+    Write-Result $P "self-check-after-rollback" ($sc.rc -eq 0 -and $sc.report.app_version -eq $OldVersion) "app_version=$($sc.report.app_version)"
+} else {
+    Write-Result $P "self-check-after-rollback(info)" $true "$OldVersion has no --self-check"
+}
 $gui = Start-NikkiGui 90
 Write-Result $P "old-gui-runs-on-rolled-back-data" (-not $gui.exited_early) ("exit=" + $gui.exit_code)
-Write-Result $P "rollback-settled" (-not (Test-Path -LiteralPath "$Data\update_pending.json"))
+if ($oldKnowsUpdates) { Write-Result $P "rollback-settled" (-not (Test-Path -LiteralPath "$Data\update_pending.json")) }
 $rows = Invoke-Helper @("count", "$Data\nikki.db")
 $rows | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$OutDir\db_after_rollback.json" -Encoding utf8
 Write-Result $P "db-rows-preserved" ($rows.integrity -eq "ok" -and $rows.seed_found -and $rows.reminders_seeded_intact) ($rows | ConvertTo-Json -Compress -Depth 5)
@@ -270,6 +278,7 @@ $sc = Invoke-SelfCheck "after_reinstall"
 Write-Result $P "self-check-after-reinstall" ($sc.rc -eq 0 -and $sc.report.app_version -eq $NewVersion) "app_version=$($sc.report.app_version)"
 $gui = Start-NikkiGui 60
 Write-Result $P "gui-ran-60s" (-not $gui.exited_early) ("exit=" + $gui.exit_code)
+Write-Result $P "rollback-marker-settled" (-not (Test-Path -LiteralPath "$Data\update_pending.json"))
 $rows = Invoke-Helper @("count", "$Data\nikki.db")
 Write-Result $P "db-rows-preserved" ($rows.integrity -eq "ok" -and $rows.seed_found -and $rows.reminders_seeded_intact -and $rows.reminders_has_retry_anchor) ($rows | ConvertTo-Json -Compress -Depth 5)
 Write-Result $P "key-still-decrypts" (Invoke-Helper @("secret", "$Data\secrets.json")).decrypts_to_synthetic

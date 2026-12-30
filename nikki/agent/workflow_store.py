@@ -27,6 +27,75 @@ _STOPWORDS = frozenset({
 })
 _SUCCESS_STATUSES = frozenset({"completed", "succeeded", "success", "verified", "ok"})
 _FAILURE_STATUSES = frozenset({"failed", "error", "aborted"})
+_EXTRA_SECRET_RE = re.compile(
+    r"(?:\b(?:api[_ -]?key|bearer|private[_ -]?key|access[_ -]?key|auth[_ -]?token|passwd|passcode|password)\b"
+    r"|\b(?:sk|pk|ghp|gho|glpat|xoxb|xoxp|xoxa)[-_][A-Za-z0-9_-]{12,}"
+    r"|\bAKIA[0-9A-Z]{16}\b"
+    r"|\bAIza[0-9A-Za-z_-]{20,}\b"
+    r"|(?<!\d)(?:\d[ -]?){13,19}(?!\d))",
+    re.IGNORECASE,
+)
+
+
+def contains_secret(text: Any) -> bool:
+    """Return True if text appears to contain credentials, tokens, or card numbers."""
+    raw = str(text or "")
+    if not raw.strip():
+        return False
+    if _EXTRA_SECRET_RE.search(raw):
+        return True
+    try:
+        from nikki.agent.approvals import _SECRET_WORDS
+
+        return bool(_SECRET_WORDS.search(raw))
+    except Exception:
+        return False
+
+
+def args_contain_secret(args: Mapping[str, Any] | None) -> bool:
+    """Return True if any key or string value in tool args looks secret-bearing."""
+    if not isinstance(args, Mapping):
+        return False
+    for k, v in args.items():
+        if contains_secret(k):
+            return True
+        if isinstance(v, str) and contains_secret(v):
+            return True
+        if isinstance(v, Mapping) and args_contain_secret(v):
+            return True
+        if isinstance(v, (list, tuple)):
+            for item in v:
+                if isinstance(item, str) and contains_secret(item):
+                    return True
+                if isinstance(item, Mapping) and args_contain_secret(item):
+                    return True
+    return False
+
+
+def is_safe_to_store(
+    goal: str,
+    steps: Sequence[PlanStep | Mapping[str, Any]],
+    *,
+    executed_steps: Sequence[Mapping[str, Any]] = (),
+) -> bool:
+    """Gate auto-recording so secrets and failed/unverified templates are never persisted."""
+    if not str(goal or "").strip() or contains_secret(goal):
+        return False
+    if not steps:
+        return False
+    for step in steps:
+        brief = step.brief if isinstance(step, PlanStep) else str(step.get("brief") or "")
+        if not brief.strip() or contains_secret(brief):
+            return False
+    for rec in executed_steps:
+        if not isinstance(rec, Mapping):
+            continue
+        cls = str(rec.get("class") or "").lower()
+        if cls in {"forbidden", "destructive"}:
+            return False
+        if contains_secret(rec.get("brief") or "") or contains_secret(rec.get("summary") or ""):
+            return False
+    return True
 
 
 def _normalize_step(step: PlanStep | Mapping[str, Any], index: int) -> dict[str, Any]:
@@ -219,7 +288,13 @@ class WorkflowStore:
                 "SELECT * FROM workflows ORDER BY success_count DESC, updated_at DESC LIMIT ?",
                 (int(limit),),
             )
-        return [_row_to_workflow(r) for r in rows]
+        results: list[dict[str, Any]] = []
+        for r in rows:
+            try:
+                results.append(_row_to_workflow(r))
+            except (ValueError, TypeError, KeyError):
+                continue
+        return results
 
     def replay_steps(self, identifier: str) -> list[PlanStep]:
         wf = self.get_workflow(identifier)
@@ -233,6 +308,7 @@ class WorkflowStore:
         *,
         min_score: float = 0.4,
         enabled_only: bool = True,
+        require_reliable: bool = False,
     ) -> Optional[dict[str, Any]]:
         goal_norm = " ".join((goal or "").strip().lower().split())
         if not goal_norm:
@@ -241,6 +317,10 @@ class WorkflowStore:
         best: tuple[float, int, dict[str, Any]] | None = None
 
         for wf in self.list_workflows(enabled_only=enabled_only, limit=500):
+            if require_reliable and wf["failure_count"] > wf["success_count"]:
+                continue
+            if not wf["steps"]:
+                continue
             trigger = " ".join(wf["trigger"].lower().split())
             name = " ".join(wf["name"].lower().split())
             template_plain = " ".join(_PLACEHOLDER_RE.sub(" ", wf["goal_template"].lower()).split())
@@ -319,6 +399,27 @@ class WorkflowStore:
         )
         return [_row_to_run(r) for r in rows]
 
+    def forget(self, term: Optional[str] = None, since: Optional[float] = None) -> int:
+        needle = None if term is None else term.strip().lower()
+        if needle == "":
+            return 0
+        gone = []
+        for row in self.db.query("SELECT * FROM workflows"):
+            if since is not None and float(row["created_at"] or 0.0) < since:
+                continue
+            if needle is not None:
+                runs = self.db.query("SELECT detail FROM workflow_runs WHERE workflow_id = ?", (row["id"],))
+                saved = [json.loads(row[c] or "[]") for c in ("steps_json", "tags_json")]
+                text = [row["name"], row["goal_template"], row["trigger_phrase"], *saved, *(r["detail"] for r in runs)]
+                if needle not in " ".join(str(part) for part in text if part).lower():
+                    continue
+            gone.append(row["id"])
+        with self.db.transaction() as conn:
+            for workflow_id in gone:
+                conn.execute("DELETE FROM workflow_runs WHERE workflow_id = ?", (workflow_id,))
+                conn.execute("DELETE FROM workflows WHERE id = ?", (workflow_id,))
+        return len(gone)
+
     def delete_workflow(self, identifier: str) -> bool:
         with self.db.transaction() as conn:
             cur = conn.execute(
@@ -326,6 +427,134 @@ class WorkflowStore:
                 (identifier, identifier),
             )
             return cur.rowcount > 0
+
+    def save_procedure(
+        self,
+        procedure: Any,
+        *,
+        trigger: str = "",
+        tags: Sequence[str] = (),
+        enabled: bool = True,
+    ) -> dict[str, Any]:
+        """Persist a user-reviewed `WorkflowProcedure` in the existing `workflows` table (zero migration)."""
+        from dataclasses import asdict
+        from nikki.agent.workflow_procedures import WorkflowProcedure
+
+        if not isinstance(procedure, WorkflowProcedure):
+            raise TypeError(f"Expected WorkflowProcedure, got {type(procedure).__name__}")
+        if not procedure.user_reviewed:
+            raise ValueError("Only user-reviewed procedures can be persisted.")
+        if not procedure.steps:
+            raise ValueError("Procedure must contain at least one step.")
+        if contains_secret(procedure.name) or contains_secret(procedure.expected_result):
+            raise ValueError("Procedure metadata contains secret-like data.")
+
+        step_rows: list[dict[str, Any]] = []
+        for s in procedure.steps:
+            if args_contain_secret(s.args) or contains_secret(s.expected_label):
+                raise ValueError(f"Step '{s.id}' contains secret-like data.")
+            if str(s.risk_class or "").lower() in {"forbidden", "destructive"}:
+                raise ValueError(f"Step '{s.id}' has blocked risk class '{s.risk_class}'.")
+            step_rows.append({
+                "id": s.id,
+                "brief": f"{s.tool}: {s.expected_label or s.expected_app or procedure.app}",
+                "adapter": "windows",
+                "exec": asdict(s),
+            })
+
+        all_tags = list(dict.fromkeys(["procedure_v2", f"app:{procedure.app}", *(str(t).strip() for t in tags if str(t).strip())]))
+        steps_json = json.dumps(step_rows, ensure_ascii=False)
+        tags_json = json.dumps(all_tags, ensure_ascii=False)
+        now = self._now()
+        with self.db.transaction() as conn:
+            existing = conn.execute(
+                "SELECT id FROM workflows WHERE name = ? OR id = ?",
+                (procedure.name, procedure.id),
+            ).fetchone()
+            if existing is not None:
+                wf_id = existing["id"]
+                conn.execute(
+                    "UPDATE workflows SET name = ?, goal_template = ?, steps_json = ?, "
+                    "trigger_phrase = ?, tags_json = ?, enabled = ?, updated_at = ? WHERE id = ?",
+                    (procedure.name, procedure.expected_result or procedure.name, steps_json,
+                     (trigger or procedure.name).strip(), tags_json, 1 if enabled else 0, now, wf_id),
+                )
+            else:
+                wf_id = procedure.id
+                conn.execute(
+                    "INSERT INTO workflows "
+                    "(id, name, goal_template, steps_json, trigger_phrase, tags_json, enabled, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (wf_id, procedure.name, procedure.expected_result or procedure.name, steps_json,
+                     (trigger or procedure.name).strip(), tags_json, 1 if enabled else 0, now, now),
+                )
+        res = self.get_workflow(wf_id)
+        assert res is not None
+        return res
+
+    def get_procedure(self, identifier: str) -> Optional[Any]:
+        """Load and reconstruct a persisted `WorkflowProcedure`, or None if absent/legacy."""
+        from nikki.agent.workflow_procedures import ExecutableStep, WorkflowProcedure, _coerce_bbox
+
+        row = self.db.one(
+            "SELECT * FROM workflows WHERE id = ? OR name = ? LIMIT 1",
+            (identifier, identifier),
+        )
+        if row is None:
+            return None
+        tags = json.loads(row["tags_json"]) if row.get("tags_json") else []
+        if "procedure_v2" not in tags:
+            return None
+        raw_steps = json.loads(row["steps_json"]) if row.get("steps_json") else []
+        exec_steps: list[ExecutableStep] = []
+        app = ""
+        for t in tags:
+            if isinstance(t, str) and t.startswith("app:"):
+                app = t[4:]
+                break
+        for item in raw_steps:
+            payload = item.get("exec") if isinstance(item, Mapping) else None
+            if not isinstance(payload, Mapping):
+                continue
+            step_app = str(payload.get("expected_app") or app)
+            app = app or step_app
+            exec_steps.append(
+                ExecutableStep(
+                    id=str(payload["id"]),
+                    tool=str(payload["tool"]),
+                    args=dict(payload.get("args") or {}),
+                    expected_app=step_app,
+                    expected_role=str(payload.get("expected_role") or ""),
+                    expected_label=str(payload.get("expected_label") or ""),
+                    expected_bbox=_coerce_bbox(payload.get("expected_bbox")),
+                    preconditions=tuple(payload.get("preconditions") or ()),
+                    postconditions=tuple(payload.get("postconditions") or ()),
+                    risk_class=str(payload.get("risk_class") or "input"),
+                    requires_approval=bool(payload.get("requires_approval", False)),
+                )
+            )
+        if not exec_steps:
+            return None
+        return WorkflowProcedure(
+            id=str(row["id"]),
+            name=str(row["name"]),
+            app=app,
+            context_version="",
+            steps=tuple(exec_steps),
+            preconditions=(f"app:{app}",) if app else (),
+            expected_result=str(row["goal_template"] or ""),
+            user_reviewed=True,
+        )
+
+    def list_procedures(self, *, enabled_only: bool = False, limit: int = 100) -> list[Any]:
+        rows = self.list_workflows(enabled_only=enabled_only, limit=limit)
+        out: list[Any] = []
+        for wf in rows:
+            if "procedure_v2" in (wf.get("tags") or ()):
+                proc = self.get_procedure(wf["id"])
+                if proc is not None:
+                    out.append(proc)
+        return out
 
 
 _shared: Optional[WorkflowStore] = None

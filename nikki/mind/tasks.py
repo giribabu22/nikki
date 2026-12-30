@@ -195,6 +195,14 @@ class ProposedTasks:
 
     forget_all = clear
 
+    def forget_matching(self, term: str) -> int:
+        needle = str(term or "").strip().lower()
+        items = self._load()
+        kept = [i for i in items if needle not in i.lower()] if needle else items
+        if len(kept) != len(items):
+            self._save(kept)
+        return len(items) - len(kept)
+
 
 def today_iso() -> str:
     return datetime.now().date().isoformat()

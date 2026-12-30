@@ -132,11 +132,11 @@ def test_move_the_cursor_here(voice):
 
 
 def test_switch_to_this_window(voice, monkeypatch):
-    from nikki.automation import command_intents
+    from nikki.automation import command_intents, window_controller
 
     focused = []
     monkeypatch.setattr(command_intents.win32_windows, "window_at_point", lambda x, y: (42, "Visual Studio Code"))
-    monkeypatch.setattr(command_intents.win32_windows, "focus_window", lambda h: focused.append(h) or True)
+    monkeypatch.setattr(window_controller, "focus_handle", lambda h: focused.append(h) or True)
     commands.handle("switch to this window", None, voice.state)
     assert focused == [42] and voice.said == ["Switched to Visual Studio Code."]
 

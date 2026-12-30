@@ -19,7 +19,6 @@ from datetime import date, datetime
 from nikki.automation import web_actions
 from nikki.companion import calendar_ics
 from nikki.interaction import tts
-from nikki.automation.browser import Browser
 from nikki.core.config import MEETINGS_FILE
 from nikki.core.save import load_json, save_json_atomic
 
@@ -98,7 +97,7 @@ def current_meeting(now: datetime | None = None) -> str | None:
 MAX_JOIN_ATTEMPTS = 3
 
 
-def check_and_join_due(browser: Browser) -> str | None:
+def check_and_join_due() -> str | None:
     """Call periodically; joins any meeting whose window we're inside and that
     hasn't already been joined today. Returns the name of the meeting that
     was joined this call (or None), so Phase 9 can publish a
@@ -131,7 +130,7 @@ def check_and_join_due(browser: Browser) -> str | None:
             tts.say(f"You have the {meeting['name']} meeting, joining now.")
         attempts += 1
         last_try = attempts >= MAX_JOIN_ATTEMPTS
-        ok = web_actions.join_meet(browser, meeting.get("link"), report_failure=last_try)
+        ok = web_actions.join_meet(meeting.get("link"), report_failure=last_try)
         if ok is False:
             meeting["attempts_on"] = today
             meeting["attempts"] = attempts
@@ -194,40 +193,6 @@ def joined_today(today: date | None = None) -> list[str]:
     return [m["name"] for m in _load() if _valid(m) and m.get("joined_on") == today_iso]
 
 
-def collect_from_google_meet(browser: Browser) -> list[dict]:
-    """Best-effort: scrape today's scheduled meetings off meet.google.com.
-    Requires you to already be signed into Google in the persistent browser
-    profile. Google changes this page's markup often, so this can silently
-    return nothing -- treat data/meetings.json as the source of truth and use
-    this only to save typing when it happens to work."""
-    page = browser.new_page("https://meet.google.com/")
-    collected: list[dict] = []
-    try:
-        page.wait_for_selector("[class='wKIIs']", timeout=8_000)
-    except web_actions._pw_timeout():
-        tts.say("I couldn't find any scheduled meetings on the Meet homepage.")
-        return collected
-
-    for el in page.query_selector_all("[class='wKIIs']"):
-        label = (el.get_attribute("aria-label") or "").replace("This meeting has started. ", "")
-        begin_ms = el.get_attribute("data-begin-time")
-        end_ms = el.get_attribute("data-end-time")
-        call_id = el.get_attribute("data-call-id")
-        if not (label and begin_ms and end_ms and call_id):
-            continue
-        start_dt = datetime.fromtimestamp(int(begin_ms) / 1000)
-        end_dt = datetime.fromtimestamp(int(end_ms) / 1000)
-        collected.append(
-            {
-                "name": label,
-                "start": start_dt.strftime("%H:%M"),
-                "end": end_dt.strftime("%H:%M"),
-                "link": f"https://meet.google.com/{call_id}",
-                "joined_on": None,
-            }
-        )
-
-    if collected:
-        _save(collected)
-        tts.say(f"Collected {len(collected)} meetings for today.")
-    return collected
+def collect_from_google_meet() -> list[dict]:
+    tts.say("I can't collect your Meet list from your browser yet. Add your meetings in data/meetings.json instead.")
+    return []

@@ -1,52 +1,74 @@
-"""First-run onboarding: opened with the Nikki Hub on the very first start
-(and from the Hub's Guide tab any time after). Walks a new user through
-what Nikki is, microphone, speaker, camera and access consent (each asked
-with an explicit Allow / Don't allow pop-up), whether an AI brain is
-connected and what still works without one, and how to talk to her.
+"""First-run setup: one window, five short steps, no pop-ups.
+
+Welcome (name and city), permissions, microphone, downloads, ready. It opens
+on the very first start and from the Hub's Help tab any time after. It is not
+modal, so Nikki can still be moved, and she stays behind it
+(ui_step_aside.py). Downloads run in core/setup_downloads.py, which carries on
+when this window closes.
 
 needs_onboarding(), brain_state() and finish() hold the logic and are testable
 without a window; OnboardingWizard is only the form."""
 from __future__ import annotations
 
 import os
+import sys
 import threading
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
-    QFrame,
     QHBoxLayout,
     QLabel,
-    QMessageBox,
+    QLineEdit,
     QProgressBar,
     QPushButton,
-    QScrollArea,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from nikki.core import permissions, windows_privacy
+from nikki.core import keystore, permissions, setup_downloads, windows_privacy
 from nikki.core.config import DATA_DIR
-from nikki.core.env_file import update_env
+from nikki.core.env_file import read_env, update_env
 from nikki.core.save import save_json_atomic
-from nikki.ui import ui_logo, ui_setup
+from nikki.ui import ui_logo, ui_material, ui_setup, ui_step_aside
+from nikki.ui.ui_rows import Row, SwitchRow, group, repolish, scroll_page, section
 
 ONBOARDING_MARKER = DATA_DIR / "onboarding_done.json"
-OLLAMA_DOWNLOAD_URL = "https://ollama.com/download"
 
 BRAIN_READY = "ready"
 BRAIN_LOADING = "loading"
-BRAIN_INSTALLED_OFF = "installed_off"
 BRAIN_NONE = "none"
 
-ACCESS_KEYS = ("win_control", "browser_tabs", "personal_info", "screen_inspection", "network_lookup")
+ACCESS_KEYS = tuple(permissions.PERMISSION_METADATA)
+RECOMMENDED_KEYS = tuple(k for k in ACCESS_KEYS if k in permissions.ESSENTIAL_PERMISSIONS)
+OPTIONAL_KEYS = tuple(k for k in ACCESS_KEYS if k not in permissions.ESSENTIAL_PERMISSIONS)
+_ACCESS_ICONS = {
+    "win_control": ("window", "blue"),
+    "browser_tabs": ("open", "teal"),
+    "browser_agent": ("tasks", "purple"),
+    "personal_info": ("lock", "pink"),
+    "files_read": ("folder", "gold"),
+    "files_write": ("note", "gold"),
+    "comms_send": ("send", "blue"),
+    "mic_access": ("mic", "green"),
+    "camera_access": ("camera", "orange"),
+    "screen_inspection": ("screen", "purple"),
+    "network_lookup": ("search", "teal"),
+}
+_DOWNLOAD_ICONS = {
+    "voice": ("speaker", "blue"),
+    "speech": ("mic", "green"),
+    "memory": ("history", "pink"),
+    "brain": ("brain", "purple"),
+    "camera": ("camera", "orange"),
+    "gestures": ("hand", "teal"),
+}
 
 WORKS_WITHOUT_BRAIN = (
     ("⏰", "Timers & reminders", "\"Set a timer for 10 minutes\", \"remind me to stretch at 5\""),
@@ -89,29 +111,38 @@ def mark_onboarded(marker: Path | None = None) -> None:
 def brain_state() -> tuple[str, str]:
     """Which AI brain Nikki can reach right now, as (state, plain-words
     line). Makes a short local network check, so call it off the UI thread."""
-    from nikki.ai import llm, local_brain, ollama_manager
+    from nikki.ai import cli_brain, llm, local_brain, ollama_client
 
+    signed_in = cli_brain.selected()
+    if signed_in is not None and cli_brain.ready():
+        return BRAIN_READY, f"Talking through your {signed_in.label} sign-in."
     if local_brain.enabled():
         if local_brain.ready():
             return BRAIN_READY, "Her on-device brain is running. Everything works, fully private."
         return BRAIN_LOADING, "Her on-device brain is still loading. Give it a minute; basic mode works meanwhile."
     url = os.getenv("NIKKI_LLM_BASE_URL", "").strip()
-    if url and ollama_manager.is_ollama_url(url):
+    if url and ollama_client.is_ollama_url(url):
         base = url.replace("/v1", "").rstrip("/")
-        if ollama_manager.is_running(base):
+        if ollama_client.is_running(base):
             return BRAIN_READY, "Connected to Ollama on this PC. Everything works, fully private."
-        if ollama_manager.is_installed():
-            return BRAIN_INSTALLED_OFF, "Ollama is installed but not running. Start it below to switch the brain on."
-        return BRAIN_NONE, "No AI brain is installed yet, so Nikki runs in basic mode."
+        return BRAIN_NONE, "Ollama isn't running. Open the Ollama app, then check again. Until then Nikki runs in basic mode."
     if llm.available():
-        return BRAIN_READY, "Connected to a cloud AI brain with your API key."
+        from nikki.ai import provider_auth
+
+        spec = provider_auth.active_provider_spec()
+        if spec.kind == "local":
+            return BRAIN_READY, f"Connected to {spec.label} on this PC. Everything works, fully private."
+        _key, src = provider_auth.resolve_api_key_with_source(spec.base_url, slug=spec.slug)
+        via = f" ({src})" if src else ""
+        return BRAIN_READY, f"Connected to {spec.label}{via}."
     return BRAIN_NONE, "No AI brain is connected yet, so Nikki runs in basic mode."
 
 
-def finish(choices: dict, env_path: Path = ui_setup.ENV_PATH, template: Path = ui_setup.ENV_TEMPLATE,
-           marker: Path | None = None) -> None:
-    """Saves everything the wizard collected: the permission answers, the
-    chosen microphone and speaker, and whether the Hub opens at startup."""
+def finish(choices: dict, env_path: Path | None = None, template: Path = ui_setup.ENV_TEMPLATE,
+           marker: Path | None = None, memory=None) -> None:
+    """Saves everything setup collected: the permission answers, name and
+    city, the chosen microphone and speaker, and whether the Hub opens at
+    startup."""
     perms = permissions.get_all_permissions()
     for key, granted in (choices.get("permissions") or {}).items():
         perms[key] = bool(granted)
@@ -119,484 +150,551 @@ def finish(choices: dict, env_path: Path = ui_setup.ENV_PATH, template: Path = u
     updates = {"NIKKI_OPEN_APP": "true" if choices.get("open_hub_on_start") else "false"}
     if "mic" in choices:
         updates["NIKKI_MIC"] = choices.get("mic") or ""
-        os.environ["NIKKI_MIC"] = updates["NIKKI_MIC"]
     if "speaker" in choices:
         updates["NIKKI_SPEAKER"] = choices.get("speaker") or ""
-        os.environ["NIKKI_SPEAKER"] = updates["NIKKI_SPEAKER"]
-    os.environ["NIKKI_OPEN_APP"] = updates["NIKKI_OPEN_APP"]
-    update_env(env_path, updates, template)
+    for choice, name, fact in (("name", "NIKKI_OWNER_NAME", "name"), ("city", "NIKKI_HOME_LOCATION", "lives_in")):
+        value = (choices.get(choice) or "").strip()
+        if value:
+            updates[name] = value
+            if memory is not None:
+                memory.remember(fact, value)
+    os.environ.update(updates)
+    update_env(env_path or keystore.ENV_PATH, updates, template)
     mark_onboarded(marker)
 
 
-def _ask_with_popup(parent: QWidget, title: str, text: str,
-                    yes: str = "Allow", no: str = "Don't allow") -> bool:
-    box = QMessageBox(parent)
-    box.setIcon(QMessageBox.Question)
-    box.setWindowTitle(title)
-    box.setText(text)
-    allow = box.addButton(yes, QMessageBox.AcceptRole)
-    box.addButton(no, QMessageBox.RejectRole)
-    box.setDefaultButton(allow)
-    box.exec()
-    return box.clickedButton() is allow
+def size_text(count: float) -> str:
+    if count >= 10**9:
+        return f"{count / 10**9:.1f} GB"
+    return f"{count / 10**6:.0f} MB"
+
+
+def time_text(seconds: float | None) -> str:
+    if seconds is None:
+        return ""
+    if seconds < 60:
+        return "less than a minute left"
+    minutes = round(seconds / 60)
+    if minutes < 60:
+        return f"about {minutes} min left"
+    return f"about {minutes // 60} h {minutes % 60} min left"
+
+
+def progress_text(p: setup_downloads.Progress) -> str:
+    """One honest line for a download, from the bytes that really arrived."""
+    got = f"{size_text(p.done)} of {size_text(p.total)}" if p.total else ""
+    if p.status == setup_downloads.WAITING:
+        return "Waiting for its turn"
+    if p.status == setup_downloads.CHECKING:
+        return "Downloaded. Checking and installing…"
+    if p.status == setup_downloads.PAUSED:
+        return f"Paused at {got}" if got else "Paused"
+    if p.status == setup_downloads.ERROR:
+        return p.error
+    if p.status == setup_downloads.DOWNLOADING:
+        if not got:
+            return "Connecting…"
+        rate = f"{size_text(p.speed)}/s" if p.speed else "waiting for the connection"
+        return " · ".join(part for part in (got, rate, time_text(p.seconds_left)) if part)
+    return ""
+
+
+def _announce(key: str, ok: bool, message: str) -> None:
+    if _wizard is not None:
+        return
+    from nikki.ui import ui_toast
+
+    title = next((item.title for item in setup_downloads.catalog() if item.key == key), "Download")
+    if ok:
+        ui_toast.post(f"{title} is ready", "It's downloaded and installed.", "download", "green", 6000)
+    else:
+        ui_toast.post(f"{title} didn't download", f"{message} Open Help, Run setup again to retry.",
+                      "download", "orange", 9000)
+
+
+def resume_downloads() -> None:
+    """Carry on with what was still downloading when Nikki last closed."""
+    manager = setup_downloads.manager()
+    manager.on_result = _announce
+
+    def run() -> None:
+        try:
+            manager.resume_from_last_time()
+        except Exception as exc:
+            print(f"Nikki: couldn't resume downloads ({exc})", flush=True)
+
+    threading.Thread(target=run, name="setup-downloads-resume", daemon=True).start()
+
+
+_wizard: OnboardingWizard | None = None
+
+
+def open_wizard(bubble=None, parent: QWidget | None = None,
+                on_closed: Callable[[], None] | None = None) -> OnboardingWizard:
+    """Show setup, or bring the open one forward. Returns at once."""
+    global _wizard
+    if _wizard is not None:
+        _wizard.showNormal()
+        _wizard.raise_()
+        _wizard.activateWindow()
+        return _wizard
+    state = getattr(getattr(bubble, "worker", None), "state", None)
+    wizard = OnboardingWizard(parent, open_setup=getattr(bubble, "_show_setup", None),
+                              memory=getattr(state, "semantic_memory", None))
+    _wizard = wizard
+
+    def closed(_result: int) -> None:
+        global _wizard
+        _wizard = None
+        wizard.deleteLater()
+        if on_closed is not None:
+            on_closed()
+
+    wizard.finished.connect(closed)
+    wizard.show()
+    wizard.raise_()
+    wizard.activateWindow()
+    return wizard
 
 
 class _Signals(QObject):
-    mic_tested = Signal(str)
+    mic_tested = Signal(str, str)
     brain_checked = Signal(str, str)
-    ollama_started = Signal(bool, str)
+    catalog_loaded = Signal(object, object)
 
 
-_STYLE = (
-    "QDialog { background-color: #0b0f19; color: #f8fafc; font-family: 'Segoe UI', system-ui, sans-serif; }"
-    "QLabel { color: #f8fafc; }"
-    "QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; border: none; }"
-    "QFrame#card { background-color: #1e293b; border: 1px solid #334155; border-radius: 10px; }"
-    "QPushButton { background-color: #334155; color: white; border: 1px solid #475569; border-radius: 8px;"
-    " padding: 8px 16px; font-weight: 600; }"
-    "QPushButton:hover { background-color: #475569; border-color: #818cf8; }"
-    "QPushButton:disabled { background-color: #1e293b; color: #64748b; }"
-    "QComboBox { background: #0b0f19; color: #f8fafc; border: 1px solid #334155; border-radius: 8px; padding: 6px 10px; }"
-    "QCheckBox { color: #e2e8f0; spacing: 8px; }"
-    "QProgressBar { border: 1px solid #334155; border-radius: 6px; background: #0b0f19; height: 12px; }"
-    "QProgressBar::chunk { background-color: #10b981; border-radius: 5px; }"
-)
-_PRIMARY = "QPushButton { background-color: #6366f1; border: none; } QPushButton:hover { background-color: #4f46e5; }"
-_MUTED = "color: #94a3b8; font-size: 12px;"
-_OK = "color: #10b981; font-weight: 600; font-size: 12px;"
-_WARN = "color: #f59e0b; font-weight: 600; font-size: 12px;"
-_BAD = "color: #ef4444; font-weight: 600; font-size: 12px;"
+def _button(text: str, variant: str = "") -> QPushButton:
+    button = QPushButton(text)
+    button.setCursor(Qt.PointingHandCursor)
+    button.setAutoDefault(False)
+    if variant:
+        button.setProperty("variant", variant)
+    return button
+
+
+def _muted(text: str) -> QLabel:
+    label = QLabel(text)
+    label.setObjectName("muted")
+    label.setWordWrap(True)
+    return label
+
+
+def _chip(widget: QLabel, level: str, text: str) -> None:
+    widget.setText(text)
+    widget.setProperty("chip", level)
+    widget.setVisible(bool(text))
+    repolish(widget)
+
+
+class _DownloadRow(Row):
+    """One download: a switch to choose it, then its real progress."""
+
+    def __init__(self, item: setup_downloads.Item, ready: bool) -> None:
+        icon, tone = _DOWNLOAD_ICONS.get(item.key, ("download", "grey"))
+        size = size_text(item.size_mb * 10**6)
+        super().__init__(icon, tone, item.title, item.purpose if ready else f"{item.purpose} {size}." if item.size_mb
+                         else f"{item.purpose} Already on this PC, switch it on to use it.")
+        self.item = item
+        self.ready = ready
+        column = self.line.itemAt(1).layout()
+        self.bar = QProgressBar()
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(6)
+        self.bar.hide()
+        self.detail = _muted("")
+        self.detail.hide()
+        column.addWidget(self.bar)
+        column.addWidget(self.detail)
+        self.retry = self.trail(_button("Try again"))
+        self.retry.hide()
+        self.chip = self.trail(QLabel())
+        self.switch = self.trail(QCheckBox())
+        self.switch.setAccessibleName(f"Download {item.title}, {size}")
+        self.switch.setChecked(item.recommended and not ready)
+        self.switch.setVisible(not ready)
+        _chip(self.chip, "ok", "Installed" if ready else "")
+
+    def wanted(self) -> bool:
+        return not self.ready and self.switch.isChecked()
+
+    def show_progress(self, p: setup_downloads.Progress) -> None:
+        if p.status == setup_downloads.IDLE:
+            return
+        self.ready = p.status == setup_downloads.READY
+        failed = p.status == setup_downloads.ERROR
+        active = p.status in setup_downloads.ACTIVE
+        self.bar.setVisible(active or p.status == setup_downloads.PAUSED)
+        self.bar.setRange(0, 100 if p.total and p.status != setup_downloads.CHECKING else 0)
+        if p.status in (setup_downloads.WAITING, setup_downloads.PAUSED):
+            self.bar.setRange(0, 100)
+        self.bar.setValue(p.percent)
+        text = progress_text(p)
+        self.detail.setText(text)
+        self.detail.setVisible(bool(text))
+        self.switch.setVisible(not (self.ready or active or failed))
+        self.retry.setVisible(failed)
+        level, label = {
+            setup_downloads.READY: ("ok", "Installed"),
+            setup_downloads.ERROR: ("warn", "Didn't finish"),
+            setup_downloads.DOWNLOADING: ("busy", f"{p.percent}%"),
+        }.get(p.status, ("off", ""))
+        if self.chip.text() != label:
+            _chip(self.chip, level, label)
 
 
 class OnboardingWizard(QDialog):
-    """Four short pages with Back / Next: welcome, microphone, brain, ready.
-    Speaker, camera and add-ons live in the Hub. Nothing is saved until
-    Finish, except the microphone pop-up answer, which takes effect at once so
-    the mic test on the same page can run."""
+    """Five steps with Back and Continue. Permissions are saved when that step
+    is left, so the microphone test on the next one works; the rest is saved
+    by Finish. Closing the window keeps the defaults."""
 
-    PAGE_TITLES = (
-        "Welcome",
-        "Microphone",
-        "AI brain",
-        "Ready",
-    )
+    PAGE_TITLES = ("Welcome", "Permissions", "Microphone", "Downloads", "Ready")
+    WELCOME, PERMISSIONS, MICROPHONE, DOWNLOADS, READY = range(5)
 
-    def __init__(self, parent=None, ask: Callable[..., bool] | None = None,
-                 open_setup: Callable[[], None] | None = None,
+    def __init__(self, parent=None, open_setup: Callable[[], None] | None = None,
                  windows_status: Callable[[str], str] | None = None,
-                 open_windows_settings: Callable[[str], bool] | None = None) -> None:
+                 open_windows_settings: Callable[[str], bool] | None = None,
+                 downloads: setup_downloads.Downloads | None = None, memory=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Welcome to Nikki — Getting Started")
+        self.setWindowTitle("Set up Nikki")
         self.setWindowIcon(ui_logo.app_icon())
-        self.resize(680, 600)
-        self.setMinimumSize(600, 540)
-        self.setStyleSheet(_STYLE)
-        self._ask = ask or _ask_with_popup
+        self.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint
+                            | Qt.WindowMinimizeButtonHint | Qt.WindowCloseButtonHint)
+        self.setProperty(ui_step_aside.FRONT_PROPERTY, True)
+        self.resize(760, 680)
+        self.setMinimumSize(620, 540)
         self._open_setup = open_setup
         self._windows_status = windows_status or windows_privacy.status
         self._open_windows_settings = open_windows_settings or windows_privacy.open_settings
+        self._downloads = downloads or setup_downloads.manager()
+        self._memory = memory
         self._signals = _Signals()
-        self._perm_answers: dict[str, bool] = {}
-        self._asked: set[str] = set()
         self._level_meter = None
         self._level_timer = QTimer(self)
         self._level_timer.timeout.connect(self._poll_level)
+        self._refresh_timer = QTimer(self)
+        self._refresh_timer.timeout.connect(self._refresh_live)
+        self._download_rows: dict[str, _DownloadRow] = {}
+        self._catalog_asked = False
         self.choices: dict = {}
 
         self._signals.mic_tested.connect(self._on_mic_tested)
         self._signals.brain_checked.connect(self._on_brain_checked)
-        self._signals.ollama_started.connect(self._on_ollama_started)
+        self._signals.catalog_loaded.connect(self._show_catalog)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(22, 18, 22, 18)
-        root.setSpacing(12)
-
-        self._step_lbl = QLabel()
-        self._step_lbl.setStyleSheet("color: #a5b4fc; font-size: 12px; font-weight: 700;")
-        root.addWidget(self._step_lbl)
-        self._progress = QProgressBar()
-        self._progress.setTextVisible(False)
-        self._progress.setRange(0, len(self.PAGE_TITLES))
-        self._progress.setFixedHeight(6)
-        root.addWidget(self._progress)
-
+        root.setContentsMargins(28, 22, 28, 20)
+        root.setSpacing(14)
+        root.addLayout(self._build_steps())
         self._stack = QStackedWidget()
-        for build in (self._page_welcome, self._page_mic, self._page_brain, self._page_talk):
-            self._stack.addWidget(self._scrollable(build()))
+        for build in (self._page_welcome, self._page_permissions, self._page_mic,
+                      self._page_downloads, self._page_ready):
+            self._stack.addWidget(scroll_page(build()))
         root.addWidget(self._stack, 1)
-
-        nav = QHBoxLayout()
-        self._skip_btn = QPushButton("Skip setup")
-        self._skip_btn.setToolTip("Keep the defaults. You can run this again from the Hub's Guide tab.")
-        self._skip_btn.clicked.connect(self._on_skip)
-        nav.addWidget(self._skip_btn)
-        nav.addStretch()
-        self._back_btn = QPushButton("◀ Back")
-        self._back_btn.clicked.connect(lambda: self._go(self._stack.currentIndex() - 1))
-        nav.addWidget(self._back_btn)
-        self._next_btn = QPushButton("Next ▶")
-        self._next_btn.setStyleSheet(_PRIMARY)
-        self._next_btn.clicked.connect(self._on_next)
-        nav.addWidget(self._next_btn)
-        root.addLayout(nav)
-
-        from nikki.ui import ui_material
+        root.addLayout(self._build_footer())
 
         ui_material.theme(self)
         self._go(0)
+        self._refresh_timer.start(300)
 
-    def _scrollable(self, page: QWidget) -> QScrollArea:
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        scroll.setWidget(page)
-        return scroll
+    def _build_steps(self) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self._step_bars: list[QProgressBar] = []
+        for title in self.PAGE_TITLES:
+            bar = QProgressBar()
+            bar.setTextVisible(False)
+            bar.setRange(0, 1)
+            bar.setFixedHeight(5)
+            bar.setAccessibleName(title)
+            self._step_bars.append(bar)
+            row.addWidget(bar, 1)
+        row.addSpacing(8)
+        self._step_lbl = _muted("")
+        self._step_lbl.setWordWrap(False)
+        row.addWidget(self._step_lbl)
+        return row
 
-    def _page(self, title: str, subtitle: str, *, logo: bool = False) -> tuple[QWidget, QVBoxLayout]:
+    def _build_footer(self) -> QHBoxLayout:
+        nav = QHBoxLayout()
+        self._skip_btn = _button("Skip setup", "text")
+        self._skip_btn.setToolTip("Keeps the defaults. You can run setup again from the Hub's Help tab.")
+        self._skip_btn.clicked.connect(self._on_skip)
+        nav.addWidget(self._skip_btn)
+        nav.addStretch()
+        self._back_btn = _button("Back")
+        self._back_btn.clicked.connect(lambda: self._go(self._stack.currentIndex() - 1))
+        nav.addWidget(self._back_btn)
+        self._next_btn = _button("Continue", "primary")
+        self._next_btn.setDefault(True)
+        self._next_btn.clicked.connect(self._on_next)
+        nav.addWidget(self._next_btn)
+        return nav
+
+    def _page(self, title: str, subtitle: str) -> tuple[QWidget, QVBoxLayout]:
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 4, 4, 4)
+        layout.setContentsMargins(0, 6, 8, 6)
         layout.setSpacing(12)
-        t = QLabel(title)
-        t.setStyleSheet("font-size: 20px; font-weight: 800; color: #c4b5fd;")
-        if logo:
-            head = QHBoxLayout()
-            head.setSpacing(12)
-            head.addWidget(ui_logo.LogoBadge(40))
-            head.addWidget(t, 1)
-            layout.addLayout(head)
-        else:
-            layout.addWidget(t)
-        s = QLabel(subtitle)
-        s.setWordWrap(True)
-        s.setStyleSheet("color: #cbd5e1; font-size: 13px;")
-        layout.addWidget(s)
+        heading = QLabel(title)
+        heading.setObjectName("pageTitle")
+        heading.setWordWrap(True)
+        layout.addWidget(heading)
+        layout.addWidget(_muted(subtitle))
         return page, layout
-
-    def _card(self) -> tuple[QFrame, QVBoxLayout]:
-        card = QFrame()
-        card.setObjectName("card")
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(14, 12, 14, 12)
-        layout.setSpacing(8)
-        return card, layout
-
-    def _rows(self, layout: QVBoxLayout, rows, fmt: dict | None = None) -> None:
-        for icon, title, desc in rows:
-            row = QHBoxLayout()
-            ic = QLabel(icon)
-            ic.setStyleSheet("font-size: 18px;")
-            ic.setFixedWidth(30)
-            row.addWidget(ic, 0, Qt.AlignTop)
-            col = QVBoxLayout()
-            col.setSpacing(1)
-            tl = QLabel(title)
-            tl.setStyleSheet("font-weight: 700; font-size: 13px;")
-            dl = QLabel(desc.format(**(fmt or {})))
-            dl.setWordWrap(True)
-            dl.setStyleSheet(_MUTED)
-            col.addWidget(tl)
-            col.addWidget(dl)
-            row.addLayout(col, 1)
-            layout.addLayout(row)
 
     def _page_welcome(self) -> QWidget:
         page, layout = self._page(
-            "👋 Hi, I'm Nikki!",
-            "I live on your desktop as a little companion. I can listen and talk back, set timers, play music, "
-            "open apps, keep an eye on your PC and keep you company through the day.",
-            logo=True,
-        )
-        card, cl = self._card()
-        head = QLabel("Three quick steps:")
-        head.setStyleSheet("font-weight: 700;")
-        cl.addWidget(head)
-        self._rows(cl, (
-            ("🎙️", "Your microphone", "So I can hear you. I only listen after you click me or press the hotkey."),
-            ("🧠", "My AI brain", "What works right away, and how to unlock full conversation."),
-            ("🛡️", "What I'm allowed to touch", "Windows, browser tabs, your calendar and screen. You decide."),
-        ))
-        layout.addWidget(card)
-        note = QLabel("Speaker, camera and extras are in the Nikki Hub, and every choice can be changed there later. "
-                      "Nothing leaves your PC unless you add a cloud key.")
-        note.setWordWrap(True)
-        note.setStyleSheet(_MUTED)
-        layout.addWidget(note)
+            "Hi, I'm Nikki",
+            "I live on your desktop. Talk to me to open apps, set timers, play music, get work done "
+            "or just chat. Setup takes about two minutes.")
+        layout.insertWidget(0, ui_logo.LogoBadge(48), 0, Qt.AlignLeft)
+        current = read_env(keystore.ENV_PATH)
+        name = current.get("NIKKI_OWNER_NAME", "")
+        layout.addWidget(section("About you"))
+        self._name_edit = QLineEdit("" if name == ui_setup._DEFAULT_NAME else name)
+        self._name_edit.setPlaceholderText("What should I call you?")
+        self._name_edit.setAccessibleName("Your name")
+        self._city_edit = QLineEdit(current.get("NIKKI_HOME_LOCATION", ""))
+        self._city_edit.setPlaceholderText("Your city (optional)")
+        self._city_edit.setAccessibleName("Your city")
+        about = QHBoxLayout()
+        about.addWidget(self._name_edit)
+        about.addWidget(self._city_edit)
+        layout.addLayout(about)
+        layout.addWidget(section("What happens next"))
+        layout.addLayout(group([
+            Row("shield", "blue", "You choose what I may use", "Every permission is on one page, and you can change it later."),
+            Row("mic", "green", "We check your microphone", "So I hear you the first time."),
+            Row("download", "purple", "I download what I need", "My voice, my memory and, if you like, my own AI brain."),
+        ]))
+        layout.addStretch()
+        return page
+
+    def _page_permissions(self) -> QWidget:
+        page, layout = self._page(
+            "What may I use?",
+            "If something is off, I won't touch it. Risky actions, like deleting files or sending a message, "
+            "always ask you first.")
+        row = QHBoxLayout()
+        recommended = _button("Allow recommended", "primary")
+        recommended.clicked.connect(lambda: self._set_access(RECOMMENDED_KEYS))
+        everything = _button("Allow all")
+        everything.clicked.connect(lambda: self._set_access(ACCESS_KEYS))
+        row.addWidget(recommended)
+        row.addWidget(everything)
+        row.addStretch()
+        layout.addLayout(row)
+        current = permissions.get_all_permissions()
+        self._access_boxes: dict[str, QCheckBox] = {}
+        for heading, keys in (("Recommended", RECOMMENDED_KEYS), ("Optional", OPTIONAL_KEYS)):
+            layout.addWidget(section(heading))
+            rows = []
+            for key in keys:
+                meta = permissions.PERMISSION_METADATA[key]
+                icon, tone = _ACCESS_ICONS.get(key, ("settings", "grey"))
+                switch = SwitchRow(icon, tone, meta["title"], meta["description"])
+                switch.switch.setChecked(current.get(key, False))
+                self._access_boxes[key] = switch.switch
+                rows.append(switch)
+            layout.addLayout(group(rows))
+        self._camera_fix = self._windows_fix_row(layout, windows_privacy.CAMERA)
+        self._access_boxes["camera_access"].toggled.connect(lambda _on: self._sync_windows_rows())
         layout.addStretch()
         return page
 
     def _page_mic(self) -> QWidget:
-        page, layout = self._page(
-            "🎙️ Microphone",
-            "Pick the microphone you talk into, then press Test and say something. The green bar should move when you speak.",
-        )
-        card, cl = self._card()
-        self._mic_status = QLabel()
-        self._mic_status.setWordWrap(True)
-        cl.addWidget(self._mic_status)
-        self._mic_allow_btn = QPushButton("Allow microphone…")
-        self._mic_allow_btn.clicked.connect(lambda: self._request("mic_access", force=True))
-        cl.addWidget(self._mic_allow_btn, 0, Qt.AlignLeft)
-        self._mic_win_row = self._windows_fix_row(cl, windows_privacy.MICROPHONE)
-        cl.addWidget(QLabel("Microphone:"))
+        page, layout = self._page("Let's check your microphone", "Pick the one you talk into and say something. The bar should move.")
+        self._mic_off = Row("mute", "orange", "The microphone is off",
+                            "I can't hear you, but you can still type to me in the Hub.")
+        self._mic_allow_btn = self._mic_off.trail(_button("Turn on", "primary"))
+        self._mic_allow_btn.clicked.connect(self._allow_mic)
+        layout.addLayout(group([self._mic_off]))
+        self._mic_fix = self._windows_fix_row(layout, windows_privacy.MICROPHONE)
+        layout.addWidget(section("Microphone"))
+        pick = QHBoxLayout()
         self._mic_combo = QComboBox()
+        self._mic_combo.setAccessibleName("Microphone")
         self._mic_combo.currentIndexChanged.connect(self._on_mic_changed)
-        cl.addWidget(self._mic_combo)
+        pick.addWidget(self._mic_combo, 1)
+        refresh = _button("Refresh")
+        refresh.clicked.connect(self._fill_mics)
+        pick.addWidget(refresh)
+        layout.addLayout(pick)
         self._mic_meter = QProgressBar()
         self._mic_meter.setRange(0, 100)
         self._mic_meter.setTextVisible(False)
-        cl.addWidget(self._mic_meter)
-        row = QHBoxLayout()
-        self._mic_test_btn = QPushButton("🎤 Test (speak for 3 seconds)")
+        self._mic_meter.setFixedHeight(12)
+        self._mic_meter.setAccessibleName("Microphone level")
+        layout.addWidget(self._mic_meter)
+        test = QHBoxLayout()
+        self._mic_test_btn = _button("Test: say \"Hello Nikki\"")
         self._mic_test_btn.clicked.connect(self._on_test_mic)
-        row.addWidget(self._mic_test_btn)
-        refresh = QPushButton("🔄 Refresh")
-        refresh.clicked.connect(self._fill_mics)
-        row.addWidget(refresh)
-        row.addStretch()
-        cl.addLayout(row)
-        self._mic_result = QLabel("")
-        self._mic_result.setWordWrap(True)
-        cl.addWidget(self._mic_result)
-        layout.addWidget(card)
-        tip = QLabel("Tip: on a laptop, the built-in array mic usually works best. With a headset, pick the headset.")
-        tip.setWordWrap(True)
-        tip.setStyleSheet(_MUTED)
-        layout.addWidget(tip)
+        test.addWidget(self._mic_test_btn)
+        self._mic_result = QLabel()
+        self._mic_result.hide()
+        test.addWidget(self._mic_result)
+        test.addStretch()
+        layout.addLayout(test)
+        layout.addWidget(_muted(
+            "I only listen after you click me or press the hotkey. By default Google's speech service turns your "
+            "words into text over the internet. You can switch to speech recognition on this PC in the Hub, Devices."))
         layout.addStretch()
         return page
 
-    def _add_access(self, layout: QVBoxLayout) -> None:
-        head = QLabel("🛡️ What I may do")
-        head.setStyleSheet("font-weight: 700;")
-        layout.addWidget(head)
-        hint = QLabel("Anything you leave off, I'll politely refuse and tell you why. "
-                      "Risky actions (closing apps, deleting files) always ask you first anyway.")
-        hint.setWordWrap(True)
-        hint.setStyleSheet(_MUTED)
-        layout.addWidget(hint)
-        current = permissions.get_all_permissions()
-        self._access_boxes: dict[str, QCheckBox] = {}
-        for key in ACCESS_KEYS:
-            meta = permissions.PERMISSION_METADATA[key]
-            card, cl = self._card()
-            box = QCheckBox(f"{meta['icon']}  {meta['title']}")
-            box.setStyleSheet("font-weight: 700; font-size: 13px;")
-            box.setChecked(current.get(key, False))
-            self._access_boxes[key] = box
-            cl.addWidget(box)
-            desc = QLabel(meta["description"])
-            desc.setWordWrap(True)
-            desc.setStyleSheet(_MUTED + " margin-left: 26px;")
-            cl.addWidget(desc)
-            layout.addWidget(card)
-
-    def _page_brain(self) -> QWidget:
+    def _page_downloads(self) -> QWidget:
         page, layout = self._page(
-            "🧠 My AI brain",
-            "My commands work on their own. To chat freely and answer anything, I need an AI brain: "
-            "a free one on your PC (Ollama) or a cloud API key.",
-        )
-        card, cl = self._card()
-        self._brain_lbl = QLabel("Checking…")
-        self._brain_lbl.setWordWrap(True)
-        self._brain_lbl.setStyleSheet(_MUTED)
-        cl.addWidget(self._brain_lbl)
+            "Download what I need",
+            "These come straight from their publishers and are installed on this PC. You can keep going while they download.")
+        self._download_box = QVBoxLayout()
+        layout.addLayout(self._download_box)
+        self._catalog_note = _muted("Checking what's already on this PC…")
+        layout.addWidget(self._catalog_note)
+        row = QHBoxLayout()
+        self._download_total = _muted("")
+        row.addWidget(self._download_total, 1)
+        self._pause_btn = _button("Pause")
+        self._pause_btn.clicked.connect(self._on_pause)
+        self._pause_btn.hide()
+        row.addWidget(self._pause_btn)
+        layout.addLayout(row)
+
         from nikki.core import resources
 
         self._low_ram = resources.tiny_machine()
-        if self._low_ram:
-            advice = QLabel(f"This PC has {resources.total_ram_gb():.0f} GB of RAM, so a cloud API key is the way to go: "
-                            "a brain on the PC would slow everything down here.")
-            advice.setWordWrap(True)
-            advice.setStyleSheet(_WARN)
-            cl.addWidget(advice)
-        row = QHBoxLayout()
-        self._ollama_start_btn = QPushButton("▶ Start Ollama")
-        self._ollama_start_btn.clicked.connect(self._on_start_ollama)
-        self._ollama_start_btn.hide()
-        row.addWidget(self._ollama_start_btn)
-        self._ollama_get_btn = QPushButton("⬇ Get Ollama (free, private)")
-        self._ollama_get_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(OLLAMA_DOWNLOAD_URL)))
-        self._ollama_get_btn.setVisible(not self._low_ram)
-        row.addWidget(self._ollama_get_btn)
-        row.addStretch()
-        cl.addLayout(row)
-        row = QHBoxLayout()
-        key_btn = QPushButton("🔑 Add a cloud API key…")
+        layout.addWidget(section("Another AI brain"))
+        self._brain_row = Row("brain", "purple", "AI brain", "Checking…")
+        key_btn = self._brain_row.trail(_button("Add a cloud key"))
         key_btn.clicked.connect(self._on_add_key)
-        key_btn.setEnabled(self._open_setup is not None)
-        row.addWidget(key_btn)
-        recheck = QPushButton("🔄 Check again")
-        recheck.clicked.connect(self._check_brain)
-        row.addWidget(recheck)
-        row.addStretch()
-        cl.addLayout(row)
-        layout.addWidget(card)
-
-        works, wl = self._card()
-        head = QLabel("✅ Works right now, even without a brain (basic mode)")
-        head.setWordWrap(True)
-        head.setStyleSheet("font-weight: 800; color: #10b981;")
-        wl.addWidget(head)
-        self._rows(wl, WORKS_WITHOUT_BRAIN)
-        layout.addWidget(works)
-
-        needs, nl = self._card()
-        head = QLabel("🔒 Unlocks once a brain is connected")
-        head.setWordWrap(True)
-        head.setStyleSheet("font-weight: 800; color: #f59e0b;")
-        nl.addWidget(head)
-        self._rows(nl, NEEDS_BRAIN)
-        hint = QLabel("Without a brain, anything outside my commands gets an honest \"my brain is offline\" reply, "
-                      "never a made-up answer.")
-        hint.setWordWrap(True)
-        hint.setStyleSheet(_MUTED)
-        nl.addWidget(hint)
-        layout.addWidget(needs)
+        key_btn.setVisible(self._open_setup is not None)
+        layout.addLayout(group([self._brain_row]))
+        layout.addWidget(_muted(
+            f"This PC has {resources.total_ram_gb():.0f} GB of memory, so a cloud key works better here than a brain on the PC."
+            if self._low_ram else
+            "Commands like timers, music and opening apps work without a brain. Free conversation needs one: "
+            "the on-device brain above, or a cloud key."))
         layout.addStretch()
         return page
 
-    def _page_talk(self) -> QWidget:
+    def _page_ready(self) -> QWidget:
         from nikki.interaction import talk_hotkey
 
         spec = talk_hotkey.spec_from_env()
-        hotkey = talk_hotkey.display(spec) if spec else "the talk hotkey (turned off in settings)"
-        page, layout = self._page("🗣️ Ready", "That's it! Here's how we get along:")
-        card, cl = self._card()
-        self._rows(cl, HOW_TO_TALK, {"hotkey": hotkey})
-        layout.addWidget(card)
-        try_card, tl = self._card()
-        head = QLabel("Try saying:")
-        head.setStyleSheet("font-weight: 700;")
-        tl.addWidget(head)
-        for line in ("\"Hi Nikki, what can you do?\"", "\"Set a timer for 5 minutes\"",
-                     "\"Weather in Tokyo\" (requires online lookups)", "\"Play some music\""):
-            lbl = QLabel(f"   🗨️ {line}")
-            lbl.setStyleSheet("color: #e2e8f0; font-style: italic;")
-            tl.addWidget(lbl)
-        layout.addWidget(try_card)
-        self._add_access(layout)
-        self._open_hub_box = QCheckBox("Open the Nikki Hub every time Nikki starts")
+        hotkey = talk_hotkey.display(spec) if spec else ""
+        page, layout = self._page("You're all set", "Here's how to talk to me.")
+        rows = [Row("talk", "green", "Click me", "Wait for the listening glow, then speak.")]
+        if hotkey:
+            rows.append(Row("keyboard", "blue", f"Press {hotkey}", "Works from any app."))
+        rows.append(Row("chat", "purple", "Type instead", "Double-click me, or use Chat in the Hub."))
+        self._ready_downloads = Row("download", "blue", "Still downloading", "")
+        layout.addLayout(group([self._ready_downloads]))
+        self._ready_downloads.hide()
+        layout.addLayout(group(rows))
+        layout.addWidget(section("Try saying"))
+        layout.addLayout(group([
+            Row("", "", "\"Hi Nikki, what can you do?\""),
+            Row("", "", "\"Set a timer for 5 minutes\""),
+            Row("", "", "\"Play some music\""),
+        ]))
+        hub = SwitchRow("home", "grey", "Open the Nikki Hub when Nikki starts", "Settings, chat and help in one window.")
+        self._open_hub_box = hub.switch
         self._open_hub_box.setChecked(os.getenv("NIKKI_OPEN_APP", "true").strip().lower() in ("1", "true", "yes", "on"))
-        layout.addWidget(self._open_hub_box)
-        note = QLabel("You can run this setup again from the Hub's Help tab. "
-                      "To open the Hub any time, right-click me → Open Nikki Hub.")
-        note.setWordWrap(True)
-        note.setStyleSheet(_MUTED)
-        layout.addWidget(note)
+        layout.addLayout(group([hub]))
+        layout.addWidget(_muted("Run this setup again any time from the Hub's Help tab."))
         layout.addStretch()
         return page
 
     def _go(self, index: int) -> None:
         index = max(0, min(index, self._stack.count() - 1))
+        previous = self._stack.currentIndex()
+        if previous == self.PERMISSIONS and index != previous:
+            self._save_access()
         self._stack.setCurrentIndex(index)
-        self._step_lbl.setText(f"Step {index + 1} of {self._stack.count()} · {self.PAGE_TITLES[index]}")
-        self._progress.setValue(index + 1)
-        self._back_btn.setEnabled(index > 0)
-        last = index == self._stack.count() - 1
-        self._next_btn.setText("Finish ✓" if last else "Next ▶")
-        self._skip_btn.setVisible(not last)
-        if index != 1:
-            self._stop_meter()
-        if index == 1:
-            self._request("mic_access")
+        self._step_lbl.setText(f"{index + 1} of {self._stack.count()} · {self.PAGE_TITLES[index]}")
+        for i, bar in enumerate(self._step_bars):
+            bar.setValue(1 if i <= index else 0)
+        self._back_btn.setVisible(index > 0)
+        self._skip_btn.setVisible(index < self.READY)
+        self._stop_meter()
+        if index == self.PERMISSIONS:
+            self._sync_windows_rows()
+        elif index == self.MICROPHONE:
             self._fill_mics()
             self._start_meter()
-        elif index == 2:
+        elif index == self.DOWNLOADS:
+            self._load_catalog()
             self._check_brain()
+        self._refresh_live()
+        self._next_btn.setFocus() if index != self.WELCOME else self._name_edit.setFocus()
 
     def _on_next(self) -> None:
-        if self._stack.currentIndex() == self._stack.count() - 1:
+        index = self._stack.currentIndex()
+        if index == self.READY:
             self._finish()
+        elif index == self.DOWNLOADS and self._to_download():
+            self._start_downloads()
         else:
-            self._go(self._stack.currentIndex() + 1)
+            self._go(index + 1)
 
-    def _granted(self, key: str) -> bool:
-        if key in self._perm_answers:
-            return self._perm_answers[key]
-        return permissions.is_granted(key)
-
-    def _request(self, key: str, force: bool = False) -> None:
-        """The Allow / Don't allow pop-up, asked once per key unless the
-        user presses the Allow button again."""
-        if key in self._asked and not force:
-            self._sync_mic_ui()
+    def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key_Escape:
+            event.ignore()
             return
-        self._asked.add(key)
-        meta = permissions.PERMISSION_METADATA[key]
-        allowed = self._ask(self, f"Nikki would like to use your {meta['title'].split()[0].lower()}",
-                            f"{meta['icon']}  {meta['description']}\n\nYou can change this any time in the Nikki Hub.")
-        self._perm_answers[key] = bool(allowed)
-        permissions.set_permission(key, bool(allowed))
-        if allowed:
-            self._offer_windows_fix(windows_privacy.MICROPHONE)
-        self._sync_mic_ui()
-        if allowed:
-            self._start_meter()
-        else:
-            self._stop_meter()
+        super().keyPressEvent(event)
 
-    def _windows_blocked(self, device: str) -> bool:
-        return self._windows_status(device) not in (windows_privacy.ALLOWED, windows_privacy.UNKNOWN)
+    def _set_access(self, keys) -> None:
+        for key, box in self._access_boxes.items():
+            box.setChecked(key in keys)
 
-    def _offer_windows_fix(self, device: str) -> None:
-        """Nikki may use the device now, but Windows can still block it:
-        say which switch, and offer to open that Settings page."""
-        if not self._windows_blocked(device):
-            return
+    def _save_access(self) -> None:
+        perms = permissions.get_all_permissions()
+        perms.update({key: box.isChecked() for key, box in self._access_boxes.items()})
+        try:
+            permissions.save_permissions(perms)
+        except OSError as exc:
+            print(f"Nikki: couldn't save permissions ({exc})", flush=True)
+
+    def _allow_mic(self) -> None:
+        self._access_boxes["mic_access"].setChecked(True)
+        self._save_access()
+        self._fill_mics()
+        self._start_meter()
+
+    def _windows_fix_row(self, layout: QVBoxLayout, device: str) -> Row:
         name = "microphone" if device == windows_privacy.MICROPHONE else "camera"
-        text = (f"{windows_privacy.explain(device, self._windows_status(device))}\n\n"
-                "Nikki will open the right page in Windows Settings. Flip the switch on, then come back here.")
-        if self._ask(self, f"Windows is blocking the {name}", text, "Open Windows Settings", "Later"):
-            self._open_windows_settings(device)
-
-    def _windows_fix_row(self, layout: QVBoxLayout, device: str) -> tuple[QLabel, QWidget]:
-        box = QWidget()
-        row = QHBoxLayout(box)
-        row.setContentsMargins(0, 0, 0, 0)
-        lbl = QLabel()
-        lbl.setWordWrap(True)
-        lbl.setStyleSheet(_WARN)
-        row.addWidget(lbl, 1)
-        open_btn = QPushButton("Open Windows Settings")
+        row = Row("warning", "orange", f"Windows is blocking the {name}", "")
+        open_btn = row.trail(_button("Open Windows Settings", "primary"))
         open_btn.clicked.connect(lambda: self._open_windows_settings(device))
-        row.addWidget(open_btn)
-        recheck = QPushButton("Check again")
-        recheck.clicked.connect(self._sync_mic_ui if device == windows_privacy.MICROPHONE else self._sync_camera_ui)
-        row.addWidget(recheck)
-        box.hide()
-        layout.addWidget(box)
-        return lbl, box
+        row.hide()
+        layout.addLayout(group([row]))
+        return row
 
-    def _sync_windows_row(self, row: tuple[QLabel, QWidget], device: str, granted: bool) -> bool:
-        lbl, box = row
-        blocked = granted and self._windows_blocked(device)
-        if blocked:
-            lbl.setText("⚠ " + windows_privacy.explain(device, self._windows_status(device)))
-        box.setVisible(blocked)
-        return blocked
+    def _sync_windows_rows(self) -> None:
+        for row, device, key in ((self._mic_fix, windows_privacy.MICROPHONE, "mic_access"),
+                                 (self._camera_fix, windows_privacy.CAMERA, "camera_access")):
+            status = self._windows_status(device)
+            blocked = (self._access_boxes[key].isChecked()
+                       and status not in (windows_privacy.ALLOWED, windows_privacy.UNKNOWN))
+            if blocked:
+                row.sub.setText(windows_privacy.explain(device, status))
+                row.sub.show()
+            if row.isHidden() == blocked:
+                row.setVisible(blocked)
 
     def _sync_mic_ui(self) -> None:
-        ok = self._granted("mic_access")
-        blocked = self._sync_windows_row(self._mic_win_row, windows_privacy.MICROPHONE, ok)
-        if blocked:
-            self._mic_status.setText("Nikki is allowed, but Windows is still blocking the microphone:")
-        else:
-            self._mic_status.setText("✓ Microphone allowed." if ok else
-                                     "Microphone not allowed. I can't hear you, but you can still type to me in the Hub.")
-        self._mic_status.setStyleSheet(_OK if ok and not blocked else _WARN)
-        self._mic_allow_btn.setVisible(not ok)
-        for w in (self._mic_combo, self._mic_test_btn):
-            w.setEnabled(ok)
+        allowed = self._access_boxes["mic_access"].isChecked()
+        self._mic_off.setVisible(not allowed)
+        self._mic_combo.setEnabled(allowed)
+        self._mic_test_btn.setEnabled(allowed)
+        self._sync_windows_rows()
 
     def _fill_mics(self) -> None:
         from nikki.interaction import stt
 
-        current = os.getenv("NIKKI_MIC", "").strip()
+        current = self._mic_combo.currentData() or os.getenv("NIKKI_MIC", "").strip()
         self._mic_combo.blockSignals(True)
         self._mic_combo.clear()
-        self._mic_combo.addItem("Windows default microphone", "")
+        default = "Windows default microphone" if sys.platform == "win32" else "System default microphone"
+        self._mic_combo.addItem(default, "")
         for _index, name in stt.list_microphones():
             self._mic_combo.addItem(name, name)
         match = self._mic_combo.findData(current) if current else 0
@@ -621,7 +719,7 @@ class OnboardingWizard(QDialog):
         return next((i for i, n in stt.list_microphones() if n == name), None)
 
     def _start_meter(self) -> None:
-        if not self._granted("mic_access") or os.environ.get("PYTEST_CURRENT_TEST"):
+        if not self._access_boxes["mic_access"].isChecked() or os.environ.get("PYTEST_CURRENT_TEST"):
             return
         try:
             from nikki.perception.audio_level import LevelMeter
@@ -640,8 +738,7 @@ class OnboardingWizard(QDialog):
                 self._level_meter.stop()
             except Exception:
                 pass
-        if hasattr(self, "_mic_meter"):
-            self._mic_meter.setValue(0)
+        self._mic_meter.setValue(0)
 
     def _poll_level(self) -> None:
         if self._level_meter is not None and self._level_meter.is_running:
@@ -651,35 +748,109 @@ class OnboardingWizard(QDialog):
         from nikki.interaction import stt
 
         self._mic_test_btn.setEnabled(False)
-        self._mic_result.setText("Listening… say something like \"Hello Nikki\".")
-        self._mic_result.setStyleSheet("color: #3b82f6; font-weight: 600; font-size: 12px;")
+        _chip(self._mic_result, "busy", "Listening…")
 
         def run() -> None:
             try:
                 text = stt.listen(phrase_time_limit=3.0, timeout=3.0)
                 status = getattr(stt, "last_status", "")
                 if text:
-                    msg = f"✓ I heard: \"{text}\""
+                    level, msg = "ok", f"I heard: \"{text}\""
                 elif status == "blocked":
-                    msg = "❌ Windows is blocking the microphone. Press \"Open Windows Settings\" above."
+                    level, msg = "warn", "Windows is blocking the microphone"
                 elif status == "no_mic":
-                    msg = "❌ I couldn't open that microphone. Pick another one or check it's plugged in."
+                    level, msg = "warn", "That microphone won't open. Pick another one"
+                elif status == "network":
+                    level, msg = "warn", "The microphone works, but the internet is down"
                 else:
-                    msg = "⚠ The mic opened but I didn't catch any words. Speak a bit louder or pick another mic."
+                    level, msg = "warn", "I didn't catch any words. Try a bit louder"
             except Exception as exc:
-                msg = f"❌ Mic test failed: {exc}"
-            self._signals.mic_tested.emit(msg)
+                level, msg = "warn", f"The test failed: {exc}"
+            self._signals.mic_tested.emit(level, msg)
 
         threading.Thread(target=run, name="onboarding-mic-test", daemon=True).start()
 
-    def _on_mic_tested(self, msg: str) -> None:
-        self._mic_result.setText(msg)
-        self._mic_result.setStyleSheet(_OK if msg.startswith("✓") else _BAD if msg.startswith("❌") else _WARN)
-        self._mic_test_btn.setEnabled(self._granted("mic_access"))
+    def _on_mic_tested(self, level: str, msg: str) -> None:
+        _chip(self._mic_result, level, msg)
+        self._sync_mic_ui()
+
+    def _load_catalog(self) -> None:
+        if self._catalog_asked:
+            return
+        self._catalog_asked = True
+
+        def run() -> None:
+            try:
+                items = setup_downloads.catalog()
+                ready = {item.key: setup_downloads.is_ready(item.key) for item in items}
+            except Exception as exc:
+                self._signals.catalog_loaded.emit([], str(exc))
+                return
+            self._signals.catalog_loaded.emit(items, ready)
+
+        threading.Thread(target=run, name="onboarding-catalog", daemon=True).start()
+
+    def _show_catalog(self, items, ready) -> None:
+        if not items:
+            self._catalog_asked = False
+            self._catalog_note.setText(f"I couldn't check the downloads ({ready}). Go back and try again.")
+            return
+        self._catalog_note.hide()
+        for item in items:
+            row = _DownloadRow(item, ready.get(item.key, False))
+            row.switch.toggled.connect(lambda _on: self._refresh_live())
+            row.retry.clicked.connect(lambda _checked=False, key=item.key: self._downloads.start([key]))
+            self._download_rows[item.key] = row
+        if self._access_boxes["camera_access"].isChecked() and "camera" in self._download_rows:
+            self._download_rows["camera"].switch.setChecked(True)
+        self._download_box.addLayout(group(list(self._download_rows.values())))
+        self._refresh_live()
+
+    def _to_download(self) -> list[str]:
+        """Chosen, not here yet and not already on its way."""
+        moving = {key for key, p in self._downloads.snapshot().items() if p.status in setup_downloads.ACTIVE
+                  or p.status in (setup_downloads.PAUSED, setup_downloads.ERROR)}
+        return [key for key, row in self._download_rows.items() if row.wanted() and key not in moving]
+
+    def _start_downloads(self) -> None:
+        self._downloads.start(self._to_download())
+        self._refresh_live()
+
+    def _on_pause(self) -> None:
+        if self._downloads.busy():
+            self._downloads.pause()
+        else:
+            self._downloads.resume()
+        self._refresh_live()
+
+    def _refresh_live(self) -> None:
+        index = self._stack.currentIndex()
+        if index in (self.PERMISSIONS, self.MICROPHONE):
+            self._sync_windows_rows()
+        progress = self._downloads.snapshot()
+        for key, row in self._download_rows.items():
+            row.show_progress(progress.get(key, setup_downloads.Progress()))
+        busy = self._downloads.busy()
+        paused = any(p.status == setup_downloads.PAUSED for p in progress.values())
+        self._pause_btn.setVisible(busy or paused)
+        self._pause_btn.setText("Pause" if busy else "Resume")
+        chosen = self._to_download()
+        size = sum(self._download_rows[key].item.size_mb for key in chosen) * 10**6
+        self._download_total.setText(f"{size_text(size)} to download" if size else "")
+        moving = [p for p in progress.values() if p.status in setup_downloads.ACTIVE]
+        self._ready_downloads.setVisible(bool(moving))
+        if moving:
+            done, total = sum(p.done for p in moving), sum(p.total for p in moving)
+            self._ready_downloads.sub.setText(
+                (f"{size_text(done)} of {size_text(total)}. " if total else "")
+                + "This carries on after you finish. I'll tell you when it's done.")
+            self._ready_downloads.sub.show()
+        label = "Finish" if index == self.READY else "Continue"
+        if index == self.DOWNLOADS and chosen:
+            label = f"Download {size_text(size)}" if size else "Turn on"
+        self._next_btn.setText(label)
 
     def _check_brain(self) -> None:
-        self._brain_lbl.setText("Checking which AI brain I can reach…")
-        self._brain_lbl.setStyleSheet(_MUTED)
         if os.environ.get("PYTEST_CURRENT_TEST"):
             return
 
@@ -692,35 +863,9 @@ class OnboardingWizard(QDialog):
 
         threading.Thread(target=run, name="onboarding-brain-check", daemon=True).start()
 
-    def _on_brain_checked(self, state: str, line: str) -> None:
-        icon = {BRAIN_READY: "🟢", BRAIN_LOADING: "🟡", BRAIN_INSTALLED_OFF: "🟠"}.get(state, "⚪")
-        self._brain_lbl.setText(f"{icon}  {line}")
-        self._brain_lbl.setStyleSheet(_OK if state == BRAIN_READY else _WARN)
-        self._ollama_start_btn.setVisible(state == BRAIN_INSTALLED_OFF)
-        self._ollama_get_btn.setVisible(state == BRAIN_NONE and not self._low_ram)
-
-    def _on_start_ollama(self) -> None:
-        self._ollama_start_btn.setEnabled(False)
-        self._brain_lbl.setText("Starting Ollama…")
-
-        def run() -> None:
-            from nikki.ai import ollama_manager
-
-            try:
-                ok, msg = ollama_manager.start_ollama()
-            except Exception as exc:
-                ok, msg = False, str(exc)
-            self._signals.ollama_started.emit(ok, msg)
-
-        threading.Thread(target=run, name="onboarding-ollama-start", daemon=True).start()
-
-    def _on_ollama_started(self, ok: bool, msg: str) -> None:
-        self._ollama_start_btn.setEnabled(True)
-        if ok:
-            self._check_brain()
-        else:
-            self._brain_lbl.setText(f"❌ Couldn't start Ollama: {msg}")
-            self._brain_lbl.setStyleSheet(_BAD)
+    def _on_brain_checked(self, _state: str, line: str) -> None:
+        self._brain_row.sub.setText(line)
+        self._brain_row.sub.show()
 
     def _on_add_key(self) -> None:
         if self._open_setup is not None:
@@ -728,25 +873,34 @@ class OnboardingWizard(QDialog):
             self._check_brain()
 
     def collect(self) -> dict:
-        perms = {key: box.isChecked() for key, box in self._access_boxes.items()}
-        perms["mic_access"] = self._granted("mic_access")
-        choices = {"permissions": perms, "open_hub_on_start": self._open_hub_box.isChecked()}
+        choices = {
+            "permissions": {key: box.isChecked() for key, box in self._access_boxes.items()},
+            "open_hub_on_start": self._open_hub_box.isChecked(),
+            "name": self._name_edit.text().strip(),
+            "city": self._city_edit.text().strip(),
+        }
         if self._mic_combo.count():
             choices["mic"] = self._mic_combo.currentData() or ""
         return choices
 
     def _finish(self) -> None:
-        self._stop_meter()
         self.choices = self.collect()
-        finish(self.choices)
+        finish(self.choices, memory=self._memory)
+        ui_setup.mark_done(ui_setup.SETUP_MARKER)
         self.accept()
 
     def _on_skip(self) -> None:
         self.reject()
 
-    def reject(self) -> None:
+    def done(self, result: int) -> None:
+        self._refresh_timer.stop()
         self._stop_meter()
+        super().done(result)
+
+    def reject(self) -> None:
         permissions.mark_prompted()
         if not ONBOARDING_MARKER.exists():
             mark_onboarded()
+        if ui_setup.needs_setup(ui_setup.SETUP_MARKER):
+            ui_setup.mark_done(ui_setup.SETUP_MARKER)
         super().reject()

@@ -22,7 +22,7 @@ from pathlib import Path
 REQUIRED_MODULES = ("PySide6", "numpy", "requests", "dotenv", "psutil", "sqlite3", "speech_recognition")
 OPTIONAL_MODULES = (
     "sounddevice", "faster_whisper", "onnxruntime", "phonemizer",
-    "cv2", "mediapipe", "playwright", "fastapi", "uvicorn", "mcp", "pyautogui", "uiautomation", "win32api",
+    "cv2", "mediapipe", "fastapi", "uvicorn", "mcp", "pyautogui", "uiautomation", "win32api",
 )
 
 

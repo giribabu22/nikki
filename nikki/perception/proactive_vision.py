@@ -53,29 +53,69 @@ def enabled() -> bool:
     return os.getenv(_ENV, "false").strip().lower() == "true"
 
 
+def _list_visible_windows(win32_windows_mod) -> list:
+    try:
+        return list(win32_windows_mod.list_windows(include_minimized=False, strict=True))
+    except TypeError:
+        return list(win32_windows_mod.list_windows(include_minimized=False))
+
+
 def _work_window_rect() -> tuple[int, int, int, int] | None:
     """The window you're working in: the topmost visible window that isn't
     Nikki's and is big enough to be real work. None off Windows or when
-    there isn't one."""
+    there isn't one or the topmost work window is protected."""
     try:
+        from nikki.agent import window_guard
         from nikki.perception import win32_windows
     except Exception:
         return None
     try:
-        for info in win32_windows.list_windows(include_minimized=False):
+        for info in _list_visible_windows(win32_windows):
+            if getattr(info, "minimized", False) or win32_windows._cloaked(info.hwnd):
+                continue
             rect = win32_windows.visible_rect(info.hwnd)
             if not rect:
                 continue
             left, top, right, bottom = rect
             if right - left >= _MIN_WINDOW_PX[0] and bottom - top >= _MIN_WINDOW_PX[1]:
+                if window_guard.classify_window(info, block_private=True).blocked:
+                    return None
                 return rect
     except Exception as exc:
         debug_log.log("vision", action="find_window", error=type(exc).__name__)
     return None
 
 
+def _protected_visible() -> bool:
+    """Fail-closed check: True if the foreground window or ANY visible,
+    non-minimized, non-cloaked window on any monitor is protected, or if
+    inspection/enumeration fails."""
+    if _blocked_foreground():
+        return True
+    try:
+        from nikki.agent import window_guard
+        from nikki.perception import win32_windows
+
+        for info in _list_visible_windows(win32_windows):
+            if getattr(info, "minimized", False):
+                continue
+            if win32_windows._cloaked(info.hwnd):
+                continue
+            if window_guard.classify_window(info, block_private=True).blocked:
+                return True
+        return False
+    except Exception:
+        return True
+
+
 def _grab() -> Image.Image | None:
+    if _protected_visible():
+        return None
     rect = _work_window_rect()
+    if rect is None:
+        return None
+    if _protected_visible():
+        return None
     prefer_pil = ImageGrab.grab is not _ORIG_IMAGEGRAB_GRAB
     return capture.capture_image(rect=rect, image_grab=ImageGrab, prefer_pil=prefer_pil)
 
@@ -84,10 +124,50 @@ def _jpeg(image: Image.Image, quality: int = 80) -> bytes:
     return capture.encode_jpeg(image, max_dim=_MAX_DIM[0], quality=quality)
 
 
+def _blocked_foreground() -> bool:
+    try:
+        from nikki.agent import window_guard
+
+        status = window_guard.inspect_foreground(block_private=True)
+        return bool(status.blocked)
+    except Exception:
+        return True
+
+
+def capture_via_rust(max_edge: int = 1280) -> tuple[bytes, dict] | None:
+    """Fast `PrintWindow`-only capture via `nikki-ctl` when `native` backend is opted in.
+
+    Returns `(image_bytes, meta)` with `dhash`, `unchanged`, `dirty_regions`, `encoding`,
+    and `guard_mode`, or `None` if native backend is not active or capture refused.
+    """
+    try:
+        from pathlib import Path
+        from nikki.agent import drivers
+        from nikki.agent.drivers.rust_ctl import _cleanup_shot_file, default_shot_dir
+
+        if not drivers.native_selected():
+            return None
+        drv = drivers.get_driver()
+        shot_dir = default_shot_dir()
+        meta = drv.screenshot("", mode="auto_file", out_dir=str(shot_dir), max_edge=int(max_edge))
+        shot_path = str(meta.get("path") or "")
+        if not shot_path:
+            return None
+        try:
+            data = Path(shot_path).read_bytes()
+        finally:
+            _cleanup_shot_file(shot_path)
+        return (data, meta) if data else None
+    except Exception:
+        return None
+
+
 def capture_screen_jpeg() -> bytes:
-    """A JPEG of the window you're working in (the whole primary screen if
-    that can't be found), or b"" when nothing could be captured."""
+    """A JPEG of the window you're working in, or b"" when no safe window
+    could be found or captured."""
     if not permissions.is_granted("screen_inspection"):
+        return b""
+    if _protected_visible():
         return b""
     image = _grab()
     return _jpeg(image) if image is not None else b""
@@ -104,6 +184,8 @@ def analyze_screen(question: str, history: list[dict] | None = None, jpeg: bytes
     """
     if not permissions.is_granted("screen_inspection"):
         return "Screen inspection is disabled in Nikki permissions."
+    if _protected_visible():
+        return "I won't look at or capture a private or protected window."
     from nikki.perception.screen_inspector import inspect_screen
 
     structure = inspect_screen()
@@ -213,6 +295,8 @@ class ProactiveVisionMonitor:
     def check_once(self, now: float | None = None) -> str | None:
         """One look; returns the remark it published, if any."""
         if not permissions.is_granted("screen_inspection"):
+            return None
+        if _protected_visible():
             return None
         now = time.monotonic() if now is None else now
         if now - self._last_remark_at < self._cooldown_s:

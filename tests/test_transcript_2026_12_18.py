@@ -8,7 +8,7 @@ import pytest
 from nikki.ai import llm, threads, topic
 from nikki.ai import request_router as rr
 from nikki.ai.threads import ThreadStore
-from nikki.automation import commands
+from nikki.automation import commands, web_actions
 from nikki.companion import info
 from nikki.core import speech_arbiter
 from nikki.core.intents import REGISTRY
@@ -154,13 +154,15 @@ def test_split_site(query, expected):
 
 def test_a_wikipedia_search_opens_wikipedia_and_reads_the_summary(state, monkeypatch):
     opened, summaries = [], []
-    monkeypatch.setattr(info, "open_site_search", lambda q, site: opened.append((q, site)))
+    monkeypatch.setattr(web_actions, "search_allowed", lambda: True)
+    monkeypatch.setattr(web_actions, "in_open_browser", lambda: True)
+    monkeypatch.setattr(web_actions, "browse_open", lambda url: opened.append(url) or url)
     monkeypatch.setattr(info, "who_is", lambda q: summaries.append(q))
     monkeypatch.setattr(commands, "_action_done", lambda *a, **k: None)
     state.accessibility = None
     intent = REGISTRY.get("WEB_SEARCH")
     res = intent.handler(state, "search AI on wikipedia", browser=None)
-    assert opened == [("AI", "wikipedia")] and summaries == ["AI"]
+    assert opened == [info.site_search_url("wikipedia", "AI")] and summaries == ["AI"]
     assert res.detail == "AI on wikipedia"
     assert info.site_search_url("wikipedia", "AI").startswith("https://en.wikipedia.org/wiki/Special:Search")
 

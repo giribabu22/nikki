@@ -123,8 +123,8 @@ def test_contextual_music_request_in_conversation(chat_state, monkeypatch, netwo
     fake_browser = MagicMock(name="FakeBrowser")
     played_songs = []
 
-    def fake_play_song(browser, spoken_text):
-        played_songs.append((browser, spoken_text))
+    def fake_play_song(spoken_text):
+        played_songs.append(spoken_text)
 
     monkeypatch.setattr(web_actions, "play_song", fake_play_song)
 
@@ -163,7 +163,7 @@ def test_contextual_music_request_in_conversation(chat_state, monkeypatch, netwo
     commands.handle("Can you play his new song?", fake_browser, chat_state, source="voice")
 
     assert len(played_songs) == 1
-    assert "A. R. Rahman" in played_songs[0][1]
+    assert "A. R. Rahman" in played_songs[0]
 
     assert len(performed_lines) >= 1
     speech, emotion, body = performed_lines[-1]
@@ -223,7 +223,7 @@ def test_command_intents_resolve_contextual_song_defense_in_depth(chat_state, mo
     monkeypatch.setattr(llm, "chat", lambda msgs, **kw: "Taylor Swift")
 
     played = []
-    monkeypatch.setattr(web_actions, "play_song", lambda browser, text: played.append(text))
+    monkeypatch.setattr(web_actions, "play_song", lambda text: played.append(text))
 
     fake_browser = MagicMock(name="FakeBrowser")
     REGISTRY.dispatch(chat_state, "play her new song", browser=fake_browser)

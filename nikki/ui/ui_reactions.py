@@ -721,10 +721,13 @@ class ReactionsMixin:
         the cursor (the existing cursor-follow behavior) to physically get
         attention, same spirit as EMO coming over."""
         hours_i = int(hours or 0)
-        suggestions_module.propose_logged(
+        queued = suggestions_module.propose_logged(
             self.worker.state, "long_session", f"Hey, it's been {hours_i}+ hours since you unlocked the laptop. Maybe take a break?",
             0.6, 3600.0, f"the laptop was unlocked {hours_i}+ hours ago", threads.BREAK_OFFER, gesture="approach",
         )
+        watcher = getattr(self.worker.state, "uptime_watcher", None)
+        if not queued and watcher is not None:
+            watcher.retry_later()
 
     def _on_session_locked(self, locked: bool = False, **_ignored) -> None:
         """PC screen lock/unlock (session_watch.py, polling-based on the
@@ -883,10 +886,13 @@ class ReactionsMixin:
         holds it through a conversation or a meeting."""
         hours = round((minutes or 0) / 60, 1)
         line = f"You've been at this for about {hours} hours. Want to take a quick stretch or water break?"
-        suggestions_module.propose_logged(
+        queued = suggestions_module.propose_logged(
             self.worker.state, "break_offer", line, 0.6, 1200.0,
             f"you have been working for about {hours} hours without a break", threads.BREAK_OFFER,
         )
+        session = getattr(self.worker.state, "session", None)
+        if not queued and session is not None:
+            session.retry_later()
 
     def _on_hide_and_seek_start(self, **_ignored) -> None:
         """The pet actually disappears from the desktop for the game's
@@ -999,7 +1005,6 @@ class ReactionsMixin:
 
 _REACTION_CAUSES = {
     "proximity": "I greeted you because your cursor lingered right over me.",
-    "long_listening": "I commented on the music because you had been listening for several songs.",
     "presence": "I greeted you because the camera noticed you sat down.",
     "drag": "I spoke because you picked me up and moved me around.",
     "teased": "I got grumpy because you kept dragging me around.",

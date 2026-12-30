@@ -1,5 +1,5 @@
 """Talking without a tap per sentence: the follow-up listening loop
-(nikki/interaction/follow_up.py + BrowserWorker._listen_and_respond) and
+(nikki/interaction/follow_up.py + CommandWorker._listen_and_respond) and
 the talk hotkey (nikki/interaction/talk_hotkey.py), with a scripted fake
 microphone -- and the hotkey against the real Win32 API on Windows."""
 import ctypes
@@ -42,9 +42,9 @@ def test_on_by_default_and_switchable(monkeypatch):
 
 @pytest.fixture
 def worker(monkeypatch):
-    """A BrowserWorker with a scripted microphone: `heard` is what each
+    """A CommandWorker with a scripted microphone: `heard` is what each
     listen returns, in order (None = silence)."""
-    w = ui.BrowserWorker.__new__(ui.BrowserWorker)
+    w = ui.CommandWorker.__new__(ui.CommandWorker)
     events, handled, said, listens = [], [], [], []
     w.bus = SimpleNamespace(publish=lambda name, **p: events.append((name, p.get("status"))))
     w.state = SimpleNamespace(
@@ -79,7 +79,7 @@ def worker(monkeypatch):
 
 def _talk(ctx, *heard):
     ctx.heard.extend(heard)
-    ctx.w._listen_and_respond(browser=None)
+    ctx.w._listen_and_respond()
 
 
 def test_one_tap_carries_a_back_and_forth(worker):
@@ -271,7 +271,7 @@ def test_no_answer_listen_when(asking, blocker):
 
 def test_answer_is_heard_and_the_conversation_continues(asking):
     asking.heard.extend(["yes please", "and remind me in an hour"])
-    asking.w._listen_for_answer(browser=None)
+    asking.w._listen_for_answer()
     assert asking.handled == ["yes please", "and remind me in an hour"]
     assert asking.listens[0] == follow_up.FOLLOW_UP_WAIT_S
     assert asking.said == []
@@ -286,26 +286,26 @@ def test_mic_opens_only_after_she_finishes_asking(asking, monkeypatch):
         return None
     monkeypatch.setattr(ui.stt, "listen", lambda phrase_time_limit=6, timeout=5, pause_threshold=None:
                         listen_after_question())
-    asking.w._listen_for_answer(browser=None)
+    asking.w._listen_for_answer()
     assert asking.speaking["polls"] == 0
 
 
 def test_silence_closes_it_quietly(asking):
-    asking.w._listen_for_answer(browser=None)
+    asking.w._listen_for_answer()
     assert asking.handled == [] and asking.said == []
     assert len(asking.listens) == 1
 
 
 def test_already_answered_question_does_not_open_the_mic(asking):
     asking.open_question["active"] = None
-    asking.w._listen_for_answer(browser=None)
+    asking.w._listen_for_answer()
     assert asking.listens == []
     assert asking.events == []
 
 
 def test_unverified_user_gets_no_answer_listen(asking):
     asking.w._needs_reauth = lambda: True
-    asking.w._listen_for_answer(browser=None)
+    asking.w._listen_for_answer()
     assert asking.listens == []
 
 
@@ -313,7 +313,7 @@ def test_question_from_a_typed_command_expects_a_typed_answer(asking, monkeypatc
     def handle_opening_a_question(text, browser, state):
         asking.w._on_thread_opened(thread="confirm", question="Should I click Save in Notepad?")
     monkeypatch.setattr(ui, "handle", handle_opening_a_question)
-    asking.w._run_command(browser=None, phrase="click save in notepad")
+    asking.w._run_command(phrase="click save in notepad")
     assert asking.w._jobs.empty()
 
 

@@ -2,10 +2,11 @@
 """PyInstaller spec for building standalone Nikki bundle (Windows, Linux/Ubuntu, macOS)."""
 
 import os
+import platform
 import re
 import sys
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules, copy_metadata
 
 ROOT = Path(SPECPATH).parent
 
@@ -60,7 +61,6 @@ hiddenimports = [
     "sounddevice",
     "litert_lm",
     "onnxruntime",
-    "playwright",
     "psutil",
     "pyperclip",
     "requests",
@@ -73,7 +73,6 @@ hiddenimports = [
     "pyautogui",
     "mcp",
     "mcp.client.stdio",
-    "nikki.core.mcp.servers.agent_browser_server",
     "nikki.agent.control",
     "nikki.agent.skills.research",
     "nikki.ui.ui_agent_approval",
@@ -86,6 +85,10 @@ hiddenimports = [
     "nikki.core.mcp.servers.dev_tools_server",
     "nikki.core.mcp.servers.browser_mcp_server",
 ]
+
+if sys.platform != "win32":
+    hiddenimports += collect_submodules("keyring.backends")
+    datas += copy_metadata("keyring")
 
 if sys.platform == "win32":
     hiddenimports += [
@@ -100,7 +103,12 @@ if sys.platform == "win32":
         "pythoncom",
         "pywintypes",
         "nikki.core.mcp.servers.windows_automation_server",
+        "nikki.agent.drivers.rust_ctl",
     ]
+    _nikki_ctl_exe = ROOT / "native" / "target" / "release" / "nikki-ctl.exe"
+    if not _nikki_ctl_exe.is_file():
+        raise SystemExit(f"{_nikki_ctl_exe} is missing: run 'cargo build --release -p nikki-ctl' in the native folder")
+    binaries.append((str(_nikki_ctl_exe), "."))
 
 excludes = [
     "phonemizer",
@@ -201,6 +209,9 @@ def _allowed_entry(item) -> bool:
     )
 
 
+if sys.platform == "darwin" and platform.machine() == "arm64":
+    UNWANTED_ASSET_PATTERNS += ["speech_recognition/flac-"]
+
 a.binaries = [item for item in a.binaries if _allowed_entry(item)]
 
 if sys.platform == "win32":
@@ -273,6 +284,7 @@ if sys.platform == "darwin":
             "CFBundleDisplayName": "Nikki",
             "CFBundleShortVersionString": _app_version,
             "CFBundleVersion": _app_version,
+            "LSMinimumSystemVersion": "14.0",
             "LSUIElement": True,
             "NSHighResolutionCapable": True,
             "NSMicrophoneUsageDescription": "Nikki uses your microphone for voice commands and conversation.",

@@ -2,7 +2,7 @@
 
 Without this, launching `python main.py` a second time while an earlier copy
 is still alive (e.g. minimized to the system tray, easy to forget about)
-silently starts a second bubble and a second BrowserWorker thread. Any code
+silently starts a second bubble and a second CommandWorker thread. Any code
 fix you make and then re-run only reaches the *new* process -- if you're
 still tapping the old one's bubble, or the old one still has a stray thread
 mid-flight, you'll see the old bug again and reasonably conclude the fix

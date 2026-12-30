@@ -123,6 +123,22 @@ class GoalStore:
             words |= _words(g.text)
         return words
 
+    def _drop(self, gone) -> int:
+        with self._lock:
+            kept = [g for g in self._goals if not gone(g)]
+            removed = len(self._goals) - len(kept)
+            if removed:
+                self._goals = kept
+                self._save()
+        return removed
+
+    def forget_matching(self, term: str) -> int:
+        needle = str(term or "").strip().lower()
+        return self._drop(lambda g: needle in f"{g.text} {g.milestones}".lower()) if needle else 0
+
+    def forget_since(self, cutoff: float) -> int:
+        return self._drop(lambda g: g.created_at >= cutoff)
+
     def forget_all(self) -> int:
         with self._lock:
             removed = len(self._goals)

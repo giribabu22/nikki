@@ -119,7 +119,7 @@ def test_closers_answer_only_an_active_thread(kind, reply):
 
 @pytest.fixture
 def worker(monkeypatch):
-    w = bubble.BrowserWorker.__new__(bubble.BrowserWorker)
+    w = bubble.CommandWorker.__new__(bubble.CommandWorker)
     w.state = SimpleNamespace(muted=False, threads=threads.ThreadStore())
     w.bus = Mock()
     w.level_meter = Mock()
@@ -147,16 +147,16 @@ def _result(*alternatives):
 def test_desktop_retries_before_dispatch(worker, monkeypatch):
     responses = [_result("open Chrome", "close Chrome"), _result("open Chrome")]
     monkeypatch.setattr(stt._recognizer, "recognize_google", Mock(side_effect=responses))
-    worker._listen_and_respond(None)
+    worker._listen_and_respond()
     worker.orchestrator.say.assert_called_once_with("Did you say open or close? Please repeat the full request.")
-    worker._respond.assert_called_once_with("open Chrome", None)
+    worker._respond.assert_called_once_with("open Chrome")
 
 
 def test_unresolved_conflict_does_not_dispatch(worker, monkeypatch):
     response = _result("send it", "save it")
     recognize = Mock(return_value=response)
     monkeypatch.setattr(stt._recognizer, "recognize_google", recognize)
-    worker._listen_and_respond(None)
+    worker._listen_and_respond()
     assert recognize.call_count == 2
     worker._respond.assert_not_called()
 
@@ -171,5 +171,5 @@ def test_done_reaches_the_pending_reminder(worker, monkeypatch):
     worker.state.threads.open(threads.REMINDER_ACK, "Done or later?")
     worker._wait_until_question_asked = lambda: True
     monkeypatch.setattr(stt, "listen", lambda **kw: "done")
-    worker._listen_for_answer(None)
-    worker._respond.assert_called_once_with("done", None)
+    worker._listen_for_answer()
+    worker._respond.assert_called_once_with("done")

@@ -86,6 +86,7 @@ class _LazyPyAutoGUI:
 pyautogui: Any = _LazyPyAutoGUI()
 import pyperclip
 
+from nikki.core import debug_log
 from nikki.interaction import tts
 
 
@@ -241,7 +242,7 @@ def lock_screen() -> None:
     ctypes.windll.user32.LockWorkStation()
 
 
-def take_screenshot() -> None:
+def take_screenshot() -> bool:
     pictures_dir = Path.home() / "Pictures" / "Nikki Screenshots"
     pictures_dir.mkdir(parents=True, exist_ok=True)
     path = pictures_dir / f"screenshot_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
@@ -249,8 +250,9 @@ def take_screenshot() -> None:
         pyautogui.screenshot(str(path))
     except Exception:
         tts.say("Sorry, I couldn't take a screenshot just now.")
-        return
+        return False
     tts.say("Screenshot saved.")
+    return True
 
 
 def take_photo() -> Path | None:
@@ -496,31 +498,101 @@ def stop_screen_recording() -> Path | None:
     return recorder.path
 
 
-def volume_up() -> None:
-    for _ in range(5):
-        pyautogui.press("volumeup")
-    tts.say("Volume up.")
+_SYSTEM_KEYS = {
+    "volumeup": "volume_up", "volumedown": "volume_down", "volumemute": "volume_mute",
+    "nexttrack": "media_next", "prevtrack": "media_previous",
+}
 
 
-def volume_down() -> None:
-    for _ in range(5):
-        pyautogui.press("volumedown")
-    tts.say("Volume down.")
+def _native_driver():
+    from nikki.agent import drivers
+
+    return drivers.get_driver() if drivers.native_selected() else None
 
 
-def volume_mute_toggle() -> None:
-    pyautogui.press("volumemute")
-    tts.say("Toggled volume mute.")
+def _native_keys(window, target_app: str, send) -> bool:
+    from nikki.perception import win32_windows
+
+    if window is None:
+        found = win32_windows.find_windows(target_app) if target_app else []
+        window = found[0] if found else None
+        if window is None and not target_app:
+            from nikki.agent.window_guard import foreground_window
+
+            window = foreground_window()
+    if window is None:
+        return False
+    try:
+        send(str(window.title), expected_hwnd=int(window.hwnd), expected_pid=int(window.pid))
+        return True
+    except Exception as exc:
+        debug_log.log("system_control", action="native_keys_failed", error=type(exc).__name__)
+        return False
 
 
-def media_next() -> None:
-    pyautogui.press("nexttrack")
-    tts.say("Next track.")
+def _native_key_report(key: str, done: str, result: dict) -> str:
+    if result.get("verified") is not True:
+        if key.startswith("media_") and result.get("playing") is None:
+            return "I don't see anything playing that I can control."
+        return "I pressed the key, but I couldn't confirm it worked."
+    if key == "volume_mute":
+        return "Muted." if result.get("muted") else "Unmuted."
+    if key.startswith("volume_") and result.get("volume") is not None:
+        return f"{done.rstrip('.')}, now {result['volume']} percent."
+    return done
 
 
-def media_previous() -> None:
-    pyautogui.press("prevtrack")
-    tts.say("Previous track.")
+def media_playback(want: str = "toggle") -> bool:
+    """Plays or pauses with the media key, and says what the PC reports afterwards."""
+    if _native_driver() is None:
+        return _press_system_key("playpause", 1, "Done.")
+    key = {"play": "media_play", "pause": "media_pause"}.get(want, "media_play_pause")
+    try:
+        result = _native_driver().system_key(key)
+    except Exception as exc:
+        debug_log.log("system_control", action="system_key_failed", key=key, error=type(exc).__name__)
+        tts.say("Sorry, I couldn't press that key just now.")
+        return False
+    tts.say(_native_key_report(key, "Playing." if result.get("playing") else "Paused.", result))
+    return result.get("verified") is True
+
+
+def _press_system_key(key: str, presses: int, done: str) -> bool:
+    driver = _native_driver()
+    try:
+        if driver is not None:
+            result = driver.system_key(_SYSTEM_KEYS[key], presses)
+            tts.say(_native_key_report(_SYSTEM_KEYS[key], done, result))
+            return result.get("verified") is True
+        else:
+            for _ in range(presses):
+                pyautogui.press(key)
+    except Exception as exc:
+        debug_log.log("system_control", action="system_key_failed", key=key, error=type(exc).__name__)
+        tts.say("Sorry, I couldn't press that key just now.")
+        return False
+    tts.say(done)
+    return True
+
+
+def volume_up() -> bool:
+    return _press_system_key("volumeup", 5, "Volume up.")
+
+
+def volume_down() -> bool:
+    return _press_system_key("volumedown", 5, "Volume down.")
+
+
+def volume_mute_toggle() -> bool:
+    return _press_system_key("volumemute", 1, "Toggled volume mute.")
+
+
+def media_next() -> bool:
+    return _press_system_key("nexttrack", 1, "Next track.")
+
+
+def media_previous() -> bool:
+    return _press_system_key("prevtrack", 1, "Previous track.")
 
 
 def read_clipboard() -> None:
@@ -555,8 +627,17 @@ def save_file(target_app: str = "") -> bool:
     import time
     from nikki.perception import win32_windows
 
+    driver = _native_driver()
+    if driver is not None:
+        sent = _native_keys(None, target_app, lambda name, **pin: driver.hotkey(name, "ctrl+s", **pin))
+        where = target_app or "the window in front"
+        tts.say(f"I pressed Ctrl+S in {where}, but I can't confirm the file was saved." if sent
+                else f"I couldn't press save in {where}.")
+        return sent
     if target_app:
-        win32_windows.focus_app(target_app)
+        if not win32_windows.focus_app(target_app):
+            tts.say(f"I couldn't bring {target_app} to the front, so I didn't save anything.")
+            return False
         time.sleep(0.15)
     try:
         pyautogui.hotkey("ctrl", "s")
@@ -572,6 +653,11 @@ def send_keys_to_target(target_app: str, text: str, press_enter: bool = True, *,
     """Focus target app (e.g. terminal) and type text, optionally pressing enter."""
     import time
     from nikki.perception import win32_windows
+
+    driver = _native_driver()
+    if driver is not None:
+        return _native_keys(expected_window, target_app,
+                            lambda name, **pin: driver.send_keys(name, text, press_enter=press_enter, **pin))
 
     def still_focused():
         from nikki.agent.window_guard import foreground_window
@@ -611,6 +697,9 @@ def send_hotkey(target_app: str, keys: list[str], *, expected_window=None) -> bo
     import time
     from nikki.perception import win32_windows
 
+    driver = _native_driver()
+    if driver is not None:
+        return _native_keys(expected_window, target_app, lambda name, **pin: driver.hotkey(name, list(keys), **pin))
     if expected_window is not None:
         from nikki.agent.window_guard import foreground_window
 

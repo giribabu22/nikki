@@ -30,7 +30,7 @@ from pathlib import Path
 
 from nikki.ai.context import CODING_APPS
 from nikki.core.config import DATA_DIR
-from nikki.core.redact import redact_sensitive
+from nikki.core.redact import redact_sensitive, redact_sensitive_values
 from nikki.core.save import append_jsonl, load_jsonl, save_jsonl_atomic
 
 JOURNAL_DIR = DATA_DIR / "journal"
@@ -158,7 +158,8 @@ class SessionJournal:
                     self._entries.append(entry)
 
     def record(self, kind: str, summary: str, data: dict | None = None, now: float | None = None) -> JournalEntry:
-        entry = JournalEntry(time.time() if now is None else now, kind, redact_sensitive(summary), dict(data or {}))
+        entry = JournalEntry(time.time() if now is None else now, kind, redact_sensitive(summary),
+                             redact_sensitive_values(dict(data or {})))
         with self._lock:
             self._entries.append(entry)
             append_jsonl(self._path_for(datetime.fromtimestamp(entry.ts).date()), entry.to_dict())

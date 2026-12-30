@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, List
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 from nikki.core.child_env import child_env
 from nikki.core.redact import redact_text
@@ -481,18 +482,22 @@ def diagnose_terminal_error() -> str:
         return f"Could not inspect terminal for errors: {str(exc)}"
 
 
+class _ToolValueError(ToolError, ValueError):
+    """MCP ToolError that stays backward-compatible with ValueError callers/tests."""
+
+
 @server.tool()
 def open_editor_file(file_path: str, line_number: int = 1) -> str:
-    """Open an existing text or code file at a line in the code editor and bring it to front.
-    Not for starting apps: to open Notepad or any other app, use app_open."""
+    """Open an EXISTING text or code file on disk at a line in the code editor and bring it to front.
+    NEVER use this to launch Windows applications (e.g., Notepad, Calculator, Paint, or *.exe files); use app_open instead."""
     from nikki.automation.window_controller import open_file_in_editor
 
     clean = file_path.strip().strip('"').strip("'")
     if Path(clean).suffix.lower() in _APP_SUFFIXES or (not Path(clean).suffix and not os.path.exists(clean)):
-        raise ValueError(f"'{clean}' is an app, not a file. To start an app, use app_open.")
+        raise _ToolValueError(f"'{clean}' is an app, not a file. To start an app, use app_open.")
     ok, msg = open_file_in_editor(clean, line=line_number)
     if not ok:
-        raise ValueError(msg)
+        raise _ToolValueError(msg)
     return msg
 
 

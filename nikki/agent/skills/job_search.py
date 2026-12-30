@@ -51,6 +51,12 @@ _VAGUE = re.compile(
 _PLACE_RE = re.compile(
     r"\b(?:in|at|near|around)\s+(?P<place>(?:remote|[A-Z][\w.-]*(?:[ ,]+[A-Z][\w.-]*)*))",
 )
+_LOWER_PLACE_RE = re.compile(
+    r"\b(?:in|near|around)\s+(?!(?:the|my|a|an|this|that|it|any|tech|software|java|python)\b)"
+    r"(?P<place>[a-z][a-z.-]+(?:\s+[a-z][a-z.-]+){0,2}?)"
+    r"(?=\s+(?:for|with|above|over|and|or|from|that|under|paying|on|at|please|now)\b|\s*[,.;!?]|\s*$)"
+)
+_CITY_NAMES = {"bengaluru": "bangalore", "gurugram": "gurgaon", "mumbai": "bombay", "madras": "chennai"}
 _SALARY_RE = re.compile(
     r"(?:above|over|more than|at least|min(?:imum)?(?: of)?|from|starting(?: at)?|>=?)?\s*"
     r"(?:₹|rs\.?|inr)?\s*(?P<amount>\d+(?:\.\d+)?)\s*(?P<unit>lpa|lakhs?(?: per annum)?|l\b|cr(?:ore)?s?)",
@@ -86,6 +92,7 @@ class Request:
     salary: str
     min_lpa: Optional[float]
     query: str
+    place_asked: bool = False
 
 
 @dataclass
@@ -152,6 +159,9 @@ def parse_request(goal: str, prof: Any = None) -> Request:
     pm = None if place else _PLACE_RE.search(text)
     if pm:
         place = pm.group("place").strip(" ,.")
+    elif not place and (lower := _LOWER_PLACE_RE.search(text)):
+        place = lower.group("place").strip(" ,.").title()
+    asked = bool(place) and place.lower() != "remote"
     if not place and prof is not None:
         place = str(getattr(prof, "location", "") or "")
     salary = ""
@@ -165,7 +175,14 @@ def parse_request(goal: str, prof: Any = None) -> Request:
         min_lpa = amount
         salary = f"{amount:g} LPA"
     query = " ".join(x for x in (role, "jobs", place, salary) if x)
-    return Request(role, place, salary, min_lpa, query[:200])
+    return Request(role, place, salary, min_lpa, query[:200], asked)
+
+
+def _city(text: str) -> str:
+    low = str(text or "").lower()
+    for name, same in _CITY_NAMES.items():
+        low = low.replace(name, same)
+    return low
 
 
 def _host(url: str) -> str:
@@ -279,6 +296,10 @@ def score(job: Job, req: Request, prof: Any) -> Job:
     if years is not None and need is not None and need > float(years) + 1:
         points -= 3
         warning = warning or f"asks for {need}+ years; you have {float(years):g}"
+    if req.place_asked and job.location and _city(req.place) not in _city(job.location) \
+            and not re.search(r"remote|anywhere", job.location, re.IGNORECASE):
+        points -= 6
+        warning = warning or f"it's in {job.location}, not {req.place}"
     job.score = points
     job.matched = matched[:5]
     job.warning = warning

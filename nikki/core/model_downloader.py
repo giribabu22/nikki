@@ -1,7 +1,7 @@
 """GUI-friendly Model Downloader for zero-terminal first-run setup (Phase 3).
 
 Tracks and downloads the local speech-to-text (`faster-whisper`), voice
-(`k2-fsa/OmniVoice`), and optional local-brain models from the UI without
+(`k2-fsa/OmniVoice`), and memory recall models from the UI without
 requiring the user to open a terminal. Supports pluggable downloaders so unit
 tests verify progress, failure recovery, and persistence completely offline.
 """
@@ -67,37 +67,37 @@ DEFAULT_MODELS: tuple[ModelSpec, ...] = (
         size_mb=90,
         required=False,
     ),
-    ModelSpec(
-        key="brain",
-        name="Nikki's Brain (SmolLM2 through Ollama)",
-        description="Her default brain on this PC. Installs Ollama first when it isn't here.",
-        size_mb=271,
-        required=False,
-    ),
 )
 
 
+def _as_percent(progress_cb: Callable[[int, str], None], label: str) -> Callable[[int, int], None]:
+    def on_bytes(done: int, total: int) -> None:
+        pct = min(99, int(100 * done / total)) if total else 0
+        progress_cb(pct, f"{label} ({done / 1e6:.0f} of {total / 1e6:.0f} MB)")
+    return on_bytes
+
+
+def _files_on_disk(key: str) -> bool:
+    """Is the model behind a row really on this PC? A saved "ready" mark
+    alone doesn't count."""
+    from nikki.core import setup_downloads
+
+    if key == "tts":
+        from nikki.interaction import kokoro_voice
+
+        return setup_downloads.is_ready("voice") or not kokoro_voice.wanted()
+    return setup_downloads.is_ready({"stt": "speech"}.get(key, key))
+
+
 def _default_download_memory(progress_cb: Callable[[int, str], None]) -> None:
-    progress_cb(10, "Downloading the memory recall model…")
     from nikki.mind import embed_model
 
     if not embed_model.available():
-        embed_model.fetch()
+        embed_model.fetch(_as_percent(progress_cb, "Downloading the memory recall model"))
     if not embed_model.available():
         raise RuntimeError("the memory model downloaded but isn't readable")
     _mark_model_ready("memory")
     progress_cb(100, "Memory recall ready ✓")
-
-
-def _default_download_brain(progress_cb: Callable[[int, str], None]) -> None:
-    from nikki.ai import smol_brain
-
-    progress_cb(5, "Checking Ollama and SmolLM…")
-    status = smol_brain.ensure(progress_cb)
-    if not smol_brain.ready():
-        raise RuntimeError(status.removeprefix("smollm: "))
-    _mark_model_ready("brain")
-    progress_cb(100, "Nikki's brain is ready ✓")
 
 
 def _mark_model_ready(key: str) -> None:
@@ -151,7 +151,14 @@ def _default_download_stt(progress_cb: Callable[[int, str], None]) -> None:
         except Exception as exc:
             raise RuntimeError(f"Package download failed: {exc}") from exc
 
-    progress_cb(40, "Warming up speech model (first run loads from disk)…")
+    from nikki.interaction import speech_model
+
+    speech_model.download(_as_percent(progress_cb, "Downloading the speech model"))
+    if getattr(stt, "STT_BACKEND", "") == "google":
+        _mark_model_ready("stt")
+        progress_cb(100, "Speech model downloaded ✓")
+        return
+    progress_cb(99, "Warming up speech model…")
     result = stt.warmup(blocking=True, force_retry=True)
     if not result:
         progress_cb(50, "Faster-whisper not ready — downloading package…")
@@ -245,7 +252,6 @@ _DEFAULT_FETCHERS: dict[str, Callable[[Callable[[int, str], None]], None]] = {
     "stt": _default_download_stt,
     "tts": _default_download_tts,
     "memory": _default_download_memory,
-    "brain": _default_download_brain,
 }
 
 
@@ -262,6 +268,8 @@ class ModelDownloader:
         self._lock = threading.Lock()
         saved = load_json(self._state_path, {})
         saved_models = saved.get("models", {}) if isinstance(saved, dict) else {}
+        if fetchers is None:
+            saved_models = {spec.key: "ready" for spec in self.specs if _files_on_disk(spec.key)}
         self.statuses: dict[str, dict] = {
             spec.key: {
                 "status": "ready" if saved_models.get(spec.key) == "ready" else "pending",

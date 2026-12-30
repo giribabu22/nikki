@@ -116,7 +116,7 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setattr(commands.history, "record", lambda *_a, **_k: None)
 
     state = NikkiState()
-    worker = bubble.BrowserWorker.__new__(bubble.BrowserWorker)
+    worker = bubble.CommandWorker.__new__(bubble.CommandWorker)
     worker.state = state
     worker.bus = state.bus = type("Bus", (), {"publish": lambda self, *a, **k: None, "subscribe": lambda self, *a, **k: None})()
     worker.level_meter = type("M", (), {"start": lambda self: None, "stop": lambda self: None})()
@@ -158,7 +158,7 @@ def test_a_whole_conversation_on_every_avatar(world, model):
             tts.stop_speaking()
 
     world.hooks["during_play"] = interrupt_once
-    world.worker._listen_and_respond(browser=None)
+    world.worker._listen_and_respond()
 
     assert "how they sounded just now: expressed stressed" in world.calls[0]["context"]
     history = world.calls[1]["history"]
@@ -174,7 +174,7 @@ def test_a_whole_conversation_on_every_avatar(world, model):
     world.replies.append(["Right, then show it working live."])
     world.worker.submit_typed("go on")
     kind, *rest = world.worker._jobs.get_nowait()
-    world.worker._run_job(browser=None, kind=kind, rest=rest)
+    world.worker._run_job(kind=kind, rest=rest)
     assert "they cut you off a moment ago while you were saying: 'Open with the problem you solve.'" in world.calls[2]["context"]
     assert "hadn't said yet: 'Then show it working live.'" in world.calls[2]["context"]
     assert world.played[-1][0] == "Right, then show it working live."

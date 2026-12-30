@@ -146,6 +146,12 @@ def find_in_active_window(query: str, *, focus_hwnd: Optional[int] = None) -> tu
     hwnd = focus_hwnd
     if hwnd is None:
         hwnd, _proc, _title = _foreground_window()
+    from nikki.agent import drivers
+
+    if drivers.native_selected():
+        from nikki.automation import window_controller
+
+        return window_controller.find_in_window(int(hwnd or 0), q)
     if hwnd:
         try:
             from nikki.perception import win32_windows

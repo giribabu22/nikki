@@ -627,3 +627,16 @@ managed it once in 4, so web tasks on-device need e4b. The design is in
   (arm64) only. GitHub's Intel runners and Homebrew are dropping Intel Macs, and
   4.1.0 never shipped an Intel build either: its x86_64 job ran on an Apple-silicon
   runner and published arm64 files under that name.
+
+## 2026-12-30: one engine, one browser
+
+- **Nikki works in the browser you have open.** Her own browser window,
+  Playwright and the `.browser_profile*` folders are gone.
+- **Desktop control is Rust only.** `nikki-ctl.exe` replaces the Python Windows
+  driver. macOS and Linux have no web tasks until it supports them.
+- **No Docker services, and Nikki no longer manages Ollama.** She still uses an
+  Ollama that is already running. The SmolLM default brain is gone.
+- **Safer snapshots.** Window titles, Notepad tab names and folder paths are
+  hidden from the AI model on the Rust route too.
+- **Fixed:** clicks in web tasks were refused as an unknown window, and pinning
+  the floating task bar failed.

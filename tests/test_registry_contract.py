@@ -101,7 +101,7 @@ def test_all_offer_sources_have_matching_schema_keys(monkeypatch):
         assert spec.name == name and reg.spec_for(name) == spec
         if spec.adapter == "mcp":
             assert spec.schema == f"mcp:{name}"
-        elif name in {"browser_close", "browser_inspect", "browser_status", "browser_save_state"}:
+        elif spec.adapter == "browser" and name not in adapters.BROWSER_SCHEMAS:
             assert not spec.schema
         else:
             assert spec.schema in keys and spec.schema.endswith(":" + name)

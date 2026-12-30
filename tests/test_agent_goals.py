@@ -56,7 +56,7 @@ def test_apps_and_hybrid_goals_parse():
 
 def test_control_decouples_files_and_apps_from_browser_agent(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    from nikki.agent import approvals, control, store as store_mod, task_runner
+    from nikki.agent import approvals, control, task_runner
     from nikki.agent.approvals import ApprovalBroker
     from nikki.agent.policy_file import AgentPolicy
     from nikki.agent.store import AgentStore
@@ -115,6 +115,79 @@ def test_control_decouples_files_and_apps_from_browser_agent(tmp_path, monkeypat
 
         ok4, _ = control.start(state, "download invoice from amazon and move it to Documents")
         assert not ok4 and hub[-1] == {"page": "permissions", "focus": "browser_agent"}
+    finally:
+        task_runner.reset_shared_for_tests(None)
+        approvals.reset_shared_for_tests(None)
+
+
+def test_desktop_routing_explicit_and_ambiguous_queries(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from nikki.agent import approvals, control, task_runner
+    from nikki.agent.approvals import ApprovalBroker
+    from nikki.agent.policy_file import AgentPolicy
+    from nikki.agent.store import AgentStore
+    from nikki.agent.task_runner import TaskRunner
+    from nikki.core import permissions
+    from nikki.core.bus import EventBus
+    from test_agent_task_runner import FakeBrowser, Script, finish
+
+    # Desktop phrases route to apps domain (never web research).
+    for q in (
+        "List the currently open desktop windows and tell me how many there are.",
+        "Show open desktop windows",
+        "Check my screen size",
+        "Check display resolution",
+        "Open Calculator",
+        "Launch Paint",
+    ):
+        g = goals.parse(q)
+        assert g.domain == "apps" and g.wants_action, f"{q!r} -> {g}"
+        assert control.task_kind(q) == "interactive", f"{q!r} misrouted to research"
+
+    # Informational / how-to questions stay chat (never trigger desktop automation).
+    for q in (
+        "How to see all open windows on Windows 11?",
+        "How do I list open windows?",
+        "What is the shortcut for Task View?",
+    ):
+        g = goals.parse(q)
+        assert g.domain == "chat" and not g.wants_action, f"{q!r} -> {g}"
+
+    # Web research queries remain research.
+    assert control.task_kind("Compare the best laptops and tell me the prices") == "research"
+
+    # control.start(..., kind="desktop") normalizes to interactive desktop task (not research).
+    perms = {"browser_agent": False, "personal_info": True, "win_control": True}
+    monkeypatch.setattr(permissions, "get_all_permissions", lambda: dict(perms))
+    monkeypatch.setattr(permissions, "is_granted", lambda k: bool(perms.get(k, False)))
+    monkeypatch.setattr(control, "_brain_can_act", lambda: True)
+    monkeypatch.setattr(control, "_wired_state", None)
+    monkeypatch.setattr(control, "_speech_listener", None)
+    monkeypatch.setattr(control, "_dialog_presenter", lambda b: (lambda req: None))
+    monkeypatch.setattr(control, "_install_chip", lambda r, s: None)
+
+    st = AgentStore(tmp_path / "desktop_route.db", key=b"k" * 32)
+    broker = ApprovalBroker(st)
+    approvals.reset_shared_for_tests(broker)
+    runner = TaskRunner(
+        step_model=Script(finish("Done.")),
+        adapters={"browser": FakeBrowser()},
+        store=st,
+        broker=broker,
+        policy_loader=lambda: AgentPolicy(),
+    )
+    task_runner.reset_shared_for_tests(runner)
+    state = SimpleNamespace(bus=EventBus(), threads=None, muted=False)
+    try:
+        ok, msg, tid = control.start_for_api(
+            "List the currently open desktop windows and tell me how many there are.",
+            kind="desktop",
+            state=state,
+        )
+        assert ok and tid
+        assert "desktop apps" in msg.lower()
+        assert "browser" not in msg.lower()
+        assert runner.join(5)
     finally:
         task_runner.reset_shared_for_tests(None)
         approvals.reset_shared_for_tests(None)

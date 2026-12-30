@@ -18,6 +18,10 @@ class DownloadError(RuntimeError):
     pass
 
 
+class DownloadCancelled(Exception):
+    """Raised by a progress callback to stop; the partial file is kept."""
+
+
 def free_bytes(path: Path) -> int:
     probe = Path(path)
     while not probe.exists() and probe != probe.parent:
@@ -65,6 +69,8 @@ def download_file(
             else:
                 _http_attempt(url, partial, progress, extra_free_bytes)
             break
+        except DownloadCancelled:
+            raise
         except DownloadError:
             partial.unlink(missing_ok=True)
             raise

@@ -258,6 +258,22 @@ class PlanStore:
     def forget_all(self) -> None:
         self._path.unlink(missing_ok=True)
 
+    def forget_since(self, cutoff: float) -> int:
+        if str(self._load().get("day") or "") < date.fromtimestamp(cutoff).isoformat():
+            return 0
+        self._path.unlink(missing_ok=True)
+        return 1
+
+    def forget_matching(self, term: str) -> int:
+        needle = str(term or "").strip().lower()
+        data = self._load()
+        lines = list(data.get("lines", []))
+        kept = [line for line in lines if needle not in str(line).lower()] if needle else lines
+        if len(kept) != len(lines):
+            data["lines"] = kept
+            save_json_atomic(self._path, data)
+        return len(lines) - len(kept)
+
 
 def rollover(state, today: date | None = None) -> list[Task]:
     """Tick hook: finalise yesterday's plan (counting slips) and return open

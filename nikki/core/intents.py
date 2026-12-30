@@ -312,6 +312,8 @@ def audited_text(res: Any, text: str) -> str:
 def outcome_of(res: Any) -> str:
     if res is None:
         return "no result"
+    if getattr(res, "intent", "") == "CONFIRM_REQUIRED":
+        return "asked to confirm"
     ok = getattr(res, "ok", None)
     if ok is None:
         return "done"

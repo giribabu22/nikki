@@ -191,6 +191,22 @@ class ClauseStreamListener:
             except Exception:
                 pass
 
+        try:
+            from nikki.agent.live_session import IllegalSessionTransition, shared_session
+
+            sess = shared_session()
+            sess.set_context(modality="voice")
+            if follow_up.is_live_interrupt(text):
+                try:
+                    if "pause" in text.lower():
+                        sess.pause("voice_interrupt")
+                    else:
+                        sess.interrupt("voice_interrupt")
+                except IllegalSessionTransition:
+                    pass
+        except Exception:
+            pass
+
         if self._on_interrupt is not None and follow_up.is_live_interrupt(text):
             try:
                 self._on_interrupt(text)

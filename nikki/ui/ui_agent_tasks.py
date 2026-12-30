@@ -34,13 +34,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from nikki.agent import docker_services, policy_file
+from nikki.agent import policy_file
 from nikki.agent import search as web_search
+from nikki.ui.ui_material import M
 
 VERDICT_BADGE = {"verified": "✅ checked", "uncertain": "❔ not confirmed", "failed": "❌ failed", None: ""}
 STEP_MARK = {"verified": "✓", "uncertain": "?", "failed": "✗", None: "•"}
 STATUS_TEXT = {
-    None: "No task yet",
+    None: "Ready for a task",
     "created": "Starting",
     "planning": "Planning",
     "running": "Working",
@@ -61,12 +62,6 @@ def _write_env(key: str, value: str) -> None:
     from nikki.core import settings
 
     settings.save(key, value)
-
-
-def _node_check() -> tuple[bool, str]:
-    from nikki.agent import user_browser
-
-    return user_browser.node_ok()
 
 
 def _default_runner() -> Any:
@@ -140,75 +135,116 @@ LIMIT_KEYS = (
 
 TASK_CATEGORIES: dict[str, tuple[str, tuple[str, ...]]] = {
     "Website automation": (
-        "Nikki can search, open pages, compare sources, and prepare reports. She asks before submitting forms or applications.",
+        "Works on web pages. Needs browser permission and a smart AI connected in AI setup for multi-step web tasks; risky actions pause to ask you first.",
         (
-            "Search for the top 10 AI tools and compare their features.",
-            "Open Google and find the latest NestJS documentation.",
-            "Find Full Stack Developer jobs in India with salaries above ₹12 LPA.",
-            "Compare two laptops and recommend the best one.",
-            "Open LinkedIn and find recent job postings.",
-            "Research Google Antigravity and prepare a technical report.",
+            "Open Chrome",
+            "Web task: Open https://example.com and read the page title.",
+            "Web task: Search for Python asyncio docs and click the official documentation link.",
+            "Web task: Scroll down on this page and extract the main headings.",
+            "Web research: Compare Python and Rust using official documentation.",
+            "Web task: Fill out the contact search field on https://example.com and submit only after asking me.",
+            "Web task: Open https://www.python.org, then navigate to the Downloads page and list the latest release link.",
+            "List browser tabs",
+            "Go back to the previous page",
+            "Web task: Continue interacting with the currently open webpage.",
         ),
     ),
     "Desktop applications": (
-        "Nikki can open allowed apps, switch windows, inspect controls, click, type ordinary text, scroll, and take screenshots.",
+        "Controls allowed desktop apps with Nikki's desktop engine (nikki-ctl) and keeps working in the same app across follow-up requests. Paint edits show what she sees and ask before each step.",
         (
-            "Open Visual Studio Code.",
-            "Open my AccessHub project.",
-            "Open the terminal and check my Docker containers.",
-            "Start my backend application.",
-            "Open Chrome and navigate to localhost:3000.",
-            "Open Notepad and write today's development notes.",
-            "Take a screenshot of my desktop.",
+            "Open Paint and draw a house",
+            "Add a tree beside it",
+            "Change the roof to red",
+            "Add text Home to the drawing",
+            "Undo the last change",
+            "Save the drawing as house.png",
+            "Go back to Paint and add a sun",
+            "Open Notepad",
+            "Agent task: Open Notepad and type a short meeting note.",
+            "Open Calculator",
+            "Snap Calculator to the left",
+            "Maximize Calculator",
+            "Minimize Calculator",
+            "Restore Calculator",
+            "Switch to Chrome",
+            "Return to the previous application",
+            "Close Calculator",
+            "Agent task: List open windows.",
         ),
     ),
     "Files and folders": (
-        "Nikki works only in allowed folders and project roots. Destructive file actions require approval and supported changes can be undone.",
+        "Finds, copies, moves, renames, recycles, writes, and edits files in your allowed folders with overwrite protection and undo. Reading or summarizing files uses a smart AI connected in AI setup. Deleting or risky changes always ask first.",
         (
-            "Find all PDF files in my Downloads folder.",
-            "Organize my desktop files into folders.",
-            "Find duplicate files in my Downloads folder.",
-            "Create a project folder called Nikki.",
-            "Read this PDF and summarize the important points.",
-            "Find my latest project documentation.",
-            "Create a README file for my project.",
+            "Agent task: Find PDF files in my Downloads folder.",
+            "Agent task: Find PNG files in my Pictures folder.",
+            "Agent task: Create a text file called notes.txt in Documents.",
+            "Agent task: Rename notes.txt in Documents to summary.txt.",
+            "Agent task: Copy summary.txt from Documents to Desktop.",
+            "Agent task: Move summary.txt from Documents to Documents/ProjectNotes.",
+            "Agent task: Organize my Downloads folder by type.",
+            "Agent task: Read summary.txt in Documents using available tools and summarize it.",
         ),
     ),
     "Developer assistance": (
-        "Nikki can inspect configured projects, run safe project commands, read logs, test code, and propose or apply approved fixes.",
+        "Works in your project folders using developer tools (turn them on in Advanced settings). Commands and tests ask before risky actions.",
         (
-            "Open my ALMS project and check the backend structure.",
-            "Check whether my PostgreSQL container is running.",
-            "Find errors in my NestJS backend.",
-            "Check the Docker logs and identify the problem.",
-            "Start the frontend and backend.",
-            "Find unused dependencies in my project.",
-            "Review my code and suggest improvements.",
+            "Open VS Code",
+            "Git status",
+            "Agent task: Run git diff in my configured project root.",
+            "Run tests",
+            "Agent task: Open my configured project in VS Code and explain the folder structure.",
+            "Agent task: Read README.md in my configured project root and explain it.",
+            "Agent task: Create a scratch file notes.md in my configured project root.",
+            "Agent task: Diagnose the latest error shown in my terminal.",
         ),
     ),
     "Voice commands": (
-        "Speak naturally; you do not need special command words. Voice and typed requests follow the same safety rules.",
+        "Speak these or run them here — both work the same way. Voice still asks before anything risky.",
         (
-            "Open Chrome.",
-            "Search for React tutorials.",
-            "What is currently running on my computer?",
-            "Explain what is displayed on my screen.",
-            "Open my project and check for errors.",
-            "Stop the current task.",
+            "Open Paint",
+            "Draw a house in Paint",
+            "Add a tree beside it",
+            "Switch to Chrome",
+            "Go back to Paint",
+            "Continue the previous task",
+            "Save the drawing as house.png",
+            "Stop the current task",
+            "Stop everything",
         ),
     ),
     "Multi-step automation": (
-        "Nikki plans several steps across websites, apps, files, and developer tools while keeping you informed and asking at sensitive steps.",
+        "Combines browser, desktop, and file steps so Nikki can watch, ask before risky moves, undo when possible, and check the result. Paint drawings go one step at a time ('Open Paint and draw a house', then 'Add a tree beside it', then 'Save the drawing as house.png').",
         (
-            "Find suitable jobs, review them, and prepare applications for my approval.",
-            "Research a company and prepare a sourced report.",
-            "Inspect my Docker containers and logs, diagnose the issue, and suggest or execute an approved fix.",
-            "Prepare for my meeting by researching the topic and creating organized notes.",
-            "Compare products across several websites and create a recommendation.",
-            "Audit my project, identify gaps, and prepare implementation steps.",
+            "Agent task: Open Notepad, write a short checklist, save it, and reopen it.",
+            "Agent task: Open Notepad, then snap Notepad to the right.",
+            "Web research: Research Python dataclasses, then summarize the key points into a note.",
+            "Web task: Open https://example.com, read the page title, and switch back to Notepad.",
+            "Open Paint and draw a house",
         ),
     ),
 }
+
+
+def _is_stop_command(text: str) -> bool:
+    from nikki.agent import intents as agent_intents
+    from nikki.automation.commands import REGISTRY
+
+    if agent_intents.match_quick_control(text.lower().strip()) is not None:
+        return True
+    found = REGISTRY.match(text)
+    return found is not None and found[0].name == "STOP_EVERYTHING"
+
+
+def _desktop_engine_line() -> str:
+    from nikki.agent import drivers
+
+    return "Desktop engine: Rust (nikki-ctl)." if drivers.native_selected() else "Desktop control: Windows only for now."
+
+
+def _web_browser_line() -> str:
+    from nikki.agent import open_browser
+
+    return "Browser: the one you have open, in a new tab." if open_browser.active() else "Web tasks: Windows only for now."
 
 
 def link_line(index: int, link: dict) -> str:
@@ -218,10 +254,6 @@ def link_line(index: int, link: dict) -> str:
     mark = "✓" if link.get("tried") else "○"
     title = str(link.get("title") or "").strip() or host
     return f"{mark} {index}. {title}  —  {host}" if title != host else f"{mark} {index}. {host}"
-
-
-def _spawn(work: Callable[[], None]) -> None:
-    threading.Thread(target=work, name="nikki-docker", daemon=True).start()
 
 
 def _extract_frame(payload: Any) -> tuple[Any, str]:
@@ -271,7 +303,6 @@ def _decode_preview_image(raw_frame: Any) -> Optional[QImage]:
 class AgentTasksPage(QWidget):
     _event = Signal(object)
     _bus_event = Signal(str, object)
-    _docker_done = Signal(object)
 
     def __init__(
         self,
@@ -283,10 +314,8 @@ class AgentTasksPage(QWidget):
         search_path: Any = None,
         brave_key_store: Any = None,
         env_writer: Optional[Callable[[str, str], None]] = None,
-        node_check: Optional[Callable[[], tuple[bool, str]]] = None,
-        docker: Any = None,
-        spawn: Optional[Callable[[Callable[[], None]], None]] = None,
         state_getter: Optional[Callable[[], Any]] = None,
+        command_submit: Optional[Callable[[str], None]] = None,
         bus: Any = None,
         parent=None,
     ) -> None:
@@ -300,11 +329,8 @@ class AgentTasksPage(QWidget):
         self._search_path = search_path
         self._brave = brave_key_store or (web_search.brave_key, web_search.set_brave_key)
         self._env_writer = env_writer or _write_env
-        self._node_check = node_check or _node_check
-        self._docker = docker or docker_services
-        self._spawn = spawn or _spawn
-        self._docker_busy = False
         self._state_getter = state_getter or (lambda: None)
+        self._command_submit = command_submit
         self._explicit_bus = bus
         self._listening_bus: Any = None
         self._bus_callbacks: list[tuple[str, Any]] = []
@@ -322,10 +348,10 @@ class AgentTasksPage(QWidget):
         self._build()
         self._event.connect(self._on_event)
         self._bus_event.connect(self._on_bus_event)
-        self._docker_done.connect(self._show_docker)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.refresh)
-        self._timer.start(2000)
+        if self.isVisible():
+            self._timer.start(2000)
         self.refresh()
 
     def _build(self) -> None:
@@ -345,6 +371,10 @@ class AgentTasksPage(QWidget):
         mode_row.addWidget(self.view_mode_combo)
         mode_row.addStretch()
         root.addLayout(mode_row)
+        mode_note = QLabel("Nikki asks before anything risky — like sending, buying, or deleting.")
+        mode_note.setWordWrap(True)
+        mode_note.setStyleSheet(f"color: {M['onv']}; font-size: 12px;")
+        root.addWidget(mode_note)
 
         now = QGroupBox("Ask Nikki to do something")
         now_layout = QVBoxLayout(now)
@@ -376,13 +406,15 @@ class AgentTasksPage(QWidget):
         self.goal_label.setWordWrap(True)
         self.goal_label.setStyleSheet("font-size: 14px; font-weight: 600;")
         self.status_label = QLabel(STATUS_TEXT[None])
-        self.status_label.setStyleSheet("padding: 2px 10px; border-radius: 10px; background: #1e293b;")
+        self.status_label.setStyleSheet(
+            f"padding: 2px 10px; border-radius: 10px; background: {M['high']}; color: {M['on']};"
+        )
         head.addWidget(self.goal_label, 1)
         head.addWidget(self.status_label, 0, Qt.AlignTop)
         now_layout.addLayout(head)
         self.reason_label = QLabel("")
         self.reason_label.setWordWrap(True)
-        self.reason_label.setStyleSheet("color: #94a3b8;")
+        self.reason_label.setStyleSheet(f"color: {M['onv']};")
         now_layout.addWidget(self.reason_label)
         self.steps_list = QListWidget()
         self.steps_list.setMinimumHeight(120)
@@ -393,7 +425,7 @@ class AgentTasksPage(QWidget):
         self.preview_toggle_btn.setChecked(False)
         self.preview_toggle_btn.clicked.connect(self.toggle_preview)
         self.preview_meta_label = QLabel("No frame yet")
-        self.preview_meta_label.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        self.preview_meta_label.setStyleSheet(f"color: {M['onv']}; font-size: 12px;")
         preview_header.addWidget(self.preview_toggle_btn)
         preview_header.addWidget(self.preview_meta_label, 1)
         now_layout.addLayout(preview_header)
@@ -493,7 +525,7 @@ class AgentTasksPage(QWidget):
             "Sensitive actions pause for your approval. Passwords, payment details, and security codes stay with you."
         )
         catalog_note.setWordWrap(True)
-        catalog_note.setStyleSheet("color: #f59e0b; font-size: 12px;")
+        catalog_note.setStyleSheet(f"color: {M['amber']}; font-size: 12px;")
         catalog_layout.addWidget(catalog_note)
         root.addWidget(catalog)
         self._show_task_category(self.task_category_combo.currentText())
@@ -598,7 +630,28 @@ class AgentTasksPage(QWidget):
         self.download_chk = QCheckBox("Download into NikkiDownloads without asking (programs are never downloaded)")
         self.desktop_chk = QCheckBox("Ask before every desktop app action I choose (open, switch, click, type)")
         self.desktop_chk.setToolTip("What you ask for directly by voice or chat runs without a second question.")
-        for chk in (self.fill_chk, self.click_chk, self.download_chk, self.desktop_chk):
+        self.paint_once_chk = QCheckBox(
+            "For Paint drawings, ask once for the whole drawing (saving, closing, and deleting still ask)"
+        )
+        self.paint_once_chk.setObjectName("askOnceForDrawingChk")
+        self.paint_once_chk.setToolTip(
+            "When on, one approval covers safe drawing steps inside that Paint window. Turn off to approve every stroke."
+        )
+        self.task_once_chk = QCheckBox(
+            "Ask once per task for safe actions (saving, closing, deleting, paying, and submitting still ask)"
+        )
+        self.task_once_chk.setObjectName("askOncePerTaskChk")
+        self.task_once_chk.setToolTip(
+            "When on, one approval covers safe desktop/browser steps for that task. High-risk actions always ask."
+        )
+        for chk in (
+            self.fill_chk,
+            self.click_chk,
+            self.download_chk,
+            self.desktop_chk,
+            self.paint_once_chk,
+            self.task_once_chk,
+        ):
             pol_layout.addWidget(chk)
         domains_row = QHBoxLayout()
         domains_row.addWidget(QLabel("Never visit:"))
@@ -634,11 +687,11 @@ class AgentTasksPage(QWidget):
         self.agent_mcp_settings = AgentMCPSettings()
         advanced_layout.addWidget(self.agent_mcp_settings)
 
-        srch = QGroupBox("Search and browser setup")
+        srch = QGroupBox("Search setup")
         srch_layout = QVBoxLayout(srch)
         srch_note = QLabel(
             "Where research tasks look things up. A search API never shows a 'are you a person?' page; "
-            "pages from the results still open in my browser."
+            "pages from the results still open in your browser."
         )
         srch_note.setWordWrap(True)
         srch_note.setStyleSheet("color: #94a3b8; font-size: 12px;")
@@ -650,20 +703,6 @@ class AgentTasksPage(QWidget):
             self.search_combo.addItem(web_search.LABELS[name], name)
         prov_row.addWidget(self.search_combo, 1)
         srch_layout.addLayout(prov_row)
-        where_row = QHBoxLayout()
-        where_row.addWidget(QLabel("Where my browser runs:"))
-        self.where_combo = QComboBox()
-        self.where_combo.addItem("On this PC (you can watch and take over)", "local")
-        self.where_combo.addItem("Isolated in Docker (headless, fresh each time)", "docker")
-        self.where_combo.setToolTip("Docker needs the container from infrastructure/docker running.")
-        where_row.addWidget(self.where_combo, 1)
-        srch_layout.addLayout(where_row)
-        self.own_browser_chk = QCheckBox("Let tasks that say 'my browser' use the tab I share in Chrome or Edge")
-        self.own_browser_chk.setToolTip(
-            "Needs Node.js 20+ and the Playwright extension (github.com/microsoft/playwright, packages/extension). "
-            "Every click, typed text and Enter asks you first."
-        )
-        srch_layout.addWidget(self.own_browser_chk)
         key_row = QHBoxLayout()
         key_row.addWidget(QLabel("Brave API key:"))
         self.brave_key_edit = QLineEdit()
@@ -686,44 +725,6 @@ class AgentTasksPage(QWidget):
         srch_save.addWidget(self.search_note, 1)
         srch_layout.addLayout(srch_save)
         advanced_layout.addWidget(srch)
-
-        dock = QGroupBox("Optional local services")
-        dock_layout = QVBoxLayout(dock)
-        dock_note = QLabel(
-            "Optional helpers that run in Docker on this PC only: an isolated browser for tasks, and SearXNG "
-            "search that needs no key. I stay on Windows. Nothing starts unless you press Start."
-        )
-        dock_note.setWordWrap(True)
-        dock_note.setStyleSheet("color: #94a3b8; font-size: 12px;")
-        dock_layout.addWidget(dock_note)
-        self.docker_state_label = QLabel("Press Check to see what's running.")
-        self.docker_state_label.setWordWrap(True)
-        self.docker_check_btn = QPushButton("Check")
-        self.docker_check_btn.clicked.connect(self.check_docker)
-        state_row = QHBoxLayout()
-        state_row.addWidget(self.docker_state_label, 1)
-        state_row.addWidget(self.docker_check_btn)
-        dock_layout.addLayout(state_row)
-        self.service_labels: dict[str, QLabel] = {}
-        self.service_buttons: dict[str, QPushButton] = {}
-        for name, label in self._docker.SERVICES.items():
-            row = QHBoxLayout()
-            row.addWidget(QLabel(label))
-            state = QLabel("–")
-            state.setStyleSheet("color: #94a3b8;")
-            row.addWidget(state, 1)
-            btn = QPushButton("Start")
-            btn.setEnabled(False)
-            btn.clicked.connect(lambda _=False, n=name: self.toggle_service(n))
-            row.addWidget(btn)
-            dock_layout.addLayout(row)
-            self.service_labels[name] = state
-            self.service_buttons[name] = btn
-        self.use_local_search_btn = QPushButton("Search with my local SearXNG")
-        self.use_local_search_btn.setToolTip(f"Sets Web search to SearXNG at {self._docker.SEARXNG_URL}.")
-        self.use_local_search_btn.clicked.connect(self.use_local_searxng)
-        dock_layout.addWidget(self.use_local_search_btn, 0, Qt.AlignLeft)
-        advanced_layout.addWidget(dock)
 
         lim = QGroupBox("Task limits")
         lim_layout = QVBoxLayout(lim)
@@ -761,63 +762,6 @@ class AgentTasksPage(QWidget):
         self.view_mode_combo.currentIndexChanged.connect(self._on_view_mode_changed)
         self._on_view_mode_changed(0)
 
-    def _docker_job(self, fn: Callable[[], tuple[Optional[dict], str]]) -> None:
-        if self._docker_busy:
-            return
-        self._docker_busy = True
-        self.docker_check_btn.setEnabled(False)
-        for btn in self.service_buttons.values():
-            btn.setEnabled(False)
-
-        def work() -> None:
-            try:
-                result = fn()
-            except Exception as exc:
-                result = (None, f"Docker didn't answer ({type(exc).__name__}).")
-            self._docker_done.emit(result)
-
-        self._spawn(work)
-
-    def check_docker(self) -> None:
-        def job() -> tuple[Optional[dict], str]:
-            ok, text = self._docker.docker_state()
-            return (self._docker.status() if ok else None), text
-
-        self.docker_state_label.setText("Checking…")
-        self._docker_job(job)
-
-    def toggle_service(self, name: str) -> None:
-        running = self.service_labels[name].text() == "running"
-        action = self._docker.stop if running else self._docker.start
-
-        def job() -> tuple[Optional[dict], str]:
-            _ok, text = action(name)
-            return self._docker.status(), text
-
-        self.docker_state_label.setText(("Stopping " if running else "Starting ") + self._docker.SERVICES[name] + "…")
-        self._docker_job(job)
-
-    @Slot(object)
-    def _show_docker(self, result: Any) -> None:
-        states, text = result
-        self._docker_busy = False
-        self.docker_check_btn.setEnabled(True)
-        self.docker_state_label.setText(text)
-        for name, label in self.service_labels.items():
-            state = (states or {}).get(name)
-            label.setText(state or "–")
-            label.setStyleSheet("color: #4ade80;" if state == "running" else "color: #94a3b8;")
-            btn = self.service_buttons[name]
-            btn.setText("Stop" if state == "running" else "Start")
-            btn.setEnabled(states is not None)
-
-    def use_local_searxng(self) -> None:
-        self.search_combo.setCurrentIndex(max(0, self.search_combo.findData("searxng")))
-        self.searxng_edit.setText(self._docker.SEARXNG_URL)
-        self.save_search()
-        if self.service_labels.get("nikki-search") and self.service_labels["nikki-search"].text() != "running":
-            self.search_note.setText(f"{self.search_note.text()} Start Search (SearXNG) under Docker services.".strip())
-
     def _state(self) -> Any:
         return getattr(self._control, "_wired_state", None) or self._state_getter()
 
@@ -827,8 +771,16 @@ class AgentTasksPage(QWidget):
             self.action_label.setText("Type what you'd like me to do first.")
             return
         kind = self.kind_combo.currentData() or None
+        if kind is None and self._command_submit is not None and _is_stop_command(goal):
+            self._submit_command(goal)
+            return
         if self._do(lambda: self._control.start(self._state(), goal, kind)):
             self.task_edit.clear()
+
+    def _submit_command(self, prompt: str) -> None:
+        self._command_submit(prompt)
+        self.action_label.setText("Request sent. Follow the reply and any approval in Chat.")
+        self.task_edit.clear()
 
     def queue_typed_task(self) -> None:
         goal = self.task_edit.text().strip()
@@ -876,6 +828,10 @@ class AgentTasksPage(QWidget):
 
     def _show_task_category(self, category: str) -> None:
         description, examples = TASK_CATEGORIES.get(category, ("", ()))
+        if category == "Desktop applications":
+            description = f"{description} {_desktop_engine_line()}"
+        elif category == "Website automation":
+            description = f"{description} {_web_browser_line()}"
         self.task_category_description.setText(description)
         self.task_examples_list.clear()
         self.task_examples_list.addItems(examples)
@@ -1235,16 +1191,23 @@ class AgentTasksPage(QWidget):
             else:
                 reason = view.get("reason") or ""
         self.reason_label.setText(reason)
-        self.steps_list.clear()
+        step_items: list[str] = []
         for step in (view or {}).get("steps", []):
             mark = STEP_MARK.get(step.get("verdict"), "•")
             if str(step.get("summary", "")).startswith(("Not allowed", "You said no")):
                 mark = "⛔"
-            QListWidgetItem(f"{mark} {step['index']}. {step['summary']}", self.steps_list)
+            step_items.append(f"{mark} {step['index']}. {step['summary']}")
         for fstep in self._feed_steps:
             mark = STEP_MARK.get(fstep.get("verdict"), "▶" if fstep.get("active") else "•")
             src = fstep.get("source") or "feed"
-            QListWidgetItem(f"{mark} [{src}] {fstep['index']}. {fstep['summary']}", self.steps_list)
+            step_items.append(f"{mark} [{src}] {fstep['index']}. {fstep['summary']}")
+        existing_items = [self.steps_list.item(i).text() for i in range(self.steps_list.count())]
+        if step_items != existing_items:
+            current_row = self.steps_list.currentRow()
+            self.steps_list.clear()
+            self.steps_list.addItems(step_items)
+            if 0 <= current_row < len(step_items):
+                self.steps_list.setCurrentRow(current_row)
         active = (view["status"] if view else None) in _ACTIVE
         self.pause_btn.setEnabled(active and status != "paused")
         self.take_btn.setEnabled(active)
@@ -1312,6 +1275,8 @@ class AgentTasksPage(QWidget):
         self.click_chk.setChecked(pol.click_needs_approval)
         self.download_chk.setChecked(pol.download == "auto")
         self.desktop_chk.setChecked(pol.desktop_needs_approval)
+        self.paint_once_chk.setChecked(getattr(pol, "ask_once_for_drawing", True))
+        self.task_once_chk.setChecked(getattr(pol, "ask_once_per_task", True))
         self.domains_edit.setText(", ".join(sorted(pol.blocked_domains)))
         self.folders_edit.setText(", ".join(pol.allowed_folders))
         self.apps_edit.setText(", ".join(pol.launch_apps))
@@ -1328,14 +1293,14 @@ class AgentTasksPage(QWidget):
             "You can pause, take control, undo supported actions, or stop everything at any time."
         )
         intro.setWordWrap(True)
-        intro.setStyleSheet("font-size: 13px; color: #e2e8f0;")
+        intro.setStyleSheet(f"font-size: 13px; color: {M['on']};")
         layout.addWidget(intro)
         safety = QLabel(
             "For your safety, Nikki asks before sending, buying, uploading, deleting, or changing an account. "
             "She does not type passwords, payment details, or security codes."
         )
         safety.setWordWrap(True)
-        safety.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        safety.setStyleSheet(f"color: {M['onv']}; font-size: 12px;")
         layout.addWidget(safety)
 
         examples_label = QLabel("Try saying or choosing one")
@@ -1396,9 +1361,19 @@ class AgentTasksPage(QWidget):
             check.toggled.connect(lambda value, k=key, e=event, f=field: toggle(k, value, e, f))
             layout.addWidget(check)
 
+        def _show_live_bar() -> None:
+            publish("hud_show_requested")
+            try:
+                from nikki.ui import ui_task_chip
+
+                ui_task_chip.show_live_bar(self._runner_getter())
+            except Exception:
+                pass
+
         actions = QHBoxLayout()
         for label, callback in (
             ("Undo last action", lambda: self._do(lambda: self._control.undo_last(self._state()))),
+            ("Show live bar", _show_live_bar),
             ("Preview guidance", lambda: publish("coaching_overlay_show", id="hub-preview", kind="text",
                                              x=80, y=96, text="Nikki overlay preview", duration_ms=3500)),
             ("Clear guidance", lambda: publish("coaching_overlay_clear")),
@@ -1437,6 +1412,9 @@ class AgentTasksPage(QWidget):
         return self.skydive_group
 
     def _start_desktop_example(self, prompt: str) -> None:
+        if self._command_submit is not None:
+            self._submit_command(prompt)
+            return
         self.task_edit.setText(prompt)
         self.kind_combo.setCurrentIndex(0)
         self.start_typed_task()
@@ -1465,6 +1443,13 @@ class AgentTasksPage(QWidget):
             setter(value)
             widget.blockSignals(previous)
         super().showEvent(event)
+        if not self._timer.isActive():
+            self._timer.start(2000)
+        self.refresh()
+
+    def hideEvent(self, event) -> None:
+        self._timer.stop()
+        super().hideEvent(event)
 
     def _add_allowed_app(self, name: str) -> None:
         name = name.strip()
@@ -1486,6 +1471,8 @@ class AgentTasksPage(QWidget):
             "click_needs_approval": self.click_chk.isChecked(),
             "download": "auto" if self.download_chk.isChecked() else "approval",
             "desktop_needs_approval": self.desktop_chk.isChecked(),
+            "ask_once_for_drawing": self.paint_once_chk.isChecked(),
+            "ask_once_per_task": self.task_once_chk.isChecked(),
             "blocked_domains": [d for d in self.domains_edit.text().replace(";", ",").split(",") if d.strip()],
             "allowed_folders": [f.strip() for f in self.folders_edit.text().replace(";", ",").split(",") if f.strip()],
             "launch_apps": [a.strip() for a in self.apps_edit.text().replace(";", ",").split(",") if a.strip()],
@@ -1496,12 +1483,6 @@ class AgentTasksPage(QWidget):
         self.policy_note.setText(f"Saved at {time.strftime('%H:%M')}.")
 
     def load_search(self) -> None:
-        from nikki.agent.browser_session import browser_where
-
-        self.where_combo.setCurrentIndex(max(0, self.where_combo.findData(browser_where())))
-        from nikki.agent import user_browser
-
-        self.own_browser_chk.setChecked(user_browser.enabled())
         cfg = web_search.load_config(self._search_path)
         self.search_combo.setCurrentIndex(max(0, self.search_combo.findData(cfg.provider)))
         self.searxng_edit.setText(cfg.searxng_url)
@@ -1525,26 +1506,6 @@ class AgentTasksPage(QWidget):
         if cfg.provider == "searxng" and not cfg.searxng_url:
             notes.append("SearXNG needs its address before it can search.")
         web_search.save_config(cfg, self._search_path)
-        from nikki.agent.browser_session import browser_where
-
-        where = str(self.where_combo.currentData() or "local")
-        if where != browser_where():
-            self._env_writer("NIKKI_AGENT_BROWSER", where)
-            restart = getattr(self._control, "restart_browser_helper", None)
-            if not (restart is not None and restart()):
-                notes.append("The new browser place is used from the next task.")
-            if where == "docker":
-                notes.append("Start the container first: see infrastructure/docker/README.md.")
-        from nikki.agent import user_browser
-
-        own = self.own_browser_chk.isChecked()
-        if own != user_browser.enabled():
-            self._env_writer("NIKKI_USER_BROWSER", "extension" if own else "off")
-            notes.append("Your own browser is used from the next task." if own else "Tasks no longer use your own browser.")
-            if own:
-                ok, why = self._node_check()
-                if not ok:
-                    notes.append(why)
         self.load_search()
         self.search_note.setText(" ".join([f"Saved at {time.strftime('%H:%M')}.", *notes]))
 
@@ -1556,7 +1517,7 @@ class AgentTasksPage(QWidget):
         self.refresh()
 
     def _open_downloads(self) -> None:
-        from nikki.agent.browser_session import downloads_dir
+        from nikki.agent.agent_common import downloads_dir
 
         folder = downloads_dir()
         folder.mkdir(parents=True, exist_ok=True)

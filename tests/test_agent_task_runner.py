@@ -5,12 +5,12 @@ import time
 
 import pytest
 
-from nikki.agent.adapters import BROWSER_SCHEMAS
 from nikki.agent.approvals import ApprovalBroker
 from nikki.agent.policy_file import AgentPolicy
 from nikki.agent.schemas import ToolOutcome
 from nikki.agent.store import AgentStore
 from nikki.agent.task_runner import Busy, PromptBudget, StepChoice, TaskRunner, origins_named_in, parse_message
+from web_tools import WEB_SCHEMAS
 
 pytestmark = pytest.mark.usefixtures("web_task_permission")
 
@@ -49,7 +49,7 @@ class FakeBrowser:
         return tool.startswith("browser_")
 
     def tool_schemas(self, names=None):
-        return list(BROWSER_SCHEMAS.values())
+        return WEB_SCHEMAS
 
     def inspect(self, ref):
         self.inspect_count[ref] = self.inspect_count.get(ref, 0) + 1
@@ -468,56 +468,31 @@ def test_low_memory_picks_the_lean_budget(monkeypatch):
     assert task_runner.prompt_budget() == task_runner.PromptBudget()
 
 
-def test_user_browser_gets_browser_prompt_hints_and_snapshot_refresh(tmp_path):
+def test_a_web_task_reads_the_page_again_after_each_step(tmp_path, monkeypatch, web_task_permission, network_lookup_permission):
+    from agent_harness import BASE, open_site
     from nikki.agent import user_browser as ub
-    from nikki.agent.task_runner import USER_BROWSER_SYSTEM_PROMPT
 
-    snap_text = (
-        "### Page state\n"
-        "- Page URL: https://example.com/form\n"
-        "- Page Title: Example\n"
-        "- Page Snapshot:\n"
-        "```yaml\n"
-        "- generic [ref=e1]:\n"
-        "  - button \"Next\" [ref=e2]\n"
-        "```"
-    )
-
-    class StubLink:
-        status = "connected"
-
-        def __init__(self):
-            self.calls = []
-
-        def call(self, tool, arguments, timeout_s=60.0):
-            self.calls.append((tool, dict(arguments)))
-            return {"ok": True, "for_model": snap_text}
-
-        def close(self):
-            pass
-
+    site = open_site(monkeypatch)
     store = AgentStore(tmp_path / "ub.db", key=b"k" * 32)
     broker = ApprovalBroker(store)
     broker.add_presenter(lambda req: broker.decide(req.approval_id, True, "dialog"))
-    link = StubLink()
-    script = Script(call("mybrowser_click", ref="e2"), finish("Clicked."))
+    script = Script(call("mybrowser_navigate", url=f"{BASE}/search.html"), call("mybrowser_click", ref="e7"), finish("Clicked."))
     runner = TaskRunner(
         step_model=script,
-        adapters={"browser": FakeBrowser(), "user_browser": ub.UserBrowserAdapter(link)},
+        adapters={"browser": FakeBrowser(), "user_browser": ub.UserBrowserAdapter()},
         store=store,
         broker=broker,
         policy_loader=lambda: AgentPolicy(),
         max_steps=5,
     )
     try:
-        view = run(runner, goal="click Next in my browser")
+        view = run(runner, goal="open the help page on shop.example.test")
     finally:
         store.close()
-    assert view["status"] == "completed"
-    assert script.messages[0][0]["content"] == USER_BROWSER_SYSTEM_PROMPT
+    assert view["status"] == "completed", view["reason"]
     assert "No page is open yet." in script.messages[0][1]["content"]
-    assert "Current page:\n" in script.messages[1][1]["content"]
-    assert [t for t, _ in link.calls].count("browser_snapshot") >= 2
+    assert "Search results" in script.messages[1][1]["content"]
+    assert ("click", "Help", "") in site.driver.actions
 
 
 def test_vision_fallback_triggers_on_sparse_dom_and_query_vision_kwargs(env, monkeypatch):
@@ -596,6 +571,7 @@ def test_structured_plan_persists_and_mid_task_resume_continues(tmp_path, monkey
     task_runner.reset_shared_for_tests(runner)
     monkeypatch.setattr(permissions, "is_granted", lambda k: True)
     monkeypatch.setattr(control, "_brain_can_act", lambda: True)
+    monkeypatch.setattr(control, "sync_user_browser", lambda _runner: None)
     monkeypatch.setattr(control, "_wired_state", None)
     monkeypatch.setattr(control, "_speech_listener", None)
     monkeypatch.setattr(control, "_dialog_presenter", lambda b: (lambda req: None))
@@ -1121,3 +1097,156 @@ def test_som_annotated_screenshot_and_browser_click_at_fallback(env, monkeypatch
     assert "browser_click_at(x=340, y=240)" in step2_prompt
     assert ("browser_click_at", {"x": 340, "y": 240}) in env.browser.calls
     assert ("browser_press", {"key": "Shift+Tab"}) in env.browser.calls
+
+
+def test_app_launch_excludes_open_editor_file_and_forbids_mouse_fallback(env):
+    from nikki.agent.adapters import LOCAL_SCHEMAS
+    from nikki.agent.task_runner import APPS_SYSTEM_PROMPT
+
+    assert "app_open" in APPS_SYSTEM_PROMPT
+    assert "open_editor_file" in APPS_SYSTEM_PROMPT
+    assert "mouse_click" in APPS_SYSTEM_PROMPT
+    assert ".exe" in APPS_SYSTEM_PROMPT
+
+    open_editor_schema = {
+        "type": "function",
+        "function": {
+            "name": "open_editor_file",
+            "description": "Open an existing file on disk.",
+            "parameters": {"type": "object", "properties": {"file_path": {"type": "string"}}, "required": ["file_path"]},
+        },
+    }
+
+    class _MixedDesktop:
+        name = "windows"
+
+        def __init__(self, fail_once_tools=()):
+            self.calls = []
+            self.fail_once_tools = set(fail_once_tools)
+            self._failed = set()
+
+        def handles(self, tool):
+            return tool in ("app_open", "list_windows", "mouse_click", "open_editor_file")
+
+        def tool_schemas(self, names=None):
+            return [LOCAL_SCHEMAS["app_open"], LOCAL_SCHEMAS["list_windows"], LOCAL_SCHEMAS["mouse_click"], open_editor_schema]
+
+        def inspect(self, ref):
+            return {"hwnd": 1, "title": "Notepad", "process": "notepad.exe"}, ToolOutcome(True, "ok", {})
+
+        def inspect_click(self, args):
+            return {"hwnd": 1, "pid": 100, "title": "Desktop", "process": "explorer.exe"}, ToolOutcome(True, "ok", {})
+
+        def call(self, action):
+            self.calls.append((action.tool, dict(action.args)))
+            if action.tool in self.fail_once_tools and action.tool not in self._failed:
+                self._failed.add(action.tool)
+                return ToolOutcome(
+                    False,
+                    "Error executing tool open_editor_file: 'notepad.exe' is an app, not a file. To start an app, use app_open.",
+                    {},
+                    "wrong_tool",
+                )
+            if action.tool == "app_open":
+                return ToolOutcome(
+                    True,
+                    f"Opened {action.args['app']}.",
+                    {"app": action.args["app"], "verified": True, "window_ready": True, "hwnd": 123, "pid": 456},
+                )
+            return ToolOutcome(True, "ok", {"windows": [], "count": 0})
+
+    # 1. Pure app-launch / app-typing goals omit open_editor_file while keeping app_open.
+    for goal in ("Open Notepad.", "Launch Calculator", "Start Paint", "Open Notepad and type Hello Nikki."):
+        desk = _MixedDesktop()
+        runner = TaskRunner(
+            step_model=Script(finish("ok")),
+            adapters={"windows": desk},
+            store=env.store,
+            broker=env.broker,
+            policy_loader=lambda: AgentPolicy(desktop_needs_approval=False),
+            max_steps=4,
+        )
+        runner.goal = goal
+        names = {s["function"]["name"] for s in runner._tools("apps")}
+        assert "app_open" in names
+        assert "open_editor_file" not in names, f"{goal!r} should omit open_editor_file"
+
+    # 2. File/code goals KEEP open_editor_file.
+    for goal in ("Open main.py in my editor", "Open the config file notes.txt"):
+        desk = _MixedDesktop()
+        runner = TaskRunner(
+            step_model=Script(finish("ok")),
+            adapters={"windows": desk},
+            store=env.store,
+            broker=env.broker,
+            policy_loader=lambda: AgentPolicy(desktop_needs_approval=False),
+            max_steps=4,
+        )
+        runner.goal = goal
+        names = {s["function"]["name"] for s in runner._tools("apps")}
+        assert "open_editor_file" in names, f"{goal!r} must keep open_editor_file"
+
+    # 3. On a wrong-tool failure with 'use app_open', NO mouse_click fallback hint is injected
+    #    and an actionable redirect message lets the model recover to app_open.
+    desk_rec = _MixedDesktop(fail_once_tools=("open_editor_file",))
+    script_rec = Script(
+        call("open_editor_file", file_path="notepad.exe"),
+        call("app_open", app="Notepad"),
+        finish("Opened Notepad."),
+    )
+    runner_rec = TaskRunner(
+        step_model=script_rec,
+        adapters={"windows": desk_rec},
+        store=env.store,
+        broker=env.broker,
+        policy_loader=lambda: AgentPolicy(desktop_needs_approval=False),
+        max_steps=5,
+    )
+    runner_rec.start("Open main.py and Notepad")  # forces dev/file intent so open_editor_file is offered
+    assert runner_rec.join(5)
+    step2_prompt = script_rec.messages[1][1]["content"]
+    assert "mouse_click(" not in step2_prompt
+    assert "use app_open" in step2_prompt.lower() or "call app_open" in step2_prompt.lower()
+    assert ("app_open", {"app": "Notepad"}) in desk_rec.calls
+    assert not any(t == "mouse_click" for t, _ in desk_rec.calls)
+
+
+def test_identical_failed_tool_call_is_blocked_before_third_attempt(env):
+    desk = FakeDesktop()
+    desk.controls = [{"name": "File"}, {"name": "Edit"}]
+    desk.fail_tools = {"app_click"}
+    script = Script(
+        call("app_click", window="CustomApp", control="MissingBtn"),
+        call("app_click", window="CustomApp", control="MissingBtn"),
+        call("app_click", window="CustomApp", control="MissingBtn"),
+    )
+    runner = TaskRunner(
+        step_model=script,
+        adapters={"windows": desk},
+        store=env.store,
+        broker=env.broker,
+        policy_loader=lambda: AgentPolicy(desktop_needs_approval=False),
+        max_steps=6,
+    )
+    runner.start("click MissingBtn in CustomApp")
+    assert runner.join(5)
+    assert runner.view()["status"] == "failed"
+    assert len([t for t, _ in desk.calls if t == "app_click"]) <= 2
+
+
+@pytest.mark.parametrize("goal,offered", [
+    ("open Notepad and type hello", False),
+    ("find a cheap flight on the web", False),
+    ("rename the files in Downloads", False),
+    ("show me where the save button is", True),
+    ("how do I change the font in Word", True),
+])
+@pytest.mark.parametrize("domain", ["apps", "web", "general", "files"])
+def test_overlays_are_offered_only_when_guidance_was_asked_for(monkeypatch, goal, offered, domain):
+    from types import SimpleNamespace
+
+    from nikki.agent import task_runner
+
+    monkeypatch.setattr(task_runner, "_overlay_enabled", lambda: True)
+    runner = SimpleNamespace(adapters={"overlay": object()}, goal=goal)
+    assert task_runner.TaskRunner._should_offer_overlay(runner, domain) is offered

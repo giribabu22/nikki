@@ -23,8 +23,8 @@ def test_play_media_skill_routes_youtube_and_yt_music(monkeypatch, network_looku
     from nikki.automation import web_actions
 
     called = []
-    monkeypatch.setattr(web_actions, "play_song", lambda b, q: called.append(("ytm", q)))
-    monkeypatch.setattr(web_actions, "open_youtube_search", lambda b, q: called.append(("yt", q)))
+    monkeypatch.setattr(web_actions, "play_song", lambda q: called.append(("ytm", q)))
+    monkeypatch.setattr(web_actions, "open_youtube_search", lambda q: called.append(("yt", q)))
 
     ok1, _, spoke1 = play_media.run("youtube music", "believer")
     ok2, _, spoke2 = play_media.run("youtube", "believer")

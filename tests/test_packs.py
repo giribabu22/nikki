@@ -87,16 +87,6 @@ def test_gestures_needs_the_camera_pack_first(monkeypatch):
     assert packs.missing("gestures") == ["gestures"]
 
 
-def test_ensure_raises_a_readable_error_when_the_download_fails(monkeypatch):
-    monkeypatch.setattr(packs, "installed", lambda name: False)
-    monkeypatch.setattr(packs, "download_mb", lambda name: 43)
-    monkeypatch.setattr(packs, "install", lambda name: (False, "Browser control couldn't be downloaded: offline"))
-    notes = []
-    with pytest.raises(RuntimeError, match="offline"):
-        packs.ensure("browser", lambda title, text: notes.append(title))
-    assert notes == ["Getting Browser control", "Browser control"]
-
-
 def test_ui_offer_runs_now_when_installed_and_asks_otherwise(monkeypatch):
     from nikki.ui import ui_packs
 

@@ -37,7 +37,7 @@ def test_every_high_intent_requires_voice_confirmation(state):
 def test_wipe_requires_its_own_yes_once(state, source):
     commands.handle("forget everything about me", None, state, source=source)
     pending = state.threads.active()
-    assert "delete all" in pending.question and pending.context["source"] == source
+    assert "delete everything" in pending.question and pending.context["source"] == source
     stores = [state.semantic_memory, state.episodic_memory, state.relationship_memory,
               state.memory, state.journal, commands.history]
     for store in stores:

@@ -3,7 +3,8 @@ from __future__ import annotations
 import re
 from unittest.mock import MagicMock
 
-from PySide6.QtWidgets import QAbstractButton, QApplication, QFrame, QGroupBox
+from PySide6.QtCore import QEvent, QObject
+from PySide6.QtWidgets import QAbstractButton, QApplication, QFrame, QGroupBox, QWidget
 
 from nikki.core import permissions
 from nikki.core.bus import EventBus
@@ -59,3 +60,36 @@ def test_devices_tab_offers_a_speaker_choice(monkeypatch):
 def test_permission_titles_are_plain_words():
     for meta in permissions.PERMISSION_METADATA.values():
         assert "&" not in meta["title"]
+
+
+def test_opening_all_tabs_does_not_flash_unparented_windows():
+    app = QApplication.instance() or QApplication([])
+    flashes: list[tuple[str, str]] = []
+
+    class _ShowSpy(QObject):
+        def eventFilter(self, obj, event):
+            if (
+                isinstance(obj, QWidget)
+                and not isinstance(obj, NikkiAppWindow)
+                and obj.isWindow()
+                and event.type() == QEvent.Show
+            ):
+                flashes.append((type(obj).__name__, obj.objectName()))
+            return False
+
+    spy = _ShowSpy(app)
+    app.installEventFilter(spy)
+    win = None
+    try:
+        win = _window()
+        win.show()
+        app.processEvents()
+        for i in range(win.tabs.count()):
+            win.tabs.setCurrentIndex(i)
+            app.processEvents()
+        assert flashes == []
+    finally:
+        app.removeEventFilter(spy)
+        if win is not None:
+            win.close()
+            win.deleteLater()

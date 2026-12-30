@@ -9,7 +9,6 @@ import pytest
 
 from nikki.ai.threads import ThreadStore
 from nikki.automation import commands, ui_automation, ui_intents
-from nikki.automation.ui_automation import UIResult
 from nikki.core.intents import REGISTRY, ActionResult, Intent, IntentRegistry, Risk
 from nikki.interaction import tts
 from nikki.perception import win32_windows
@@ -17,7 +16,6 @@ from nikki.perception.win32_windows import WindowInfo
 
 NOTEPAD = WindowInfo(101, "*card pin 1234 - Notepad", "notepad.exe", 4242, "Notepad", False)
 PAINT = WindowInfo(102, "untitled - Paint", "mspaint.exe", 4243, "MSPaintApp", False)
-REAL_CLICK = ui_automation.click_control
 
 
 class _Bus:
@@ -37,9 +35,9 @@ class _Journal:
 
 
 @pytest.fixture
-def desk(monkeypatch):
-    """Feature on, a Notepad and a Paint window open, speech captured, and the
-    four ui_automation actions replaced by recorders."""
+def desk(monkeypatch, engine):
+    """Feature on, a Notepad and a Paint window open, speech captured, and a
+    recording stand-in for the Rust engine."""
     monkeypatch.setenv("NIKKI_UI_AUTOMATION", "true")
     monkeypatch.delenv("NIKKI_UI_APPS", raising=False)
     monkeypatch.setattr(ui_automation, "available", lambda: True)
@@ -49,34 +47,19 @@ def desk(monkeypatch):
     monkeypatch.setattr(win32_windows, "window_info", lambda hwnd: live.get(hwnd))
     spoken = []
     monkeypatch.setattr(tts, "say", lambda text, **_kw: spoken.append(text))
-    calls = []
-
-    def recorder(name, result):
-        def fake(*args, **kwargs):
-            calls.append((name, args, kwargs))
-            return result
-        return fake
-
-    control = {"name": "Save", "control_type": "MenuItem"}
-    monkeypatch.setattr(ui_automation, "click_control",
-                        recorder("click", UIResult(True, "Clicked Save.", True, {"control": control})))
-    monkeypatch.setattr(ui_automation, "type_into_control",
-                        recorder("type", UIResult(True, "Typed it into Text editor.", True,
-                                                  {"control": {"name": "Text editor", "control_type": "Document"},
-                                                   "chars": 11})))
-    monkeypatch.setattr(ui_automation, "read_control",
-                        recorder("read", UIResult(True, "Read Text editor.", True, {"value": "buy milk"})))
-    monkeypatch.setattr(ui_automation, "list_controls", recorder("list", UIResult(True, "", True, {"controls": [
-        {"name": "card pin 1234. Modified.", "control_type": "TabItem"},
-        {"name": "File", "control_type": "MenuItem"},
-        {"name": "Edit", "control_type": "MenuItem"},
-        {"name": "Settings", "control_type": "Button"},
-    ], "truncated": False})))
+    engine.result.update(
+        click_control={"control": "Save"}, type_into={"control": "Text editor"},
+        observe=SimpleNamespace(window=NOTEPAD.title, elements=[
+            {"name": "card pin 1234. Modified.", "role": "TabItem"}, {"name": "File", "role": "MenuItem"},
+            {"name": "Edit", "role": "MenuItem"}, {"name": "Settings", "role": "Button"},
+        ]),
+    )
     bus = _Bus()
     thread_store = ThreadStore()
+    monkeypatch.setattr("nikki.core.permissions.is_granted", lambda _key: True)
     thread_store.attach_bus(bus)
     state = SimpleNamespace(bus=bus, threads=thread_store, muted=False, journal=_Journal())
-    return SimpleNamespace(state=state, spoken=spoken, calls=calls, bus=bus, live=live)
+    return SimpleNamespace(state=state, spoken=spoken, calls=engine.calls, engine=engine, bus=bus, live=live)
 
 
 def _say(desk, text):
@@ -134,10 +117,8 @@ def test_click_by_voice_asks_first_then_clicks_on_yes(desk):
     assert desk.calls == []
     assert desk.spoken[-1] == "Should I click save in Notepad?"
     _say(desk, "yes")
-    assert [c[0] for c in desk.calls] == ["click"]
-    _name, args, kwargs = desk.calls[0]
-    assert args[0] == NOTEPAD and args[1] == "save" and kwargs["allow_destructive"] is False
-    assert desk.spoken[-1] == "Clicked Save."
+    assert desk.calls == [("click_control", (str(NOTEPAD.hwnd), "save"), {})]
+    assert desk.spoken[-1] == "Clicked Save in Notepad."
     done = [p for e, p in desk.bus.events if e == "action_done"]
     assert done and done[-1]["intent"] == "ui_click" and done[-1]["detail"] == "Save in Notepad"
 
@@ -148,11 +129,11 @@ def test_click_cancelled_by_no_never_clicks(desk):
     assert desk.calls == []
 
 
-def test_destructive_click_warns_and_allows_only_what_was_said(desk):
+def test_destructive_click_warns_and_clicks_only_what_was_said(desk):
     _say(desk, "click close tab in notepad")
     assert desk.spoken[-1] == "Should I click close tab in Notepad? That one might not be undoable."
     _say(desk, "yes")
-    assert desk.calls[0][2]["allow_destructive"] is True
+    assert [c[1][1] for c in desk.calls] == ["close tab"]
 
 
 def test_type_asks_with_the_text_and_keeps_its_case(desk):
@@ -160,7 +141,7 @@ def test_type_asks_with_the_text_and_keeps_its_case(desk):
     assert desk.spoken[-1] == 'Should I type "Hello World" into Notepad?'
     _say(desk, "yes")
     _name, args, kwargs = desk.calls[0]
-    assert args[1:] == (None, "Hello World") and kwargs["replace"] is False
+    assert args[1:] == ("", "Hello World") and kwargs["replace"] is False
 
 
 def test_replace_says_so_in_the_question(desk):
@@ -181,15 +162,15 @@ def test_audit_trail_records_length_not_text(desk):
 
 def test_list_runs_without_asking_and_never_speaks_notepad_tab_names(desk):
     _say(desk, "what can I click in notepad")
-    assert [c[0] for c in desk.calls] == ["list"]
+    assert [c[0] for c in desk.calls] == ["observe"]
     assert desk.spoken[-1] == "I can see 4 things in Notepad, like Settings, File, Edit."
     assert "card pin" not in desk.spoken[-1]
 
 
-def test_read_speaks_the_value(desk):
+def test_a_field_is_never_read_aloud(desk):
     _say(desk, "read what's in notepad")
-    assert desk.calls[0][1][1] is None
-    assert desk.spoken[-1] == "Notepad says: buy milk"
+    assert desk.calls == []
+    assert "private" in desk.spoken[-1]
 
 
 def test_feature_off_explains_instead_of_asking(desk, monkeypatch):
@@ -200,8 +181,7 @@ def test_feature_off_explains_instead_of_asking(desk, monkeypatch):
     assert desk.state.threads.active() is None
 
 
-def test_unlisted_app_is_refused_without_a_question(desk, monkeypatch):
-    monkeypatch.setattr(ui_automation, "click_control", REAL_CLICK)
+def test_unlisted_app_is_refused_without_a_question(desk):
     _say(desk, "click brush in paint")
     assert "not set up to work inside Mspaint" in desk.spoken[-1]
     assert desk.state.threads.active() is None
@@ -254,29 +234,13 @@ def test_failing_confirm_prompt_still_asks(desk, reviewed_registry):
     assert res.intent == "CONFIRM_REQUIRED" and ran == []
 
 
-REAL_SAY = tts.say
 
 
-def test_read_aloud_value_never_enters_conversation_history(desk, monkeypatch):
-    monkeypatch.setattr(tts, "say", REAL_SAY)
-    recorded = []
-    listener = lambda text, mood=None, priority=None: recorded.append(text)
-    tts.add_said_listener(listener)
-    try:
-        _say(desk, "read what's in notepad")
-    finally:
-        tts.remove_said_listener(listener)
-    assert tts.last_said == "Notepad says: buy milk"
-    assert recorded == ["(read the text in Notepad aloud)"]
-
-
-def test_unverified_click_is_not_reported_as_success(desk, monkeypatch):
-    monkeypatch.setattr(ui_automation, "click_control", lambda *a, **k: UIResult(
-        True, "I clicked Save, but I couldn't see anything change.", False,
-        {"control": {"name": "Save", "control_type": "Button"}}))
+def test_unverified_click_is_not_reported_as_success(desk):
+    desk.engine.result["click_control"] = {"control": "Save", "verified": False}
     _say(desk, "click save in notepad")
     _say(desk, "yes")
-    assert desk.spoken[-1] == "I clicked Save, but I couldn't see anything change."
+    assert desk.spoken[-1] == "I clicked Save in Notepad, but I couldn't confirm it worked."
     assert not [p for e, p in desk.bus.events if e == "action_done"]
     _kind, _summary, data = desk.state.journal.entries[-1]
     assert data["ok"] is True and data["verified"] is False
@@ -307,13 +271,13 @@ def test_question_says_which_window_when_several_are_open(desk, monkeypatch):
     _say(desk, "click save in notepad")
     assert desk.spoken[-1] == "Should I click save in the Notepad window in front?"
     _say(desk, "yes")
-    assert desk.calls[0][1][0] == NOTEPAD
+    assert desk.calls[0][1][0] == str(NOTEPAD.hwnd)
 
 
 def test_nod_confirms_a_ui_action_like_a_spoken_yes(desk):
     _say(desk, "click save in notepad")
     REGISTRY.get("CONFIRM").handler(desk.state, "")
-    assert [c[0] for c in desk.calls] == ["click"]
+    assert [c[0] for c in desk.calls] == ["click_control"]
 
 
 def test_shake_cancels_a_ui_action(desk):
@@ -326,14 +290,12 @@ def test_spoken_listing_leaves_out_the_folder_path_and_title(desk, monkeypatch):
     explorer = WindowInfo(110, "Taxes 2026 - File Explorer", "explorer.exe", 4260, "CabinetWClass", False)
     monkeypatch.setattr(win32_windows, "find_windows", lambda q: [explorer] if "explorer" in q.lower() else [])
     desk.live[explorer.hwnd] = explorer
-    crumb = "FileExplorerExtensions.BreadcrumbBarItemControl"
-    monkeypatch.setattr(ui_automation, "list_controls", lambda *a, **k: UIResult(True, "", True, {
-        "window": explorer.title, "truncated": False, "controls": [
-            {"name": "prem", "control_type": "SplitButton", "class_name": crumb},
-            {"name": "Taxes 2026", "control_type": "SplitButton", "class_name": crumb},
-            {"name": 'Refresh "Taxes 2026" (F5)', "control_type": "Button"},
-            {"name": "Back", "control_type": "Button"},
-        ]}))
+    desk.engine.result["observe"] = SimpleNamespace(window=explorer.title, elements=[
+        {"name": "prem", "role": "ctrl"},
+        {"name": "Taxes 2026", "role": "ctrl"},
+        {"name": 'Refresh "Taxes 2026" (F5)', "role": "btn"},
+        {"name": "Back", "role": "btn"},
+    ])
     _say(desk, "what can I click in file explorer")
     assert "prem" not in desk.spoken[-1] and "Taxes" not in desk.spoken[-1]
     assert "Back" in desk.spoken[-1]

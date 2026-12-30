@@ -50,3 +50,60 @@ listed in `requirements.txt` for local source installs, while the public
 Windows build (`packaging/nikki.spec`) explicitly excludes `phonemizer` and
 `espeakng_loader` so the distributed installer remains under MIT terms.
 Without them installed, Nikki automatically falls back to Windows' built-in voice.
+
+## Native computer-control sidecar (`native/nikki-ctl`)
+
+- `native/Cargo.toml` is a clean-room, MIT-licensed Nikki-owned Rust workspace
+  consisting of five workspace crates (`nikki-ctl`, `nikki-uia`,
+  `nikki-desktop`, `nikki-browser`, and `nikki-vision`). It links **zero**
+  BUADive crates and **zero** `arboard`/`tiny-skia`/`fontdue`/`rune`
+  dependencies.
+  - Design-reference note: architectural concepts for Windows UIA/desktop
+    control were informed by prior comparison against `AliSharjeell/BUADive`
+    (MIT; no upstream crates or source files are bundled here). Some data
+    structures and the change-detection frame layout closely follow that
+    project, so its licence is reproduced here:
+
+    ```text
+    MIT License
+
+    Copyright (c) 2026 Ali Sharjeel
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+    ```
+- **Transitive Windows Cargo dependencies (51 unique reachable packages:
+  46 external + 5 workspace `nikki-*`, verified via
+  `cargo tree --manifest-path native/Cargo.toml --target x86_64-pc-windows-msvc -e normal,build`,
+  all permissive):**
+  - 40 `MIT` / `MIT OR Apache-2.0` / `Apache-2.0 OR MIT` (9 `MIT`, 29 `MIT OR Apache-2.0`,
+    2 `Apache-2.0 OR MIT`; includes the 5 Nikki workspace crates)
+  - 8 `MIT`/`Apache-2.0`/`Zlib`/`0BSD`/`Unlicense` disjunctive crates
+    (`adler2@2.0.1`, `bytemuck@1.25.2`, `byteorder-lite@0.1.0`,
+    `memchr@2.8.4`, `miniz_oxide@0.8.9`, `miniz_oxide@0.9.1`,
+    `zune-core@0.5.6`, `zune-jpeg@0.5.19`)
+  - 2 `BSD-3-Clause OR Apache-2.0` crates (`moxcms@0.8.2`, `pxfm@0.2.5`, via `image`)
+  - 1 `(MIT OR Apache-2.0) AND Unicode-3.0` crate (`unicode-ident@1.0.27`, build-time
+    proc-macro dependency)
+- **Bundling:** On Windows, `packaging/nikki.spec` and `packaging/nikki_slim.spec`
+  always include `nikki-ctl.exe`, because it is Nikki's only desktop and browser
+  engine there; a build stops when the binary is missing.
+  For public releases, retain the required
+  permissive crate notices (e.g. chosen `BSD-3-Clause` or `Apache-2.0` text for
+  `moxcms`/`pxfm`, `Unicode-3.0` for `unicode-ident`, and `MIT`/`Apache-2.0`
+  notices) and complete binary signing.

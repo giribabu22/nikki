@@ -18,7 +18,7 @@ from pathlib import Path
 from nikki.core.config import DATA_DIR
 from nikki.core.save import load_json, save_json_atomic
 from nikki.ai.session_journal import day_summary, _entries_for_day
-from nikki.mind import activity
+from nikki.mind import activity, forgetting
 
 DIGEST_DIR = DATA_DIR / "digests"
 
@@ -118,13 +118,16 @@ class DigestStore:
         for day in (today - timedelta(days=1), today):
             if day != today and self.load(day) is not None:
                 continue
+            seen = forgetting.epoch()
             digest = build_digest(journal, day, now, include_activity=include_activity)
             if digest is None:
                 continue
             previous = self.load(day)
             if previous:
                 digest["accomplishments"] = previous.get("accomplishments", [])
-            self.save(digest)
+            with forgetting.unless_forgotten(seen) as still_wanted:
+                if still_wanted:
+                    self.save(digest)
 
     def add_accomplishment(self, text: str, now: float | None = None) -> bool:
         """Record something the user told her they finished, on today's digest

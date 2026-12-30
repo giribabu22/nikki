@@ -1779,6 +1779,10 @@ class AIPlanner:
         active = store.active()
         if active is None or active.kind != target_kind:
             return
+        if active.context.get("approval_id"):
+            if remaining:
+                self._say("After you answer, ask me again for the rest.")
+            return
         existing = list(active.context.get("remaining_steps") or active.context.get("plan_steps") or [])
         serialized = existing + [s.to_dict() for s in remaining]
         updates: dict[str, Any] = {}
@@ -1858,6 +1862,9 @@ class AIPlanner:
         ]
         offered_tools = tool_definitions(user_prompt)
         allowed_names = {t["function"]["name"] for t in offered_tools}
+        from nikki.core.mcp.security.sanitizer import note_tool_names
+
+        note_tool_names(allowed_names)
         step_tokens = 300 if llm.response_length_mode() == "detailed" else 180
         seen_calls: dict[tuple[str, str], ActionResult] = {}
         paused_intent: str | None = None

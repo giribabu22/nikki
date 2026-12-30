@@ -145,6 +145,7 @@ def mediapipe_installed() -> bool:
 
 
 from nikki.interaction.system_control import pyautogui
+from nikki.perception import os_pointer
 
 from nikki.core import debug_log, power
 from nikki.core.config import GESTURE_CURSOR_SPEED, GESTURE_DEADZONE_DEG
@@ -351,49 +352,45 @@ def _without_failsafe(action, *args) -> None:
 
 
 class _OsMouse:
-    """The real cursor, buttons and keys, via pyautogui -- what
+    """The real cursor, buttons and keys, via os_pointer -- what
     GestureController drives unless it's handed a stand-in with the same
     methods (tests, the dry-run diagnostics overlay)."""
 
     def move_by(self, dx: int, dy: int) -> None:
-        x, y = pyautogui.position()
-        pyautogui.moveTo(
+        x, y = os_pointer.position()
+        os_pointer.move_to(
             _clamp(x + dx, _EDGE_MARGIN_PX, _SCREEN_W - _EDGE_MARGIN_PX),
             _clamp(y + dy, _EDGE_MARGIN_PX, _SCREEN_H - _EDGE_MARGIN_PX),
         )
 
     def position(self) -> tuple[int, int]:
-        x, y = pyautogui.position()
-        return int(x), int(y)
+        return os_pointer.position()
 
     def move_to(self, x: int, y: int) -> None:
         """M7: jump to where you looked, inside the same edge margin move_by
         keeps (pyautogui's corner fail-safe stays reachable only by hand)."""
-        pyautogui.moveTo(
+        os_pointer.move_to(
             _clamp(x, _EDGE_MARGIN_PX, _SCREEN_W - _EDGE_MARGIN_PX),
             _clamp(y, _EDGE_MARGIN_PX, _SCREEN_H - _EDGE_MARGIN_PX),
         )
 
     def press(self) -> None:
-        pyautogui.mouseDown()
+        os_pointer.press()
 
     def release(self) -> None:
-        _without_failsafe(pyautogui.mouseUp)
+        os_pointer.release()
 
     def right_click(self) -> None:
-        pyautogui.click(button="right")
+        os_pointer.right_click()
 
     def double_click(self) -> None:
-        pyautogui.doubleClick()
+        os_pointer.double_click()
 
     def scroll(self, units: int) -> None:
-        pyautogui.scroll(units)
+        os_pointer.scroll(units)
 
     def hold_ctrl(self, held: bool) -> None:
-        if held:
-            pyautogui.keyDown("ctrl")
-        else:
-            _without_failsafe(pyautogui.keyUp, "ctrl")
+        os_pointer.hold_ctrl(held)
 
 
 class _Point(NamedTuple):
@@ -1036,7 +1033,7 @@ class GestureController:
             return None if self._last_frame is None else self._last_frame.copy()
 
     def attach_bus(self, bus: "EventBus") -> None:
-        """Called once at startup (see bubble.py's BrowserWorker.__init__, same
+        """Called once at startup (see bubble.py's CommandWorker.__init__, same
         place state.bus is attached) so _run can publish "hand_frame" without
         this module needing a bus at construction time -- GestureController
         is built in NikkiState.__init__, before the bus exists."""

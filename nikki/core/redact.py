@@ -119,6 +119,19 @@ def redact_sensitive(text: str) -> str:
     return _SENSITIVE_PHRASE_RE.sub(lambda m: f"{m.group(1)}{REDACTED_SENSITIVE}", out)
 
 
+def redact_sensitive_values(value):
+    if isinstance(value, str):
+        return redact_sensitive(value)
+    if isinstance(value, dict):
+        return {
+            k: (REDACTED_SENSITIVE if isinstance(v, str) and v and is_secret_name(str(k)) else redact_sensitive_values(v))
+            for k, v in value.items()
+        }
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [redact_sensitive_values(v) for v in value]
+    return value
+
+
 def is_secret_name(name: str) -> bool:
     upper = str(name).upper()
     if upper in KNOWN_SECRET_NAMES:

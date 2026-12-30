@@ -276,12 +276,15 @@ def _build_index() -> dict[str, IndexTarget]:
     index.update(_discover_start_apps())
     index.update(_discover_app_paths())
     for base in _START_MENU_DIRS:
-        if not base.exists():
+        try:
+            if not base.exists():
+                continue
+            for shortcut in base.rglob("*.url"):
+                index[shortcut.stem.lower()] = shortcut
+            for shortcut in base.rglob("*.lnk"):
+                index[shortcut.stem.lower()] = shortcut
+        except OSError:
             continue
-        for shortcut in base.rglob("*.url"):
-            index[shortcut.stem.lower()] = shortcut
-        for shortcut in base.rglob("*.lnk"):
-            index[shortcut.stem.lower()] = shortcut
     return index
 
 

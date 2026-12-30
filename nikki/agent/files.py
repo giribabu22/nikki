@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-from nikki.agent.browser_session import EXECUTABLE_EXTS, AgentError, downloads_dir, safe_filename, unique_path
+from nikki.agent.agent_common import EXECUTABLE_EXTS, AgentError, downloads_dir, safe_filename, unique_path
 
 MOVE_FOLDERS = ("Documents", "Desktop", "Pictures", "Music", "Videos", "Downloads")
 DEFAULT_ALLOWED_FOLDERS = ("Downloads", "Documents", "Desktop")
@@ -133,6 +133,32 @@ def _record_undo(kind: str, **fields: Any) -> str:
 def undo_history() -> list[dict]:
     with _UNDO_LOCK:
         return list(_load_undo())
+
+
+def _undo_text(entry: dict) -> str:
+    words = [str(v) for k, v in entry.items() if k != "prior_b64"]
+    if entry.get("prior_b64"):
+        words.append(base64.b64decode(str(entry["prior_b64"])).decode("utf-8", "ignore"))
+    return " ".join(words).lower()
+
+
+def forget_undo(term: Optional[str] = None, since: Optional[float] = None) -> int:
+    from nikki.core.save import save_json_atomic
+
+    needle = None if term is None else term.strip().lower()
+    if needle == "":
+        return 0
+    path = _undo_log_path()
+    with _UNDO_LOCK:
+        entries = _load_undo()
+        kept = [e for e in entries if (since is not None and float(e.get("ts") or 0.0) < since)
+                or (needle is not None and needle not in _undo_text(e))]
+        if kept:
+            if len(kept) != len(entries):
+                save_json_atomic(path, kept, strict=True)
+        else:
+            path.unlink(missing_ok=True)
+    return len(entries) - len(kept)
 
 
 _HARD_NEVER_FOLDERS = frozenset({"windows", "program files", "program files (x86)", "programdata", ".ssh", ".gnupg"})

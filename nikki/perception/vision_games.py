@@ -6,7 +6,7 @@ instead of tracking fingertip position for cursor movement.
 classify_hand() is pure (a plain function over MediaPipe's 21-point hand
 landmark list) so it's unit-testable without a camera; read_gesture()/
 watch_for_gesture() are the only camera-touching bits, run inline on
-whichever thread calls them (the BrowserWorker worker thread, during a game
+whichever thread calls them (the CommandWorker worker thread, during a game
 turn -- blocking there is fine, exactly like stt.listen() already does for
 every other game).
 """

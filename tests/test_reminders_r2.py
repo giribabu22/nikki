@@ -32,7 +32,7 @@ from nikki.companion.reminders import (
 )
 from nikki.core.db import Database
 from nikki.interaction import tts
-from nikki.ui.bubble import BrowserWorker
+from nikki.ui.bubble import CommandWorker
 from nikki.ui.ui_agenda import AgendaMixin
 from nikki.ui.ui_speech import SpeechMixin
 
@@ -894,11 +894,11 @@ def test_startup_missed_reminders_support_done_and_later(env):
     env.state.agenda = agenda
     worker = SimpleNamespace(
         state=env.state,
-        _propose_missed_reminders=lambda items: BrowserWorker._propose_missed_reminders(
+        _propose_missed_reminders=lambda items: CommandWorker._propose_missed_reminders(
             SimpleNamespace(state=env.state), items
         ),
     )
-    BrowserWorker._recover_reminders_on_startup(worker)
+    CommandWorker._recover_reminders_on_startup(worker)
 
     # Missed reminders are NOT proposed as ordinary due reminders
     proposals = agenda.pending(now=_Frozen.current.timestamp())
@@ -949,7 +949,7 @@ def _noop(*_a, **_k):
 
 
 def _make_runtime_rig(monkeypatch, db, tmp_path):
-    """Real BrowserWorker + AgendaMixin/SpeechMixin host + ReminderStore + ThreadStore."""
+    """Real CommandWorker + AgendaMixin/SpeechMixin host + ReminderStore + ThreadStore."""
     from nikki.ai.agenda import Availability
     from nikki.companion import special_days
     from nikki.core.orchestrator import Trace
@@ -999,7 +999,7 @@ def _make_runtime_rig(monkeypatch, db, tmp_path):
         suppress_question_for=_noop,
     )
 
-    worker = BrowserWorker.__new__(BrowserWorker)
+    worker = CommandWorker.__new__(CommandWorker)
     worker._jobs = queue.Queue()
     worker._light_tick_lock = threading.Lock()
     worker._in_conversation = False
@@ -1108,7 +1108,7 @@ def test_r23_interrupted_active_playback_followed_by_clear_interrupt_never_deliv
         rig.host._run_agenda()
         assert playback_started.wait(timeout=5.0)
 
-        # Simulate BrowserWorker.submit_typed -> stop_speaking() + _run_job() -> clear_interrupt()
+        # Simulate CommandWorker.submit_typed -> stop_speaking() + _run_job() -> clear_interrupt()
         tts.stop_speaking(source="typed")
         tts.clear_interrupt()
 

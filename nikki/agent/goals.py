@@ -16,17 +16,23 @@ _WEB_MIXED_RE = re.compile(r"https?://|\b(?:download|website|web ?page|online|br
 _APP_NAMES = (
     r"(?:notepad|calculator|calc|paint|file explorer|explorer|vs ?code|visual studio code|"
     r"windows terminal|terminal|powershell|cmd|settings|snipping tool|word|excel|powerpoint|"
-    r"outlook|teams|spotify|task manager|window|(?:open|active|all|running)\s+windows|"
+    r"outlook|teams|spotify|task manager|window|(?:open|active|all|running|desktop)\s+windows|"
+    r"screen\s+(?:size|resolution|info)|display\s+(?:size|resolution)|monitors?|"
     r"desktop app|installed app|application|clipboard)"
 )
 _APP_VERBS = (
     r"(?:open|launch|start|focus|switch to|close|minimize|maximize|restore|snap|"
-    r"click|type|press|hotkey|shortcut|send keys|paste|copy|inspect|controls|read|list)"
+    r"click|type|press|hotkey|shortcut|send keys|paste|copy|inspect|controls|read|list|show|check|count|get)"
+)
+_INFO_QUESTION_RE = re.compile(
+    r"^\s*(?:how (?:to|do i|can i|would i)|what(?:'s| is| are) (?:a|an|the best|the shortcut)|"
+    r"why (?:does|is|do)|explain\b|tutorial\b)",
+    re.IGNORECASE,
 )
 _APP_TASK_RE = re.compile(
     rf"\b{_APP_VERBS}\b.*\b{_APP_NAMES}\b"
     rf"|\b{_APP_NAMES}\b.*\b(?:click|type|press|close|focus|snap|minimize|maximize|restore|controls|paste|hotkey|shortcut)\b"
-    rf"|\b(?:list|show)\s+(?:open\s+)?windows\b|\bclipboard\b",
+    rf"|\b(?:list|show|count)\s+(?:the\s+)?(?:currently\s+)?(?:open\s+)?(?:desktop\s+)?windows\b|\bclipboard\b",
     re.IGNORECASE,
 )
 _HYBRID_WEB_HINT_RE = re.compile(
@@ -107,14 +113,14 @@ def _try_file_goal(text: str) -> Optional[Goal]:
     return None
 
 
-def _classify_with_smol(text: str, classifier: Optional[Callable[[str], Optional[str]]] = None) -> str:
+def _classify_with_local_brain(text: str, classifier: Optional[Callable[[str], Optional[str]]] = None) -> str:
     if classifier is not None:
         verdict = (classifier(text) or "").strip().lower()
         return verdict if verdict in ("chat", "do", "ask") else "chat"
     try:
-        from nikki.ai import llm, smol_brain
+        from nikki.ai import llm, local_brain
 
-        if not smol_brain.ready():
+        if not local_brain.ready():
             return "chat"
         reply = llm.chat(
             [
@@ -170,7 +176,7 @@ def parse(
     if _META_CHAT_RE.search(raw):
         return Goal(domain="chat", kind="chat", raw=raw, text=cleaned, source="rule")
 
-    if _APP_TASK_RE.search(raw):
+    if _APP_TASK_RE.search(raw) and not _INFO_QUESTION_RE.search(raw):
         domain = "hybrid" if _WEB_MIXED_RE.search(raw) else "apps"
         return Goal(domain=domain, kind="task", raw=raw, text=cleaned, source="app_goal")
 
@@ -179,7 +185,7 @@ def parse(
         return Goal(domain=domain, kind="do", raw=raw, text=cleaned, source="rule")
 
     if allow_llm:
-        verdict = _classify_with_smol(raw, classifier=classifier)
+        verdict = _classify_with_local_brain(raw, classifier=classifier)
         if verdict == "do":
             return Goal(domain="general", kind="do", raw=raw, text=cleaned, source="classifier")
         if verdict == "ask":

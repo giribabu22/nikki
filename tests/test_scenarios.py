@@ -200,12 +200,16 @@ def test_scenario_f_break_suggestion_fires_once_per_interval_not_every_tick():
     assert len(published) == 3
 
 
-def test_scenario_f_break_suggested_waits_out_a_conversation():
+def test_scenario_f_break_suggested_waits_out_a_conversation(monkeypatch):
     """M2: the nudge is proposed to the agenda; the brain holds it while
     Nikki is mid-conversation (never interrupts) and says it -- with its
     yes/no question -- once she's free, instead of dropping it."""
     import time as _time
+    from datetime import datetime
 
+    real = _time.time
+    shift = datetime.now().replace(hour=12, minute=0).timestamp() - real()
+    monkeypatch.setattr(_time, "time", lambda: real() + shift)
     b = _bare_bubble()
     b.status = "speaking"
     b._on_break_suggested(minutes=180)

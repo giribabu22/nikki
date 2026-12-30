@@ -42,7 +42,7 @@ _SCHEMA_SOURCE = {
     "intent": "planner", "windows": "local", "files": "local", "shell": "local",
     "browser": "browser", "user_browser": "user_browser", "overlay": "overlay", "mcp": "mcp",
 }
-_INTERNAL = {"browser_close", "browser_inspect", "browser_status", "browser_save_state"}
+_OFFERED_WEB = {"browser_open", "browser_search", "browser_read"}
 
 _UNDO = {
     **dict.fromkeys(("move_file", "move_any", "copy_file", "rename_file", "write_file",
@@ -76,7 +76,7 @@ def _specs(adapter: str, rows: Iterable[tuple]) -> dict[str, ToolSpec]:
         if (not isinstance(cls, ActionClass) or not isinstance(risk, Risk)
                 or permission not in PERMISSIONS or not isinstance(cost, str) or not cost.strip()):
             raise ValueError(f"Invalid metadata for {name}")
-        schema = "" if name in _INTERNAL else f"{_SCHEMA_SOURCE[adapter]}:{name}"
+        schema = "" if adapter == "browser" and name not in _OFFERED_WEB else f"{_SCHEMA_SOURCE[adapter]}:{name}"
         verified_by_agent = adapter not in {"intent", "mcp"} and name != "browser_save_state"
         out[name] = ToolSpec(
             name, adapter, cls, permission, risk, cost, schema=schema,
@@ -159,14 +159,14 @@ _BROWSER = _specs("browser", [
     ("browser_inspect", R, "browser_agent", LOW),
     ("browser_fill", I, "browser_agent", LOW),
     ("browser_select", I, "browser_agent", LOW),
-    ("browser_upload", I, "browser_agent", LOW),
+    ("browser_upload", I, "browser_agent", LOW),        # policy-reserved stub; no open_browser runtime handler
     ("browser_click", C, "browser_agent", LOW),
     ("browser_click_at", C, "browser_agent", LOW),
     ("browser_double_click", C, "browser_agent", LOW),
     ("browser_right_click", C, "browser_agent", LOW),
-    ("browser_drag", I, "browser_agent", LOW),
+    ("browser_drag", I, "browser_agent", LOW),          # policy-reserved stub; no open_browser runtime handler
     ("browser_press", C, "browser_agent", LOW),
-    ("browser_download", C, "browser_agent", LOW),
+    ("browser_download", C, "browser_agent", LOW),      # policy-reserved stub; no open_browser runtime handler
     ("browser_close", N, "browser_agent", LOW),
     ("browser_scroll", N, "browser_agent", LOW),
     ("browser_hover", N, "browser_agent", LOW),
@@ -265,10 +265,13 @@ PHASE1_SPECS = _merge_specs(
         ("mouse_click", I, "win_control", MED),
         ("mouse_double_click", I, "win_control", MED),
         ("mouse_drag", I, "win_control", MED),
+        ("draw_strokes", I, "win_control", MED),
         ("mouse_scroll", I, "win_control", MED),
         ("mouse_move", I, "win_control", MED),
         ("mouse_right_click", I, "win_control", MED),
         ("mouse_triple_click", I, "win_control", MED),
+        ("paste_text", I, "win_control", LOW),
+        ("run_steps", I, "win_control", MED),
         ("app_scroll", I, "win_control", MED),
         ("app_wait", R, "win_control", LOW),
         ("screen_info", R, "win_control", LOW),
@@ -283,6 +286,23 @@ PHASE1_SPECS = _merge_specs(
 )
 
 _STATIC = _merge_specs(SPECS, PHASE1_SPECS)
+
+OFFICE_SPECS = _merge_specs(
+    _specs("files", [
+        ("excel_build_tsv", I, "personal_info", LOW),
+        ("excel_build_xlsx", C, "personal_info", MED),
+        ("word_build_docx", C, "personal_info", MED),
+        ("powerpoint_build_pptx", C, "personal_info", MED),
+    ]),
+    _specs("windows", [
+        ("explorer_plan_drop", C, "win_control", HIGH),
+    ]),
+)
+
+
+def office_specs() -> dict[str, ToolSpec]:
+    """Return Phase F Office and Explorer skill tool specs (opt-in registry extension)."""
+    return OFFICE_SPECS.copy()
 
 
 def all_specs() -> dict[str, ToolSpec]:
@@ -411,7 +431,7 @@ _INTENT_PERMISSIONS: dict[str, str] = {
         "MCP_BACKUP_FOLDER", "MCP_ORGANIZE_DOWNLOADS", "MONTHLY_REVIEW", "MORNING_BRIEFING", "MOVE_TASK",
         "NOTE_ADD", "PLAN_TODAY_NOW", "PREFERENCE_STATEMENT", "PROJECT_STATUS", "RECALL_ABOUT",
         "RECALL_PREFERENCE", "RECOMMEND_NEXT", "REFERENCE_CONTINUE_TASK", "REMEMBER_FACT", "REMIND_APP",
-        "REMIND_ONESHOT", "REMIND_RECURRING", "RESUME_SUGGESTIONS", "SET_BREAK_EVERY", "SET_PROJECT_PHASE",
+        "REMIND_ONESHOT", "REMIND_RECURRING", "RESUME_SUGGESTIONS", "SESSION_RECAP", "SET_BREAK_EVERY", "SET_PROJECT_PHASE",
         "SET_USER_GOAL", "SET_WORK_HOURS", "SHOW_DASHBOARD", "SNOOZE_REMINDER", "START_LEARNING",
         "SUGGESTED_TASKS", "SUGGESTION_REPORT", "TIMER_SET", "TIME_CHECK", "TODO_ADD", "TODO_DONE",
         "TOOK_BREAK", "TRACK_PROJECT", "UI_REPORT", "UNTRACK_PROJECT", "USER_GOALS_STATUS", "USER_PROJECTS",
@@ -422,7 +442,7 @@ _INTENT_PERMISSIONS: dict[str, str] = {
         "UI_LIST_CONTROLS", "UI_READ_CONTROL", "VISION_ANALYZE_SCREEN", "WHAT_CAN_WE_DO_HERE",
     ), "screen_inspection"),
     **dict.fromkeys((
-        "ACTIVE_FIND", "CREATE_PROJECT", "MCP_GIT_STATUS", "OPEN_APP", "OPEN_ROUTINE", "UI_TYPE_INTO",
+        "ACTIVE_FIND", "CREATE_PROJECT", "MCP_GIT_STATUS", "OPEN_AND_CONTINUE", "OPEN_APP", "OPEN_ROUTINE", "UI_TYPE_INTO",
         "WINDOW_FOCUS", "WINDOW_MAXIMIZE", "WINDOW_MINIMIZE", "WINDOW_RESTORE", "WINDOW_SNAP",
     ), "win_control"),
 }

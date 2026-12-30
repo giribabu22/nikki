@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from nikki.agent import apps
 from nikki.agent.adapters import WindowsAdapter
 from nikki.agent.policy import classify
 from nikki.agent.policy_file import AgentPolicy
@@ -9,16 +8,23 @@ from nikki.automation import active_context
 from nikki.core.intents import REGISTRY
 
 
-def test_clipboard_tools_read_and_write(monkeypatch):
-    import pyperclip
+def test_clipboard_tools_read_and_write():
+    from types import SimpleNamespace
+
+    from nikki.agent import drivers
 
     buf = {"text": "initial"}
-    monkeypatch.setattr(pyperclip, "paste", lambda: buf["text"])
-    monkeypatch.setattr(pyperclip, "copy", lambda s: buf.__setitem__("text", s))
+
+    def write(text):
+        buf["text"] = text
+        return {"length": len(text), "verified": True}
+
+    drivers.set_driver(SimpleNamespace(
+        name="rust", platform="Windows", available=True, client=SimpleNamespace(restart_epoch=0),
+        clipboard_read=lambda: {"text": buf["text"], "length": len(buf["text"]), "verified": True}, clipboard_write=write))
 
     r = WindowsAdapter().call(AgentAction("windows", "clipboard_read", {}))
     assert r.ok and r.data["text"] == "initial" and r.data["verified"]
-
     w = WindowsAdapter().call(AgentAction("windows", "clipboard_write", {"text": "copied text"}))
     assert w.ok and w.data["verified"] and buf["text"] == "copied text"
 

@@ -94,3 +94,126 @@ def test_confirmation_dialog_opens():
     dlg = InteractiveConfirmationDialog("Close Chrome?", "Nikki wants to close 3 windows.", {"tool": "close_window"})
     assert dlg.windowTitle() == "Close Chrome?"
     dlg.deleteLater()
+
+
+def _wheel_event(widget, delta_y: int = -120):
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+
+    pos = QPointF(widget.rect().center())
+    gpos = QPointF(widget.mapToGlobal(widget.rect().center()))
+    return QWheelEvent(
+        pos, gpos, QPoint(0, 0), QPoint(0, delta_y),
+        Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False,
+    )
+
+
+def test_wheel_scrolls_page_instead_of_closed_combo_or_unfocused_spinbox(monkeypatch):
+    from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QScrollArea, QSlider, QSpinBox, QWidget
+
+    app = _app()
+    guard1 = mat.install_wheel_guard(app)
+    guard2 = mat.install_wheel_guard(app)
+    assert guard1 is not None and guard1 is guard2
+
+    # Unthemed dialog with nested scroll area + material_native subtree.
+    dlg = QDialog()
+    dlg.resize(320, 180)
+    outer = QVBoxLayout(dlg)
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    body = QWidget()
+    body.setProperty("material_native", True)
+    body.setMinimumHeight(800)
+    lay = QVBoxLayout(body)
+    combo = QComboBox()
+    combo.addItems(["First", "Second", "Third"])
+    combo.setCurrentIndex(1)
+    editable_combo = QComboBox()
+    editable_combo.setEditable(True)
+    editable_combo.addItems(["Alpha", "Beta", "Gamma"])
+    editable_combo.setCurrentIndex(1)
+    spin = QSpinBox()
+    spin.setRange(0, 100)
+    spin.setValue(50)
+    dspin = QDoubleSpinBox()
+    dspin.setRange(0.0, 10.0)
+    dspin.setValue(5.0)
+    slider = QSlider()
+    slider.setRange(0, 100)
+    slider.setValue(50)
+    lay.addWidget(combo)
+    lay.addWidget(editable_combo)
+    lay.addWidget(spin)
+    lay.addWidget(dspin)
+    lay.addWidget(slider)
+    lay.addStretch()
+    scroll.setWidget(body)
+    outer.addWidget(scroll)
+    dlg.show()
+    app.processEvents()
+
+    # Closed combo (even when focused), editable combo line edit, unfocused spinboxes/slider ignore wheel.
+    dlg.activateWindow()
+    combo.setFocus()
+    app.processEvents()
+    ev = _wheel_event(combo, -120)
+    QApplication.sendEvent(combo, ev)
+    assert combo.currentIndex() == 1
+    assert not ev.isAccepted()
+    assert scroll.verticalScrollBar().value() > 0
+
+    ev_edit = _wheel_event(editable_combo.lineEdit(), -120)
+    QApplication.sendEvent(editable_combo.lineEdit(), ev_edit)
+    assert editable_combo.currentIndex() == 1
+    assert not ev_edit.isAccepted()
+
+    ev_spin = _wheel_event(spin, -120)
+    QApplication.sendEvent(spin, ev_spin)
+    assert spin.value() == 50
+    assert not ev_spin.isAccepted()
+
+    ev_dspin = _wheel_event(dspin, -120)
+    QApplication.sendEvent(dspin, ev_dspin)
+    assert dspin.value() == 5.0
+    assert not ev_dspin.isAccepted()
+
+    ev_slider = _wheel_event(slider, -120)
+    QApplication.sendEvent(slider, ev_slider)
+    assert slider.value() == 50
+    assert not ev_slider.isAccepted()
+
+    # Open combo popup allows wheel events through (both on combo and popup view).
+    with monkeypatch.context() as mp:
+        combo.showPopup()
+        app.processEvents()
+        if not combo.view().isVisible():
+            mp.setattr(combo.view(), "isVisible", lambda: True)
+        ev_open = _wheel_event(combo, -120)
+        QApplication.sendEvent(combo, ev_open)
+        assert ev_open.isAccepted()
+        ev_view = _wheel_event(combo.view().viewport(), -120)
+        QApplication.sendEvent(combo.view().viewport(), ev_view)
+        assert not mat._should_block_wheel(combo.view().viewport())
+        combo.hidePopup()
+
+    # Focused spinbox allows wheel events through.
+    dlg.activateWindow()
+    spin.setFocus()
+    app.processEvents()
+    ev_focused = _wheel_event(spin, 120)
+    QApplication.sendEvent(spin, ev_focused)
+    assert spin.value() > 50 or ev_focused.isAccepted()
+
+    # Verify material_native container inside themed window is still protected.
+    combo.setCurrentIndex(1)
+    scroll.verticalScrollBar().setValue(0)
+    mat.theme(dlg)
+    ev_themed = _wheel_event(combo, -120)
+    QApplication.sendEvent(combo, ev_themed)
+    assert combo.currentIndex() == 1
+    assert not ev_themed.isAccepted()
+    assert scroll.verticalScrollBar().value() > 0
+
+    dlg.close()
+    dlg.deleteLater()

@@ -11,7 +11,6 @@ from nikki.perception import desktop_scene, dpi
 
 def test_windows_snapshot_feeds_scaled_ocr_target_to_runner(monkeypatch):
     from nikki.agent import apps
-    from nikki.agent.adapters import WindowsAdapter
     from nikki.agent.task_runner import _extract_coordinates
     from nikki.perception import ocr
 
@@ -27,11 +26,10 @@ def test_windows_snapshot_feeds_scaled_ocr_target_to_runner(monkeypatch):
         "Save", [ocr.OcrBox("Save", 40, 25, 20, 10)],
     ))
 
-    outcome = WindowsAdapter().snapshot("Fixture")
+    scene = apps.app_snapshot("Fixture")
 
-    assert outcome.ok
-    assert outcome.data["active_window"]["hwnd"] == 42
-    assert _extract_coordinates(outcome.data, "", "Save") == [{"label": "Save", "x": 160, "y": 208}]
+    assert scene["active_window"]["hwnd"] == 42
+    assert _extract_coordinates(scene, "", "Save") == [{"label": "Save", "x": 160, "y": 208}]
 
 
 @pytest.mark.parametrize("tool,args,needs_approval", [

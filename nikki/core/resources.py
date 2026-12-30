@@ -24,6 +24,9 @@ LOW_RAM_GB = 8.5
 BALANCED_RAM_GB = 16.5
 PROFILES = ("low", "balanced", "high")
 GPU_FREE_NEEDED_MB = 5500
+TWO_MODELS_GPU_FREE_MB = 6500
+TWO_MODELS_FREE_RAM_GB = 8.0
+TWO_MODELS_CPU_FREE_RAM_GB = 12.0
 _ORIG_SUBPROCESS_RUN = subprocess.run
 
 _POLICY_TABLE: dict[str, dict[str, object]] = {
@@ -219,6 +222,17 @@ def _cached_gpu_memory_mb() -> tuple[int, int]:
     return detect_gpu_memory_mb()
 
 
+def loaded_model_limit(name: str, low_memory: bool, free_gb: float | None, vram_total_mb: int, vram_free_mb: int) -> int:
+    base = int(_POLICY_TABLE[name]["max_loaded_models"])
+    if low_memory or name == "low" or not free_gb:
+        return base
+    if vram_total_mb > 0:
+        roomy = vram_free_mb >= TWO_MODELS_GPU_FREE_MB and free_gb >= TWO_MODELS_FREE_RAM_GB
+    else:
+        roomy = free_gb >= TWO_MODELS_CPU_FREE_RAM_GB
+    return max(base, 2) if roomy else base
+
+
 def execution_profile_for(
     ram_gb: float,
     free_gb: float | None = None,
@@ -232,9 +246,12 @@ def execution_profile_for(
     normalized_forced = forced_profile.strip().lower() if forced_profile else None
     name = normalized_forced if normalized_forced in PROFILES else profile_for(ram_gb, free_gb)
     low_memory = forced_low_memory if forced_low_memory is not None else (name == "low")
-    policy = _POLICY_TABLE[name]
     total_mb = max(0, int(vram_total_mb))
     free_mb = max(0, int(vram_free_mb))
+    policy = {
+        **_POLICY_TABLE[name],
+        "max_loaded_models": loaded_model_limit(name, bool(low_memory), free_gb, total_mb, free_mb),
+    }
     return ExecutionProfile(
         name=name,
         ram_gb=max(0.0, float(ram_gb)),

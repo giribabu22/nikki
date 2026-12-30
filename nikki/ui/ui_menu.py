@@ -333,7 +333,6 @@ class MenuMixin:
         ("What can I click in Notepad?", "what can I click in notepad"),
         ("What can I click in File Explorer?", "what can I click in file explorer"),
         ("What can I click in VS Code?", "what can I click in vs code"),
-        ("Read Notepad aloud", "read what's in notepad"),
         ("How has it gone? (report)", "inside apps report"),
     ]
 
@@ -589,13 +588,23 @@ class MenuMixin:
         )
         return [f"Situation: {current.focus_state}, {guess}"]
 
+    def _ai_auth_status_hint(self) -> str:
+        from nikki.ai import cli_brain, provider_auth
+
+        signed_in = cli_brain.selected()
+        if signed_in is not None:
+            return f"Talking through your {signed_in.label} sign-in ({cli_brain.selected_model(signed_in)})"
+        statuses = provider_auth.scan_all_providers(probe_cli=False)
+        summary = provider_auth.summary_counts(statuses)
+        return f"{summary} (NIKKI_LLM_BACKEND=local, NIKKI_LLM_API_KEY, or provider env key)"
+
     def _show_feature_status(self) -> None:
         """Right-click menu Feature Status: several real features (presence
         scan, app awareness, OS notifications, weather visuals...) do
         nothing at all until a specific env var is set, with no indication
         from inside the app why -- the audit's biggest "is this broken or
         just not configured?" source of confusion. Read-only (most of these
-        construct their background thread in BrowserWorker.__init__, so
+        construct their background thread in CommandWorker.__init__, so
         flipping one for real needs an env var change + restart, not a
         button here) -- this is transparency, not a live toggle."""
         rows = [
@@ -604,7 +613,8 @@ class MenuMixin:
             ("Daily activity summary (apps and projects, minutes only)", activity_insights_enabled(),
              "NIKKI_ACTIVITY_INSIGHTS=true (needs NIKKI_APP_AWARENESS)"),
             ("OS notifications", notifications.enabled(), "NIKKI_NOTIFICATIONS (+ winrt-* packages + a one-time Windows consent prompt)"),
-            ("Ask Nikki (AI fallback)", llm.available(), "NIKKI_LLM_BACKEND=local or hybrid (on-device), or NIKKI_LLM_API_KEY"),
+            ("Ask Nikki (AI fallback)", llm.available(),
+             self._ai_auth_status_hint()),
             ("Face-auth gate", AUTH_REQUIRED, "NIKKI_AUTH_REQUIRED"),
             ("Weather visuals / briefing weather", bool(config.home_location() if hasattr(config, "home_location") else HOME_LOCATION), "NIKKI_HOME_LOCATION"),
             ("Downloads-folder reactions", dev_watch.downloads_watch_enabled(), "NIKKI_DOWNLOAD_WATCH"),

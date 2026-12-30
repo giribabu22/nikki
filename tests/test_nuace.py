@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image, ImageDraw
@@ -42,6 +43,12 @@ class Desktop(WindowsAdapter):
 
     def inspect(self, window):
         return {"name": window, "hwnd": self.hwnd, "process": "mspaint.exe"}, ToolOutcome(True, "")
+
+    def windows_in_reach(self, action):
+        return [{"title": self.title, "hwnd": self.hwnd, "process": "mspaint.exe"}]
+
+    def verify_control_target(self, action, element=None):
+        return {"status": "matched"}
 
     def check_target(self, window, hwnd, points):
         assert window == self.title and self.hwnd == hwnd
@@ -183,7 +190,10 @@ def test_adaptive_goal(desktop, shape, n):
     assert runner.status == TaskStatus.COMPLETED, runner.summary
     assert runner.verdict == "verified"
     assert desktop.calls.count("mouse_drag") == n
-    assert len(desktop.approvals) == len(desktop.calls) == n + 5
+    # 1 upfront canvas approval (open + welcome + toolbar + all strokes) + 3 save-stage approvals.
+    assert len(desktop.approvals) == 4
+    assert desktop.approvals[0].details.get("app") == "Paint"
+    assert "site" not in desktop.approvals[0].details
     assert desktop.clicks == [("Untitled - Paint", "Not now"), ("Save As", "Save")]
     assert all(s.status == "done" for s in runner.plan_steps)
     trace = runner.adaptive.trace
@@ -228,16 +238,20 @@ def test_save_existing_never_redraws(desktop, visible):
 
 
 def test_moved_window_replans_before_input(desktop):
-    def move(req):
-        if len(desktop.approvals) == 2:
-            desktop.offset = 120
-        return True
+    moved = {"done": False}
+    orig_scene = desktop.adaptive_scene
 
-    desktop.on_request = move
+    def scene_with_move(process):
+        if process and not moved["done"] and desktop.calls == ["app_open"]:
+            moved["done"] = True
+            desktop.offset = 120
+        return orig_scene(process)
+
+    desktop.adaptive_scene = scene_with_move
     runner = run(desktop)
     assert runner.status == TaskStatus.COMPLETED, runner.summary
     assert desktop.calls.count("mouse_drag") == 1
-    assert len(desktop.approvals) == len(desktop.calls) + 1
+    assert len(desktop.approvals) == 4
 
 
 def test_permission_denial(desktop, monkeypatch):
@@ -279,16 +293,27 @@ def test_cancel_during_approval(desktop):
 
 @pytest.mark.parametrize("change", ["pid", "filename", "occupied"])
 def test_substitution_after_approval(desktop, change):
+    orig_scene = desktop.adaptive_scene
+    seen = {"after_open": 0}
+
+    def scene_with_pid_swap(process):
+        if change == "pid" and process and desktop.calls == ["app_open"]:
+            seen["after_open"] += 1
+            # 1=app_open verify, 2=mouse_drag select, 3=mouse_drag validate (must block!).
+            if seen["after_open"] == 3:
+                desktop.pid = 1234
+        return orig_scene(process)
+
     def substitute(req):
-        if change == "pid" and len(desktop.approvals) == 2:
-            desktop.pid = 1234
-        elif len(desktop.approvals) == 5:
+        if req.details.get("app") == "Save As" and req.details.get("action") == "click":
             if change == "filename":
                 desktop.filename = "another.png"
-            else:
+            elif change == "occupied":
                 (files.home() / "Desktop/private.png").write_bytes(b"do not overwrite")
         return True
 
+    if change == "pid":
+        desktop.adaptive_scene = scene_with_pid_swap
     desktop.on_request = substitute
     runner = run(desktop)
     assert runner.status == TaskStatus.FAILED
@@ -297,6 +322,13 @@ def test_substitution_after_approval(desktop, change):
         assert "mouse_drag" not in desktop.calls
     if change == "occupied":
         assert (files.home() / "Desktop/private.png").read_bytes() == b"do not overwrite"
+
+
+def test_per_action_paint_approval_option(desktop):
+    desktop.runner.policy_loader = lambda: AgentPolicy(ask_once_for_drawing=False)
+    runner = run(desktop, "triangle using the pencil")
+    assert runner.status == TaskStatus.COMPLETED, runner.summary
+    assert len(desktop.approvals) == len(desktop.calls)
 
 
 def test_active_step_limit_takes_precedence(desktop):
@@ -377,7 +409,9 @@ def test_voice_routes_to_paint_tools(desktop, monkeypatch, sentence, selected, d
     assert desktop.runner.status == TaskStatus.COMPLETED, desktop.runner.summary
     assert desktop.calls == ["app_open"] + ["app_click"] * len(selected) + ["mouse_drag"] * drags
     assert [c for _, c in desktop.clicks] == selected
-    assert len(desktop.approvals) == len(desktop.calls)
+    # One upfront approval covers launching Paint, selecting tool/colour, and all strokes.
+    assert len(desktop.approvals) == 1
+    assert desktop.approvals[0].details.get("app") == "Paint"
     assert not desktop.filename
 
 
@@ -426,13 +460,21 @@ def test_full_voice_command_keeps_paint_instruction_together(monkeypatch):
 
 def test_voice_rejects_unsupported_or_denied_commands(monkeypatch):
     from nikki.agent import control
+    from nikki.agent.skills.paint import understand
 
     monkeypatch.setattr(control, "_runner", lambda **kw: pytest.fail("Unexpected task"))
     monkeypatch.setattr(control, "_open_hub", lambda *a: None)
     monkeypatch.setattr(control, "_perm_granted", lambda name: False)
     assert control.start(None, "Draw a line in Paint") == (False, control.APPS_REFUSAL)
     monkeypatch.setattr(control, "_perm_granted", lambda name: True)
-    assert not control.start(None, "Draw a horse in Paint")[0]
+    # Freeform subjects parse cleanly now (#42) instead of hitting the old 9-shape rejection.
+    assert understand("Draw a horse in Paint").shape == "freeform"
+    # Without an AI model available, freeform Paint tasks fail fast honestly.
+    monkeypatch.setattr(control, "_text_model_available", lambda: False)
+    ok, msg = control.start(None, "Draw a horse in Paint")
+    assert not ok and "AI model" in msg
+    # Genuine security/traversal, non-paint, and negated rejections still hold.
+    assert not control.start(None, "open paint and draw a circle and save it as ..\\evil.png")[0]
     assert not control.paint_request("open paint")
     assert not control.paint_request("don't draw a circle in paint")
 
@@ -443,3 +485,275 @@ def test_voice_draw_only_can_focus_an_untitled_document(desktop):
     assert desktop.runner.join(10)
     assert desktop.runner.status == TaskStatus.COMPLETED
     assert desktop.calls == ["app_focus", "mouse_drag"]
+
+
+def test_drawing_area_finds_open_space_around_prior_strokes():
+    from nikki.agent.skills.paint import drawing_area
+
+    image = Image.new("L", (1000, 700), 255)
+    # Mark the original 4 fixed spots (center & top-left area) with prior strokes.
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((420, 320, 560, 440), fill=0)
+    draw.rectangle((180, 260, 320, 380), fill=0)
+    data = {
+        "active_window": {"rect": (0, 0, 1000, 700)},
+        "elements": [{"name": "Canvas", "enabled": True, "rect": (40, 170, 960, 660)}],
+    }
+    x, y, side = drawing_area(data, image)
+    crop = image.crop((x, y, x + side, y + side))
+    assert crop.getextrema()[0] > 235
+    assert side >= 100
+
+
+def test_screen_points_native_for_rust_vs_logical_for_python():
+    from nikki.agent.skills.paint import logical_points, screen_points
+
+    data = {
+        "active_window": {"rect": (100, 50, 1100, 850)},
+        "screenshot_size": (1000, 800),
+        "monitors": [{"native_rect": (0, 0, 1920, 1080), "logical_rect": (0, 0, 1536, 864), "scale": 1.25}],
+    }
+    assert screen_points(data, (400, 250, 600, 450), native=True) == [500, 300, 700, 500]
+    assert logical_points(data, (400, 250, 600, 450)) == [400, 240, 560, 400]
+
+
+def test_rust_match_window_skips_popup_host():
+    from nikki.agent.adapters import WindowsAdapter
+    from nikki.agent.drivers.rust_ctl import match_window
+
+    windows = [
+        {"title": "Pop-upHost", "process": "mspaint.exe", "hwnd": 111},
+        {"title": "Untitled - Paint", "process": "mspaint.exe", "hwnd": 222},
+    ]
+    assert match_window(windows, "mspaint")["hwnd"] == 222
+    assert match_window(windows, "pop-uphost")["hwnd"] == 111
+    assert not WindowsAdapter._window_matches_app(windows[0], "mspaint")
+    assert WindowsAdapter._window_matches_app(windows[1], "mspaint")
+
+
+def test_adaptive_refocuses_pinned_window_on_rust_focus_loss(monkeypatch):
+    from types import SimpleNamespace
+    from nikki.agent import window_guard
+    from nikki.agent.nuace import AdaptiveTask, Pending
+
+    calls = []
+
+    class FakeRustDriver:
+        name = "rust"
+        available = True
+
+        def adaptive_scene(self, process):
+            return {}
+
+        def check_target(self, window, hwnd, points):
+            return None
+
+        def focus(self, window, *, expected_hwnd=None, expected_pid=None):
+            calls.append((window, expected_hwnd, expected_pid))
+            return {"verified": True}
+
+    task = AdaptiveTask(FakeRustDriver(), lambda *a, **kw: None)
+    task.skill = SimpleNamespace(
+        goal=SimpleNamespace(intent="draw house"),
+        graph=(),
+        main=(4242, 99999),
+        native_coords=False,
+    )
+    task.plan(task.skill)
+    assert task.skill.native_coords is True
+    task.move(Phase.OBSERVING)
+
+    monkeypatch.setattr(window_guard, "foreground_window", lambda: SimpleNamespace(process="Code.exe"))
+    monkeypatch.setattr(
+        window_guard, "classify_window", lambda win, block_private=True: SimpleNamespace(blocked=False)
+    )
+    task.recover(Pending("The requested application is not in front.", reason="not_foreground"))
+    assert calls == [("99999", 99999, 4242)]
+    assert task.trace["events"][-1]["recovery"] == "refocused pinned window"
+
+    # Without the typed reason code, refocus does not trigger on arbitrary text.
+    calls.clear()
+    task.move(Phase.OBSERVING)
+    task.recover(Pending("The requested application is not in front."))
+    assert calls == []
+
+    # Protected foreground windows must never be bypassed by auto-refocus.
+    calls.clear()
+    task.move(Phase.OBSERVING)
+    monkeypatch.setattr(
+        window_guard, "classify_window", lambda win, block_private=True: SimpleNamespace(blocked=True)
+    )
+    task.recover(Pending("The requested application is not in front.", reason="not_foreground"))
+    assert calls == []
+
+
+def test_paint_batch_draw_strokes_and_perf_telemetry():
+    from nikki.agent.skills.paint import Paint, understand
+    from nikki.agent.policy_file import DEFAULT
+    from nikki.agent.nuace import AdaptiveTask
+
+    skill = Paint(understand("open paint and draw a house"), DEFAULT)
+    skill.native_coords = True
+    assert not skill.single_shape
+    assert len(skill.lines) == 9
+    # Verify AdaptiveTask exposes perf counters dict with required keys
+    class _Stub:
+        name = "rust"
+        available = True
+
+        def adaptive_scene(self, process):
+            return {}
+
+        def check_target(self, window, hwnd, points):
+            return None
+
+    task = AdaptiveTask(_Stub(), lambda *a, **kw: None)
+    assert set(task._perf) == {
+        "obs_ms", "capture_ms", "uia_ms", "act_ms", "llm_ms", "verify_ms", "n_obs", "n_shots", "n_llm_calls",
+    }
+    assert task.trace["perf"] is task._perf
+
+
+def test_paint_coloured_house_single_decode(monkeypatch):
+    from PIL import Image
+    from nikki.agent.skills import paint as paint_mod
+
+    decodes = 0
+    orig_open = paint_mod._open_capture
+
+    def counting_open(data):
+        nonlocal decodes
+        decodes += 1
+        return orig_open(data)
+
+    monkeypatch.setattr(paint_mod, "_open_capture", counting_open)
+    img = Image.new("RGB", (600, 500), "white")
+    import io, base64
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    skill = paint_mod.Paint(paint_mod.understand("open paint and draw a red house"), paint_mod.DEFAULT if hasattr(paint_mod, "DEFAULT") else __import__("nikki.agent.policy_file", fromlist=["DEFAULT"]).DEFAULT)
+    skill.started = True
+    skill.main = (100, 200)
+    data = {
+        "active_window": {"pid": 100, "hwnd": 200, "title": "Untitled - Paint", "process": "mspaint.exe", "rect": [0, 0, 600, 500]},
+        "elements": [
+            {"name": "Pencil", "control_type": "Button", "enabled": True, "rect": [10, 10, 40, 40], "states": ("checked",)},
+            {"name": "Color 1: Red", "control_type": "RadioButton", "enabled": True, "rect": [50, 10, 80, 40], "states": ("selected",)},
+        ],
+        "monitors": [{"native_rect": [0, 0, 1920, 1080], "logical_rect": [0, 0, 1920, 1080], "scale": 1.0}],
+        "screenshot_b64": b64,
+        "screenshot_size": (600, 500),
+        "uia": True,
+    }
+    skill.native_coords = True
+    prop = skill.choose(data)
+    assert prop.tool == "draw_strokes"
+    assert len(prop.args["strokes"]) == 9
+    assert decodes == 1
+
+
+def test_task_runner_parse_message_bounded_batch_and_native_task_shortcut(monkeypatch):
+    from nikki.agent import task_runner, control
+    from nikki.automation import commands  # ensures intents registered
+
+    msg = {
+        "tool_calls": [
+            {"function": {"name": "app_click", "arguments": '{"window": "Notepad", "control": "A"}'}},
+            {"function": {"name": "app_click", "arguments": '{"window": "Notepad", "control": "B"}'}},
+            {"function": {"name": "app_click", "arguments": '{"window": "Notepad", "control": "C"}'}},
+            {"function": {"name": "app_click", "arguments": '{"window": "Notepad", "control": "D"}'}},
+            {"function": {"name": "app_click", "arguments": '{"window": "Notepad", "control": "E"}'}},
+            {"function": {"name": "app_click", "arguments": '{"window": "Notepad", "control": "F"}'}},
+            {"function": {"name": "app_click", "arguments": '{"window": "Notepad", "control": "G"}'}},
+        ]
+    }
+    choice = task_runner.parse_message(msg, {"app_click"})
+    assert choice is not None
+    assert choice.tool == "app_click"
+    assert len(choice.extra_calls) == 5  # capped at _MAX_BATCH_CALLS = 6 total
+    assert task_runner._can_batch_followup("app_click", {"window": "Notepad"}, "app_click", {"window": "Notepad"})
+    assert not task_runner._can_batch_followup("app_close", {"window": "Notepad"}, "app_click", {"window": "Notepad"})
+    assert not task_runner._can_batch_followup("app_click", {"window": "Other"}, "app_click", {"window": "Notepad"})
+
+    # P0.3: deterministic single-step command routes via native_dispatch without TaskRunner
+    calls = []
+    from nikki.core.intents import REGISTRY, ActionResult
+    from nikki.agent import drivers, gateway
+
+    orig_intent = REGISTRY.get("OPEN_APP")
+    assert orig_intent is not None
+    monkeypatch.setattr(drivers, "native_selected", lambda: True)
+    monkeypatch.setattr(drivers, "get_driver", lambda: type("D", (), {"available": True})())
+    monkeypatch.setattr(gateway, "intent_denial", lambda _i: None)
+    monkeypatch.setattr(control, "_check_permission", lambda *a, **k: (True, "", ""))
+    def fake_handler(state, text, **kw):
+        calls.append(text)
+        return ActionResult(intent="OPEN_APP", ok=True, speech="Opened notepad.")
+    fake_handler._native_dispatch = True
+    monkeypatch.setattr(orig_intent, "handler", fake_handler, raising=False) if False else None
+    from dataclasses import replace
+    REGISTRY.register(replace(orig_intent, handler=fake_handler))
+    try:
+        ok, speech = control.start(None, "open notepad")
+        assert ok is True and speech == "Opened notepad."
+        assert calls == ["open notepad"]
+        # Compound goal must NOT short-circuit
+        assert control._try_native_task(None, "open notepad and type hello", None) is None
+    finally:
+        REGISTRY.register(orig_intent)
+
+
+@pytest.mark.parametrize("goal,expected", [
+    ("Open Notepad", "open Notepad"),
+    ("please launch the paint app for me", "open paint"),
+    ("can you start calculator", "open calculator"),
+    ("quit notepad", "close notepad"),
+    ("switch to paint", "switch to paint"),
+    ("snap notepad to the left", "snap notepad to the left"),
+    ("open notepad, press enter", None),
+    ("open notepad; press enter", None),
+    ("open notepad press enter", None),
+    ("open notepad and type hello", None),
+    ("open calculator, compute 12 + 34", None),
+    ("open calculator 12+34", None),
+    ("open paint in full screen", None),
+    ("open notepad on the second monitor", None),
+    ("close all windows except notepad", None),
+    ("minimize everything", None),
+    ("snap notepad", None),
+    ("open zzqx", None),
+])
+def test_direct_route_takes_only_whole_single_app_requests(monkeypatch, goal, expected):
+    from nikki.agent import control
+    from nikki.automation import app_launcher
+    from nikki.perception import win32_windows
+
+    known = {"notepad", "paint", "calculator"}
+    monkeypatch.setattr(app_launcher, "resolve", lambda name: name if name.lower() in known else None)
+    monkeypatch.setattr(win32_windows, "find_windows", lambda name: [])
+    assert control._whole_native_request(goal) == expected
+
+
+def test_drawing_check_visits_each_distinct_point_once(monkeypatch):
+    from nikki.agent import apps, window_guard
+    from nikki.agent.drivers.rust_ctl import RustControlDriver
+    from nikki.agent.nuace import Pending
+    from nikki.perception import dpi
+
+    driver = RustControlDriver.__new__(RustControlDriver)
+    monkeypatch.setattr(driver, "_resolve_hwnd", lambda window: 200, raising=False)
+    monkeypatch.setattr(window_guard, "foreground_window", lambda: SimpleNamespace(hwnd=200, pid=100))
+    monkeypatch.setattr(dpi, "native_to_logical", lambda x, y: (x, y))
+    visited = []
+
+    def hit(window, x, y):
+        visited.append((x, y))
+        kind = "Button" if (x, y) == (9, 9) else "Pane"
+        return {"hwnd": 200, "runtime_id": (1,), "rect": (0, 0, 50, 50), "control_type": kind}
+
+    monkeypatch.setattr(apps, "click_target", hit)
+    driver.check_target("Untitled - Paint", 200, ((1, 1), (5, 5), (5, 5), (1, 1), (7, 7)))
+    assert visited == [(1, 1), (5, 5), (7, 7)]
+    with pytest.raises(Pending):
+        driver.check_target("Untitled - Paint", 200, ((1, 1), (5, 5), (1, 1), (9, 9)))

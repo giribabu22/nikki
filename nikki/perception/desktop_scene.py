@@ -7,6 +7,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from nikki.automation import ui_policy
 from nikki.automation.ui_automation import UIElementNode
 from nikki.perception import capture, dpi, screen_inspector, win32_windows
 from nikki.perception.ocr import OcrBox
@@ -43,17 +44,37 @@ class DesktopScene:
     screenshot_jpeg: bytes | None = None
     screenshot_origin: tuple[int, int] = (0, 0)
 
+    def _model_window(self) -> dict[str, Any] | None:
+        win = self.active_window
+        if win is None:
+            return None
+        stem = win.process.lower().removesuffix(".exe")
+        title = "Notepad" if stem == "notepad" else ui_policy.scrub_text(win.title)[:80]
+        return {**asdict(win), "title": title}
+
+    def _model_element(self, el: UIElementNode, title: str, process: str) -> dict[str, Any]:
+        item = asdict(el)
+        name = ui_policy.visible_name({"name": el.name, "control_type": el.control_type}, title, process)
+        item["name"] = name or ""
+        hide_id = name is None or (process.lower().startswith("notepad") and el.control_type == "TabItem")
+        item["automation_id"] = "" if hide_id else ui_policy.scrub_text(el.automation_id, title)[:80]
+        return item
+
     def for_model(self, *, include_image: bool = True) -> dict[str, Any]:
+        title = self.active_window.title if self.active_window else ""
+        process = self.active_window.process if self.active_window else ""
         return {
             "frame_id": self.frame_id,
             "captured_at": self.captured_at,
             "virtual_screen": list(self.virtual_screen),
             "monitors": [asdict(m) for m in self.monitors],
-            "active_window": asdict(self.active_window) if self.active_window else None,
-            "elements": [asdict(el) for el in self.elements],
-            "ocr_boxes": [asdict(box) for box in self.ocr_boxes],
+            "active_window": self._model_window(),
+            "elements": [self._model_element(el, title, process) for el in self.elements],
+            "ocr_boxes": [
+                {**asdict(box), "text": ui_policy.scrub_text(box.text, title)[:80]} for box in self.ocr_boxes
+            ],
             "detections": [asdict(item) for item in self.detections],
-            "ocr_text": self.ocr_text,
+            "ocr_text": ui_policy.scrub_text(self.ocr_text, title),
             "screenshot_origin": list(self.screenshot_origin),
             "screenshot_b64": base64.b64encode(self.screenshot_jpeg).decode("ascii")
             if include_image and self.screenshot_jpeg else "",

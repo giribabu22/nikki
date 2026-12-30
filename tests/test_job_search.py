@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from nikki.agent.browser_session import pick_results
+from nikki.agent.agent_common import pick_results
 from nikki.agent.schemas import ToolOutcome
 from nikki.agent.skills import job_search as js
 from nikki.core.profile import Profile

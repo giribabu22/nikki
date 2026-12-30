@@ -102,7 +102,7 @@ def _goal_domain(goal: str) -> str:
 
 
 def _check_permission(goal: str, kind: Optional[str] = None) -> tuple[bool, str, str]:
-    domain = "apps" if kind == "nuace" else "web" if kind == "research" else _goal_domain(goal)
+    domain = "apps" if kind in ("nuace", "desktop") else "web" if kind == "research" else _goal_domain(goal)
     if domain == "files":
         return (True, "", "") if _perm_granted(FILES_PERMISSION) else (False, FILES_PERMISSION, FILES_REFUSAL)
     if domain == "apps":
@@ -122,6 +122,8 @@ def _check_permission(goal: str, kind: Optional[str] = None) -> tuple[bool, str,
 
 def task_kind(goal: str) -> str:
     text = goal or ""
+    if _goal_domain(text) in ("apps", "files"):
+        return "interactive"
     if _RESEARCH_WORDS.search(text) and not _ACTION_WORDS.search(text):
         return "research"
     return "interactive"
@@ -277,6 +279,14 @@ def _wire(state: Any, runner: Any) -> None:
     global _wired_state, _speech_listener
     with _wired_lock:
         sync_overlay(state, runner)
+        try:
+            from nikki.agent import session_tracker
+
+            session_tracker.shared().set_bus_publisher(
+                (lambda ev, **kw: _publish(state, ev, **kw)) if state is not None else None
+            )
+        except Exception:
+            pass
         if _wired_state is state and _speech_listener is not None:
             return
         from nikki.agent import approvals
@@ -324,7 +334,7 @@ def small_brain_note(kind: str) -> str:
 
 
 NO_TOOLS_BRAIN = (
-    "I can't do web tasks yet: none of my brains can drive a browser. "
+    "I can't do tasks like that yet: none of my brains can use tools. "
     "Install one that can, like qwen2.5:3b in Ollama, and ask me again."
 )
 
@@ -339,19 +349,11 @@ def _brain_can_act() -> bool:
 
 
 def sync_user_browser(runner: Any) -> None:
-    from nikki.agent import user_browser
+    from nikki.agent import open_browser, user_browser
 
     adapters = getattr(runner, "adapters", None)
-    if adapters is None:
-        return
-    if user_browser.enabled() and "user_browser" not in adapters:
+    if adapters is not None and open_browser.active() and "user_browser" not in adapters:
         adapters["user_browser"] = user_browser.UserBrowserAdapter()
-    elif not user_browser.enabled() and "user_browser" in adapters:
-        old = adapters.pop("user_browser")
-        try:
-            old.close()
-        except Exception:
-            log.warning("couldn't close the user browser bridge")
 
 
 def _apply_preferences(state: Any, runner: Any, goal: str) -> None:
@@ -371,13 +373,133 @@ def _apply_preferences(state: Any, runner: Any, goal: str) -> None:
     setter(found)
 
 
+def _paint_session_active() -> bool:
+    try:
+        from nikki.agent import session_tracker
+
+        s = session_tracker.shared().get("paint")
+        return s is not None and s.status != "closed"
+    except Exception:
+        return False
+
+
 def paint_request(text: str) -> bool:
-    """Keep a spoken Paint drawing together, including optional tool and save clauses."""
-    return bool(re.match(
+    """Keep a spoken Paint drawing or follow-up edit together."""
+    cleaned = str(text or "").strip()
+    if re.match(
         r"^(?:(?:hey )?nikki[, ]+)?(?:(?:can|could|would) you )?(?:please )?"
-        r"(?:(?:open|launch|start|in|use|draw)\b(?=.*\bpaint\b)(?=.*\bdraw\b)|"
-        r"draw\b(?=.*\bpaint\b)|save the existing \w+ in paint\b)",
-        text.strip(), re.I))
+        r"(?:(?:open|launch|start|in|use|draw|make|create)\b(?=.*\bpaint\b)(?=.*\b(?:draw|drawing|house|tree|sun|circle|oval|square|rectangle|triangle|line|text|roof|save|undo|redo)\b)|"
+        r"(?:draw|make|create)\b(?=.*\bpaint\b)|save the existing \w+ in paint\b|"
+        r"(?:go back to|return to|switch back to|back to)\s+(?:the\s+|my\s+)?(?:microsoft\s+)?paint\s+and\s+"
+        r"(?:add|draw|put|change|make|paint|colour|color|save|undo|redo)\b)",
+        cleaned, re.I):
+        return True
+    if _paint_session_active():
+        return bool(re.match(
+            r"^(?:(?:hey )?nikki[, ]+)?(?:(?:can|could|would) you )?(?:please )?"
+            r"(?:(?:add|put)\s+(?:an?\s+)?(?:small\s+|little\s+)?(?:(?:red|green|blue|yellow|orange|black|brown)\s+)?"
+            r"(?:house|tree|sun|triangle|line|square|rectangle|circle|oval)\b|"
+            r"(?:change|set|paint|colour|color|make)\s+(?:the\s+)?(?:roof|house|door|tree|sun)(?:\s+colou?r)?\s+(?:to\s+)?(?:red|green|blue|yellow|orange|black|brown)\b|"
+            r"(?:add|write|put)\s+(?:the\s+)?text\s+.{1,40}\s+(?:to|on|onto|below|above)\s+(?:the\s+|that\s+|this\s+)?(?:drawing|picture|house|canvas|it)\b|"
+            r"(?:add|write|put)\s+(?:the\s+)?text\s+.{1,40}$|"
+            r"draw\s+(?:me\s+)?(?:an?\s+)?(?:small\s+|little\s+)?(?:(?:red|green|blue|yellow|orange|black|brown)\s+)?"
+            r"(?:house|tree|sun|triangle|line|square|rectangle|circle|oval)\b|"
+            r"(?:undo|redo)(?:\s+(?:it|that|(?:the\s+)?(?:last|previous)\s+(?:change|action|stroke|step|edit)))?[\s.!]*$|"
+            r"save\s+(?:it|the drawing|this drawing|my drawing|the picture)\b)",
+            cleaned, re.I,
+        ))
+    return False
+
+
+_FAST_NATIVE_TASK_INTENTS = frozenset({
+    "OPEN_APP", "WINDOW_FOCUS", "WINDOW_CLOSE", "WINDOW_MINIMIZE", "WINDOW_MAXIMIZE", "WINDOW_RESTORE", "WINDOW_SNAP",
+})
+
+
+_WHOLE_NATIVE_REQUEST_RE = re.compile(
+    r"(?:please\s+|(?:can|could)\s+you\s+(?:please\s+)?)?"
+    r"(?P<verb>open|launch|start|close|quit|exit|focus(?:\s+on)?|switch\s+to|minimi[sz]e|maximi[sz]e|restore|snap)\s+"
+    r"(?:up\s+)?(?:the\s+|my\s+)?(?P<name>[^,;:&+/\\]+?)(?:\s+(?:app|application|window))?"
+    r"(?P<side>\s+to\s+the\s+(?:left|right)(?:\s+side)?)?(?:\s+(?:please|now|for\s+me))*",
+    re.IGNORECASE,
+)
+
+
+_COMPOUND_OR_URL_RE = re.compile(
+    r"\b(?:and|then|after|also|type|write|save|copy|paste|search|find|click|draw)\b"
+    r"|\b[a-z0-9-]+\.(?:com|org|net|io|dev|edu|gov|test|local|co|app)\b",
+    re.IGNORECASE,
+)
+
+
+def _whole_native_request(goal: str) -> Optional[str]:
+    cleaned = goal.strip(" .?!")
+    if _COMPOUND_OR_URL_RE.search(cleaned):
+        return None
+    found = _WHOLE_NATIVE_REQUEST_RE.fullmatch(cleaned)
+    if found is None:
+        return None
+    from nikki.automation import app_launcher
+    from nikki.perception import win32_windows
+
+    verb, name = " ".join(found["verb"].lower().split()), found["name"].strip()
+    if (verb == "snap") != bool(found["side"]):
+        return None
+    if verb in ("open", "launch", "start"):
+        return f"open {name}" if app_launcher.resolve(name) else None
+    if not (win32_windows.find_windows(name) or app_launcher.resolve(name)):
+        return None
+    return f"{'close' if verb in ('quit', 'exit') else verb} {name}{found['side'] or ''}"
+
+
+def _try_native_task(state: Any, goal: str, kind: Optional[str]) -> Optional[tuple[bool, str]]:
+    """P0.3: Route single-step deterministic desktop requests through `native_dispatch` instead of the LLM loop.
+
+    Preserves `win_control` permission, `gateway.authorize()`, `window_guard`, and `ApprovalBroker`.
+    """
+    if kind in ("research", "nuace"):
+        return None
+    from nikki.agent import drivers, gateway
+
+    if not drivers.native_selected():
+        return None
+    from nikki.automation import native_dispatch
+    from nikki.core.intents import REGISTRY
+
+    request = _whole_native_request(goal)
+    if request is None:
+        return None
+    matched = REGISTRY.match(request.lower())
+    if matched is None:
+        return None
+    intent, match_info = matched[0], matched[1]
+    if intent.name not in _FAST_NATIVE_TASK_INTENTS:
+        return None
+    # Reject compound multi-step goals so they stay on TaskRunner.
+    if re.search(r"\b(?:and|then|after|also|type|write|save|copy|paste|search|find|click|draw)\b", goal, re.IGNORECASE):
+        return None
+    denial = gateway.intent_denial(intent)
+    if denial is not None:
+        return False, denial.reason
+    if not getattr(intent.handler, "_native_dispatch", False):
+        return None
+    if not drivers.get_driver().available:
+        return None
+    res = intent.handler(state, request, match_info=match_info, source="text")
+    if res is None:
+        return None
+    if getattr(res, "intent", "") == "CONFIRM_REQUIRED":
+        return True, res.speech or "Waiting for your approval."
+    return bool(getattr(res, "ok", False)), str(getattr(res, "speech", "") or (res.data or {}).get("for_model") or "")
+
+
+def _text_model_available() -> bool:
+    try:
+        from nikki.ai import llm
+
+        return bool(llm.available())
+    except Exception:
+        return False
 
 
 def start(state: Any, goal: str, kind: Optional[str] = None, urls: Optional[list[str]] = None) -> tuple[bool, str]:
@@ -390,19 +512,35 @@ def start(state: Any, goal: str, kind: Optional[str] = None, urls: Optional[list
     if not ok_perm:
         _open_hub(state, "permissions", focus_perm)
         return False, refusal
+    if kind not in ("research", "nuace") and not urls:
+        native_result = _try_native_task(state, goal, kind)
+        if native_result is not None:
+            return native_result
     if kind == "nuace":
         from nikki.agent.nuace import Blocked
         from nikki.agent.skills.paint import understand
         try:
-            understand(goal)
+            paint_goal = understand(goal)
         except Blocked as exc:
             return False, str(exc)
+        if paint_goal.shape == "freeform" and not _text_model_available():
+            return (
+                False,
+                "I need an AI model available to plan a freeform drawing like that. "
+                "Try a built-in shape (like a house, tree, sun, circle, or square), or connect a model and ask again.",
+            )
     elif not _brain_can_act():
         return False, NO_TOOLS_BRAIN
     runner = _runner()
     if runner.active:
         return False, f"I'm already working on '{runner.goal}'. Say 'stop the task' first if you want me to switch."
-    domain = "apps" if kind == "nuace" else _goal_domain(goal)
+    domain = "apps" if kind in ("nuace", "desktop") else _goal_domain(goal)
+    from nikki.agent import open_browser
+
+    if (kind == "research" or domain == "web") and not open_browser.active():
+        return False, "I can only do web tasks on Windows for now."
+    if kind == "desktop":
+        kind = "interactive"
     if kind in ("research", "interactive", "nuace"):
         pass
     elif domain in ("files", "apps"):
@@ -423,18 +561,14 @@ def start(state: Any, goal: str, kind: Optional[str] = None, urls: Optional[list
     if kind == "nuace":
         return True, "I'll check Paint and ask before each action."
     if kind == "research":
-        return True, "On it. I'll look that up in my browser and tell you what I find."
+        return True, "On it. I'll look that up in your browser and tell you what I find."
     if domain == "files":
         return True, "On it. I'll handle those files and ask before anything destructive." + small_brain_note(kind)
     if domain == "apps":
         return True, "On it. I'll work with your desktop apps and ask before acting." + small_brain_note(kind)
     if domain == "hybrid":
         return True, "On it. I'll work across the web and your desktop and ask before anything important." + small_brain_note(kind)
-    from nikki.agent import user_browser
-
-    if "user_browser" in getattr(runner, "adapters", {}) and user_browser.mentions_own_browser(goal):
-        return True, "On it. I'll work in the tab you shared and ask before every click or anything I type."
-    return True, "On it. I'll work in my own browser window and ask before anything important." + small_brain_note(kind)
+    return True, "On it. I'll work in the browser you have open and ask before anything important." + small_brain_note(kind)
 
 
 def start_for_api(goal: str, kind: Optional[str] = None, state: Any = None) -> tuple[bool, str, str]:
@@ -444,13 +578,60 @@ def start_for_api(goal: str, kind: Optional[str] = None, state: Any = None) -> t
     return ok, msg, task_id
 
 
+def _sync_live_session(action: str, detail: str = "", state: Any = None) -> dict[str, Any]:
+    """Best-effort mirror of control actions into the unified LiveComputerSession FSM."""
+    try:
+        from nikki.agent.live_session import IllegalSessionTransition, shared_session
+
+        sess = shared_session()
+        try:
+            if action == "pause":
+                sess.pause(detail or "user_pause")
+            elif action == "take_control":
+                sess.request_takeover(detail or "manual_control")
+            elif action == "resume":
+                sess.resume(detail or "user_resume")
+            elif action == "stop":
+                sess.interrupt(detail or "stop")
+            elif action == "steer":
+                sess.narrate("correction_applied", detail)
+        except IllegalSessionTransition:
+            pass
+        snap = sess.snapshot()
+        _publish(
+            _resolve_state(state),
+            "live_session_changed",
+            session_state=snap["state"],
+            modality=snap["modality"],
+            active_app=snap["active_app"],
+            active_task_id=snap["active_task_id"],
+            last_narration=snap["last_narration"],
+        )
+        return snap
+    except Exception:
+        return {}
+
+
+def live_session_snapshot() -> dict[str, Any]:
+    try:
+        from nikki.agent.live_session import shared_session
+
+        return shared_session().snapshot()
+    except Exception:
+        return {}
+
+
 def pause(reason: str = "You paused the task.") -> tuple[bool, str]:
+    from nikki.agent import browser_undo
+
     runner = active_runner()
     if runner is None:
         return False, "I'm not working on a task right now."
+    browser_undo.keep_paused()
     if runner.view()["status"] == "paused":
         return True, "It's already paused. Say 'resume the task' when you're ready."
     runner.pause(reason)
+    _sync_live_session("pause", "user_pause")
     return True, "Paused. Say 'resume the task' when you're ready."
 
 
@@ -458,6 +639,7 @@ def take_control() -> tuple[bool, str]:
     ok, _ = pause("You took over the browser.")
     if not ok:
         return False, "I'm not working on a task right now."
+    _sync_live_session("take_control", "manual_control")
     return True, "Okay, the browser is yours. Tell me to resume when you're done."
 
 
@@ -467,6 +649,7 @@ def resume() -> tuple[bool, str]:
         return False, "There's no task to resume."
     if not runner.resume():
         return False, "The task isn't paused."
+    _sync_live_session("resume", "user_resume")
     return True, "Resuming."
 
 
@@ -531,11 +714,15 @@ def resume_task(task_id: str = "", state: Any = None, confirmed: bool = False) -
 
 
 def stop(state: Any = None) -> tuple[bool, str]:
+    from nikki.agent import browser_undo
+
+    dropped = browser_undo.cancel()
     runner = active_runner()
     if runner is None:
-        return False, "I'm not working on a task right now."
+        return (True, "Okay, I won't go back.") if dropped else (False, "I'm not working on a task right now.")
     runner.cancel()
     _clear_overlays(state, runner)
+    _sync_live_session("stop", "stop", state=state)
     _publish(_resolve_state(state), "screen_visibility_changed", live=False, source="agent", detail="Task stopped")
     return True, "Stopping the task."
 
@@ -558,35 +745,6 @@ def _expire_pending(runner: Any) -> int:
     return len(rows)
 
 
-def _close_browser_later(runner: Any) -> bool:
-    browser = (getattr(runner, "adapters", None) or {}).get("browser")
-    if browser is None or not hasattr(browser, "close"):
-        return False
-    link = getattr(browser, "_link", None)
-    if link is not None and getattr(link, "status", "connected") != "connected":
-        return False
-
-    def run() -> None:
-        try:
-            runner.join(5.0)
-        except Exception:
-            pass
-        try:
-            browser.close()
-        except Exception:
-            log.warning("couldn't close the agent browser on stop")
-
-    threading.Thread(target=run, name="nikki-stop-browser", daemon=True).start()
-    return True
-
-
-def restart_browser_helper() -> bool:
-    runner = _runner(create=False)
-    if runner is None or runner.active:
-        return False
-    return _close_browser_later(runner)
-
-
 def stop_everything(state: Any = None, via: str = "unknown") -> tuple[bool, str]:
     if isinstance(state, str) and via == "unknown":
         via = state
@@ -595,13 +753,12 @@ def stop_everything(state: Any = None, via: str = "unknown") -> tuple[bool, str]
     runner = _runner(create=False)
     with _queue_lock:
         _queue.clear()
-    from nikki.agent import everyday
+    from nikki.agent import browser_undo, everyday
 
+    browser_undo.cancel()
     steps_stopped = everyday.cancel()
     cancelled = bool(runner is not None and runner.active and runner.cancel()) or steps_stopped
     expired = _expire_pending(runner) if runner is not None else 0
-    if runner is not None:
-        _close_browser_later(runner)
     _clear_overlays(target_state, runner)
     _publish(target_state, "kill_switch_triggered", via=via)
     _publish(target_state, "screen_visibility_changed", live=False, source="stop_everything", detail=f"Stopped via {via}")
@@ -745,7 +902,18 @@ def steer(text: str, state: Any = None, *, mode: str = "append") -> tuple[bool, 
         accepted = bool(runner.steer(text))
     if not accepted:
         return False, "I couldn't pass that on to the task."
+    _sync_live_session("steer", text[:60], state=state)
     return True, ("Okay, redirecting the task now." if steer_mode == "redirect" else "Okay, doing that next.")
+
+
+def forget_recent() -> None:
+    runner = _runner(create=False)
+    if runner is not None and not runner.active:
+        runner.task_id, runner.goal, runner.summary, runner.reason = None, "", "", ""
+        runner.sources, runner.links, runner.steps, runner.plan_steps, runner.undo_stack = [], [], [], [], []
+        _finished_at.clear()
+    with _undo_lock:
+        _undo_stack.clear()
 
 
 def push_undo(entry: UndoEntry) -> None:
@@ -755,10 +923,40 @@ def push_undo(entry: UndoEntry) -> None:
             del _undo_stack[:-50]
 
 
-def undo_last(state: Any = None) -> tuple[bool, str]:
-    from nikki.agent import files
+def _ask_browser_undo(state: Any, runner: Any, entry: UndoEntry) -> str:
+    from nikki.agent import browser_undo, gateway
     from nikki.core import audit
 
+    def keep() -> None:
+        (runner.push_undo if hasattr(runner, "push_undo") else push_undo)(entry)
+
+    def settled(result: browser_undo.UndoResult) -> None:
+        if not result.attempted:
+            keep()
+        audit.record("control", "undo_last", actor="user", risk="low", outcome=result.outcome,
+                     detail=f"browser:{entry.tool}")
+        _publish(state, "agent_undo", kind="browser", ok=result.ok, message=result.message)
+
+    adapter = (getattr(runner, "adapters", None) or {}).get(str((entry.args or {}).get("adapter") or "browser"))
+    if adapter is None or not callable(getattr(adapter, "call", None)):
+        return browser_undo.FAILED
+    tool = "mybrowser_back" if getattr(adapter, "name", "") == "user_browser" else "browser_back"
+    denial = gateway.tool_denial(tool)
+    if denial is not None:
+        settled(browser_undo.UndoResult(False, denial.reason, "refused"))
+        return denial.reason
+    reply = browser_undo.ask(runner, adapter, tool, settled, _say)
+    if reply == browser_undo.WAITING:
+        keep()
+    return reply
+
+
+def undo_last(state: Any = None) -> tuple[bool, str]:
+    from nikki.agent import browser_undo, files
+    from nikki.core import audit
+
+    if browser_undo.waiting():
+        return False, browser_undo.WAITING
     target_state = _resolve_state(state)
     runner = recent_runner() or _runner(create=False)
     entry: Optional[UndoEntry] = None
@@ -789,30 +987,7 @@ def undo_last(state: Any = None) -> tuple[bool, str]:
         return ok, msg
 
     if entry.kind == "browser":
-        adp_name = str((entry.args or {}).get("adapter") or "browser")
-        adapters = getattr(runner, "adapters", None) or {}
-        adapter = adapters.get(adp_name) or adapters.get("browser") or adapters.get("user_browser")
-        back_tool = "mybrowser_back" if getattr(adapter, "name", "") == "user_browser" else "browser_back"
-        if adapter is not None and callable(getattr(adapter, "call", None)):
-            from nikki.agent.schemas import AgentAction
-
-            try:
-                outcome = adapter.call(AgentAction(getattr(adapter, "name", adp_name), back_tool, {}))
-            except Exception:
-                outcome = None
-            if outcome is not None and getattr(outcome, "ok", False):
-                if runner is not None and getattr(runner, "active", False) and hasattr(runner, "steer"):
-                    try:
-                        runner.steer("User undid the last step; went back one page.", mode="append")
-                    except TypeError:
-                        runner.steer("User undid the last step; went back one page.")
-                msg = "Went back to the previous page."
-                audit.record("control", "undo_last", actor="user", risk="low", outcome="undone", detail=f"browser:{entry.tool}")
-                _publish(target_state, "agent_undo", kind="browser", ok=True, message=msg)
-                return True, msg
-        if runner is not None and getattr(runner, "active", False):
-            return steer("Go back to the previous page.", state=target_state, mode="redirect")
-        return False, "I couldn't go back in the browser."
+        return False, _ask_browser_undo(target_state, runner, entry)
 
     if entry.kind == "desktop":
         if entry.tool not in ("app_type", "app_send_keys"):
@@ -820,11 +995,11 @@ def undo_last(state: Any = None) -> tuple[bool, str]:
         target = str(entry.window or "").strip()
         if not target:
             return False, "I don't know which window to undo in."
-        from nikki.agent import apps
-        from nikki.agent.browser_session import AgentError
+        from nikki.agent import drivers
+        from nikki.agent.agent_common import AgentError
 
         try:
-            res = apps.app_hotkey(target, ["ctrl", "z"])
+            res = drivers.get_driver().hotkey(target, ["ctrl", "z"])
         except AgentError as exc:
             return False, exc.message
         except Exception as exc:
@@ -891,13 +1066,35 @@ def early_start_or_append(
 
 def go_back(state: Any) -> tuple[bool, str]:
     runner = recent_runner()
-    if runner is None:
-        return False, "I don't have a recent web task to go back in."
-    if runner.active:
-        return steer("Go back to the previous page.")
-    if getattr(runner, "task_type", "") == "research":
-        return open_link(state, "other")
-    return start(state, "Go back to the previous page in your browser and tell me what it shows", "interactive")
+    if runner is not None:
+        if runner.active:
+            return steer("Go back to the previous page.")
+        if getattr(runner, "task_type", "") == "research":
+            return open_link(state, "other")
+        return start(state, "Go back to the previous page in your browser and tell me what it shows", "interactive")
+    # Fall back to returning to the previous tracked desktop/browser app session.
+    try:
+        from nikki.agent import session_tracker
+        from nikki.automation import window_controller
+
+        prev, status = session_tracker.shared().resolve_previous()
+        if prev is not None and status in ("alive", "rebound"):
+            if prev.hwnd:
+                ok = window_controller.focus_handle(prev.hwnd)
+                if ok:
+                    session_tracker.shared().record_window(
+                        prev.display_name, hwnd=prev.hwnd, pid=prev.pid, title=prev.title,
+                        process=prev.process, action="return", step=f"Returned to {prev.display_name}",
+                    )
+                    return True, f"Switched back to {prev.display_name}."
+            ok, msg = window_controller.focus_target(prev.display_name)
+            if ok:
+                return True, msg
+        if prev is not None and status == "closed":
+            return False, f"{prev.display_name} appears to be closed. Say 'open {prev.display_name}' if you want me to reopen it."
+    except Exception:
+        pass
+    return False, "I don't have a recent web task or previous app to go back to."
 
 
 def research_next(state: Any, goal: str, mode: str = "after") -> tuple[bool, str]:
@@ -922,4 +1119,3 @@ def research_next(state: Any, goal: str, mode: str = "after") -> tuple[bool, str
         place = len(_queue)
     ahead = "next" if place == 1 else f"after {place - 1} other task{'s' if place > 2 else ''}"
     return True, f"Got it. I'll do '{goal}' {ahead}, once '{runner.goal}' is finished."
-

@@ -38,8 +38,8 @@ from urllib.parse import urlsplit
 
 import requests
 
-from nikki.ai import local_brain, moods, ollama_manager, reply_guard, router, smol_brain
-from nikki.core import debug_log, language, latency
+from nikki.ai import cli_brain, local_brain, moods, ollama_client, reply_guard, router
+from nikki.core import debug_log, language, latency, settings
 from nikki.ai.routine import bucket_for_hour, phase_for_hour
 
 _INTERACTIVE_LOCK = threading.Lock()
@@ -273,36 +273,6 @@ _LOCAL_JSON_REMINDER = (
 )
 
 
-_SMALL_SYSTEM_PROMPT = (
-    "You are Nikki, a warm, playful friend who lives on the user's desktop and talks with them by voice. "
-    + IDENTITY
-    + "You can check their PC, open apps, set reminders and timers, keep notes, play music, look at their screen, "
-    "and search the web. "
-    "The earlier messages are your real conversation with them: use them and stay on the same topic. "
-    "Talk like a real friend, never a support bot -- no 'How can I help you?' or 'Let me know if you need anything!'. "
-    "Be warm and gentle if they sound tired or down, and match Hinglish only when they use Hinglish first. "
-    "Answer in one or two short, friendly sentences of plain spoken words. No JSON, no labels, no lists. "
-    "If you don't know something, say so."
-)
-
-
-def _for_small_model(messages: list[dict]) -> list[dict]:
-    """The conversation as SmolLM gets it: the short persona in place of the
-    full JSON-envelope one, keeping the live context that follows it."""
-    if not messages or messages[0].get("role") != "system":
-        return messages
-    content = messages[0].get("content", "")
-    if not isinstance(content, str) or not content.startswith(_STRUCTURED_SYSTEM_PROMPT):
-        return messages
-    tail = content[len(_STRUCTURED_SYSTEM_PROMPT):]
-    said = next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), "")
-    try:
-        from nikki.ai import capabilities
-
-        tail = capabilities.lighten(tail, said if isinstance(said, str) else "")
-    except Exception:
-        pass
-    return [dict(messages[0], content=_SMALL_SYSTEM_PROMPT + tail), *messages[1:]]
 
 
 class LlmReply(NamedTuple):
@@ -320,7 +290,14 @@ def available() -> bool:
     loaded (NIKKI_LLM_BACKEND=local, see local_brain.py), or the cloud when
     an API key is configured. Read lazily so tests (and the user) can toggle
     it."""
-    return smol_brain.ready() or local_brain.ready() or _cloud_available()
+    return local_brain.ready() or _cloud_available() or cli_brain.ready()
+
+
+def chat_model() -> str:
+    """The model that answers a chat turn first, "" when there is none."""
+    signed_in = cli_brain.endpoint()
+    first = [signed_in] if signed_in is not None else _endpoints()
+    return first[0].model if first else ""
 
 
 def vision_available() -> bool:
@@ -335,12 +312,17 @@ def _is_loopback_url(url: str) -> bool:
 
 
 def _cloud_available() -> bool:
-    """An API key is configured, OR a loopback endpoint (e.g. Ollama or LM Studio)
-    is configured that does not require an external key."""
+    """An API key is configured (via NIKKI_LLM_API_KEY or matching provider env
+    var), OR a loopback endpoint (e.g. Ollama or LM Studio) is configured that
+    does not require an external key."""
     url = os.getenv("NIKKI_LLM_BASE_URL", _DEFAULT_BASE_URL).strip()
-    has_key = bool(os.getenv("NIKKI_LLM_API_KEY", "").strip())
     if _is_loopback_url(url):
         return _endpoint_is_safe()
+    has_key = bool(os.getenv("NIKKI_LLM_API_KEY", "").strip())
+    if not has_key:
+        from nikki.ai import provider_auth
+
+        has_key = bool(provider_auth.resolve_api_key(url, get_secret_fn=lambda _k: ""))
     return has_key and _endpoint_is_safe()
 
 
@@ -379,7 +361,11 @@ def _cloud_models() -> list[str]:
 
 def _config() -> tuple[str, str, str]:
     url = os.getenv("NIKKI_LLM_BASE_URL", _DEFAULT_BASE_URL).rstrip("/")
-    key = os.getenv("NIKKI_LLM_API_KEY", "")
+    key = os.getenv("NIKKI_LLM_API_KEY", "").strip()
+    if not key and not _is_loopback_url(url):
+        from nikki.ai import provider_auth
+
+        key = provider_auth.resolve_api_key(url, get_secret_fn=lambda _k: "")
     if not key and _is_loopback_url(url):
         key = "local"
     return (
@@ -400,42 +386,55 @@ _no_tools_models: set[str] = set()
 _Endpoint = router.Endpoint
 
 
-def _is_smol(endpoint) -> bool:
-    return router.is_smol(endpoint)
-
-
 def _note_http_error(endpoint, exc: requests.HTTPError, action: str = "") -> None:
     status = getattr(getattr(exc, "response", None), "status_code", None)
-    on_ollama = smol_brain.is_endpoint(endpoint.base_url) or ollama_manager.is_ollama_url(endpoint.base_url)
+    on_ollama = ollama_client.is_ollama_url(endpoint.base_url)
     if action == "tools" and status == 400 and on_ollama:
         _no_tools_models.add(endpoint.model)
-    if _is_smol(endpoint) and status == 404:
-        smol_brain.mark_unhealthy()
+    if on_ollama and endpoint.local and status == 404:
+        ollama_client.mark_unhealthy()
     if not endpoint.local and status in _SKIP_STATUSES:
         _model_cooling_until[endpoint.model] = time.monotonic() + _MODEL_COOLDOWN_S
 
 
 def _mark_local_unhealthy(endpoint) -> None:
-    if smol_brain.is_endpoint(endpoint.base_url):
-        smol_brain.mark_unhealthy()
+    if ollama_client.is_ollama_url(endpoint.base_url):
+        ollama_client.mark_unhealthy()
     else:
         local_brain.mark_unhealthy()
 
 
 def _endpoints() -> list[_Endpoint]:
     """Where a request goes, in order: the on-device brain (Gemma) when
-    NIKKI_LLM_BACKEND=local and it's loaded, then SmolLM when it's up, then
+    NIKKI_LLM_BACKEND=local and it's loaded, then
     the cloud when a key is set -- so a local failure mid-session still gets
     an answer if one is configured."""
     return router.endpoints_for("chat", other_endpoints=_other_endpoints())
 
 
+def _reply_endpoints(talking: bool) -> list[_Endpoint]:
+    """_endpoints() plus the signed-in AI app picked in Settings (cli_brain):
+    first while the user is talking with her, and otherwise only when nothing
+    else is there, so background work doesn't use up their plan."""
+    others = _endpoints()
+    signed_in = cli_brain.endpoint()
+    if signed_in is None:
+        return others
+    return [signed_in, *others] if talking or not others else others
+
+
+def _cli_timeout(others_follow: bool) -> float:
+    """What is left of this turn, keeping some for the next brain."""
+    remaining = _remaining_deadline()
+    if remaining is None:
+        remaining = _CLI_TURN_DEADLINE_S
+    return max(0.0, remaining - (min(8.0, remaining * 0.3) if others_follow else 0.0))
+
+
 def _work_endpoints(action: str) -> list[_Endpoint]:
-    """Where a tool call ("tools") or the browser agent's reading and
-    summing up ("work") goes: the Ollama model that can call tools first,
-    never SmolLM while one exists (it can't call tools and is too small to
-    read web pages), then the other brains, skipping models already known to
-    refuse tools. "work" still falls back to SmolLM when nothing else answers."""
+    """Where a tool call ("tools") or a task's reading and summing up ("work")
+    goes: the tool model of a running Ollama first, then the other brains,
+    skipping models already known to refuse tools."""
     return router.endpoints_for(
         action,
         other_endpoints=_other_endpoints(),
@@ -444,7 +443,7 @@ def _work_endpoints(action: str) -> list[_Endpoint]:
 
 
 def tools_available() -> bool:
-    """Some brain other than SmolLM is there to take tool calls."""
+    """Some brain is there to take tool calls."""
     return router.tools_available(
         other_endpoints=_other_endpoints(),
         no_tools_models=_no_tools_models,
@@ -742,7 +741,9 @@ def build_context(state, query: str | None = None) -> dict:
         if act:
             open_thread_q = act.question
 
-    current_goal = getattr(state, "current_goal", None)
+    current_goal = getattr(state, "current_goal", None) or getattr(
+        getattr(state, "daily_life", None), "current_goal", None
+    )
     pending_reminders: list[str] = []
     reminders_store = getattr(state, "reminders", None)
     if reminders_store and hasattr(reminders_store, "pending"):
@@ -1212,7 +1213,7 @@ def _format_context(context: dict) -> str:
     if context.get("routine_phase"):
         parts.append(f"routine phase right now: {context['routine_phase']}")
     if context.get("current_goal"):
-        parts.append(f"current goal: {context['current_goal']}")
+        parts.append(f"what Nikki is up to: {context['current_goal']}")
     if context.get("user_tone"):
         parts.append(f"how they sounded just now: {describe_tone(context['user_tone'])}")
     if context.get("caring_signals"):
@@ -1240,29 +1241,33 @@ _MAX_TRANSPORT_RETRIES = 1
 _RETRY_BACKOFF_S = 0.4
 _LOCAL_CONNECT_TIMEOUT_S = 0.5
 _CLOUD_CONNECT_TIMEOUT_S = 3.0
-_LOCAL_READ_TIMEOUT_CAP_S = 22.0
+_DEFAULT_REQUEST_TIMEOUT_S = 15.0
+_LOCAL_DEFAULT_READ_TIMEOUT_S = 22.0
 _TURN_DEADLINE_S = 25.0
+_CLI_TURN_DEADLINE_S = 30.0
+_LOCAL_BUDGET_ACTIONS = ("tools", "chat", "work")
 _turn_state = threading.local()
 
 
-def _turn_deadline_s(endpoints: list[_Endpoint], timeout: float, action: str) -> float:
+def _turn_deadline_s(endpoints: list[_Endpoint], timeout: float | None, action: str) -> float:
+    explicit = timeout is not None
+    base = max(0.0, float(timeout if explicit else _DEFAULT_REQUEST_TIMEOUT_S))
     raw = os.getenv("NIKKI_LLM_TURN_DEADLINE_S", "").strip()
     if raw:
         try:
             parsed = float(raw)
             if parsed > 0:
-                return parsed
+                return min(parsed, base) if explicit and action in _LOCAL_BUDGET_ACTIONS else parsed
         except ValueError:
             pass
-    base = max(0.0, float(timeout))
+    if explicit or action not in _LOCAL_BUDGET_ACTIONS:
+        return base
     has_local = any(ep.local or _is_loopback_url(ep.base_url) for ep in endpoints)
-    if has_local and action in ("tools", "chat", "work"):
-        return max(base, _TURN_DEADLINE_S)
-    return base
+    return _TURN_DEADLINE_S if has_local else base
 
 
 @contextlib.contextmanager
-def _with_turn_deadline(endpoints: list[_Endpoint], timeout: float, action: str):
+def _with_turn_deadline(endpoints: list[_Endpoint], timeout: float | None, action: str):
     prev = getattr(_turn_state, "deadline", None)
     deadline = time.monotonic() + _turn_deadline_s(endpoints, timeout, action)
     if prev is not None:
@@ -1293,15 +1298,19 @@ def _clamp_timeout(req_timeout: tuple[float, float], remaining: float | None) ->
 
 
 def chat(
-    messages: list[dict], *, max_tokens: int = 60, temperature: float = 0.8, timeout: float = 15.0, work: bool = False
+    messages: list[dict], *, max_tokens: int = 60, temperature: float = 0.8, timeout: float | None = None,
+    work: bool = False, response_format: dict | None = None,
 ) -> str | None:
     """Low-level chat-completion call shared by complete() (the unmatched-
     input fallback) and other callers that need the model in a different
     persona/shape, e.g. interview.py's interviewer/evaluator prompts.
     Returns the reply text, or None on any failure (no key, network error,
     timeout, malformed response). Never raises."""
+    payload: dict = {"messages": messages, "max_tokens": max_tokens, "temperature": temperature}
+    if response_format is not None:
+        payload["response_format"] = response_format
     message = _complete_message(
-        {"messages": messages, "max_tokens": max_tokens, "temperature": temperature}, timeout,
+        payload, timeout,
         action="work" if work else "chat",
     )
     if message is None:
@@ -1311,8 +1320,8 @@ def chat(
 
 
 def chat_with_tools(
-    messages: list[dict], tools: list[dict], *, max_tokens: int = 300, temperature: float = 0.6, timeout: float = 15.0,
-    role: str = "tools",
+    messages: list[dict], tools: list[dict], *, max_tokens: int = 300, temperature: float = 0.6,
+    timeout: float | None = None, role: str = "tools",
 ) -> dict | None:
     """One tool-calling round (ai/planner.py): the model's message --
     {"content": ..., "tool_calls": [...]} -- or None on any failure, with
@@ -1386,15 +1395,17 @@ def query_vision(
     return None
 
 
-def _complete_message(payload: dict, timeout: float, action: str) -> dict | None:
+def _complete_message(payload: dict, timeout: float | None, action: str) -> dict | None:
     """POST one chat completion (`payload` plus the endpoint's model) and
     return choices[0].message, or None on any failure. Shared transport
     for chat() and chat_with_tools(). Tries each endpoint in turn (the
     local brain, then the cloud) within one shared turn deadline: one retry
     on a non-timeout transport failure, none on HTTP error status, timeout
     or malformed body, then on to the next."""
-    endpoints = _work_endpoints(action) if action in ("tools", "work", "cloud") else _endpoints()
+    endpoints = _work_endpoints(action) if action in ("tools", "work", "cloud") else _reply_endpoints(is_interactive_busy())
     empty_fallback: dict | None = None
+    if timeout is None and any(cli_brain.is_endpoint(e.base_url) for e in endpoints):
+        timeout = _CLI_TURN_DEADLINE_S
     with _with_turn_deadline(endpoints, timeout, action):
         for endpoint in endpoints:
             remaining = _remaining_deadline()
@@ -1404,10 +1415,12 @@ def _complete_message(payload: dict, timeout: float, action: str) -> dict | None
                     backend="local" if endpoint.local else "cloud",
                 )
                 break
-            sent = payload
-            if _is_smol(endpoint) and "messages" in payload:
-                sent = dict(payload, messages=_for_small_model(payload["messages"]))
-            message = _complete_message_at(endpoint, sent, timeout, action)
+            if cli_brain.is_endpoint(endpoint.base_url):
+                reply = cli_brain.complete(endpoint, payload["messages"], _cli_timeout(endpoint is not endpoints[-1]))
+                if reply:
+                    return {"role": "assistant", "content": reply}
+                continue
+            message = _complete_message_at(endpoint, payload, timeout, action)
             if message is not None:
                 has_tools = bool(message.get("tool_calls"))
                 content = message.get("content")
@@ -1420,16 +1433,35 @@ def _complete_message(payload: dict, timeout: float, action: str) -> dict | None
     return empty_fallback
 
 
-def _effective_timeout(endpoint: _Endpoint, timeout: float, action: str) -> tuple[float, float]:
+def _effective_timeout(endpoint: _Endpoint, timeout: float | None, action: str) -> tuple[float, float]:
     is_local = endpoint.local or _is_loopback_url(endpoint.base_url)
-    base = max(0.0, float(timeout))
     connect = _LOCAL_CONNECT_TIMEOUT_S if is_local else _CLOUD_CONNECT_TIMEOUT_S
-    read = max(base, _LOCAL_READ_TIMEOUT_CAP_S) if is_local and action in ("tools", "chat", "work") else base
+    if timeout is not None:
+        read = max(0.0, float(timeout))
+    elif is_local and action in _LOCAL_BUDGET_ACTIONS:
+        read = _LOCAL_DEFAULT_READ_TIMEOUT_S
+    else:
+        read = _DEFAULT_REQUEST_TIMEOUT_S
     return (min(connect, read), read)
 
 
-def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float, action: str) -> dict | None:
+_VALID_REASONING_EFFORTS = frozenset({"low", "medium", "high", "xhigh"})
+
+
+def _apply_reasoning_effort(endpoint: _Endpoint, body: dict) -> dict:
+    """Attach `reasoning_effort` for non-local cloud requests when explicitly set."""
+    if endpoint.local or _is_loopback_url(endpoint.base_url):
+        return body
+    effort = settings.get_str("NIKKI_REASONING_EFFORT", "").strip().lower()
+    if effort in _VALID_REASONING_EFFORTS and "reasoning_effort" not in body:
+        body = dict(body)
+        body["reasoning_effort"] = effort
+    return body
+
+
+def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float | None, action: str) -> dict | None:
     base_url, model, api_key, local = endpoint
+    ollama_client.note_used(base_url, model)
     attempt = 0
     started = time.monotonic()
     base_timeout = _effective_timeout(endpoint, timeout, action)
@@ -1448,13 +1480,14 @@ def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float, act
         if req_timeout is None:
             return _done("deadline_exceeded", None)
         try:
+            body = _apply_reasoning_effort(endpoint, {"model": model, **payload})
             resp = requests.post(
                 f"{base_url}/chat/completions",
                 headers={
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
                 },
-                json={"model": model, **payload},
+                json=body,
                 timeout=req_timeout,
             )
             resp.raise_for_status()
@@ -1463,6 +1496,11 @@ def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float, act
                 return _done("malformed_response", None)
             return _done("ok", message)
         except requests.HTTPError as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            if status == 400 and "response_format" in payload:
+                payload = {k: v for k, v in payload.items() if k != "response_format"}
+                attempt += 1
+                continue
             _note_http_error(endpoint, exc, action)
             return _done("http_error", None)
         except (requests.ReadTimeout, requests.ConnectTimeout):
@@ -1635,17 +1673,29 @@ def chat_stream(messages: list[dict], *, max_tokens: int = 150, temperature: flo
     json_reply: the messages ask for the {"emotion", "speech"} envelope
     (conversation_messages), so the local brain gets its format reminder."""
     started = time.monotonic()
-    endpoints = _endpoints()
-    with _with_turn_deadline(endpoints, 20.0, "stream"):
+    endpoints = _reply_endpoints(talking=True)
+    signed_in = any(cli_brain.is_endpoint(e.base_url) for e in endpoints)
+    with _with_turn_deadline(endpoints, _CLI_TURN_DEADLINE_S if signed_in else 20.0, "stream"):
         for endpoint in endpoints:
             remaining = _remaining_deadline()
             if remaining is not None and remaining <= 0:
                 debug_log.log("llm", action="stream", status="deadline_exceeded", model=endpoint.model)
                 break
+            if cli_brain.is_endpoint(endpoint.base_url):
+                answered = False
+                try:
+                    for piece in cli_brain.stream(endpoint, messages, _cli_timeout(endpoint is not endpoints[-1])):
+                        if not answered:
+                            latency.record("llm", time.monotonic() - started)
+                            answered = True
+                        yield piece
+                except cli_brain.CliError:
+                    pass
+                if answered:
+                    return
+                continue
             sent = messages
-            if _is_smol(endpoint):
-                sent = _for_small_model(messages)
-            elif json_reply and endpoint.local and messages and messages[-1].get("role") == "user":
+            if json_reply and endpoint.local and messages and messages[-1].get("role") == "user":
                 sent = [*messages[:-1], dict(messages[-1], content=f"{messages[-1]['content']}\n\n{_LOCAL_JSON_REMINDER}")]
             resp = _open_stream(endpoint, sent, max_tokens, temperature)
             if resp is None:
@@ -1688,6 +1738,7 @@ def _open_stream(endpoint: _Endpoint, messages: list[dict], max_tokens: int, tem
     """The streaming response from one endpoint, or None if it couldn't be
     opened."""
     base_url, model, api_key, local = endpoint
+    ollama_client.note_used(base_url, model)
     is_local = local or _is_loopback_url(base_url)
     base_timeout = _effective_timeout(endpoint, 20.0 if is_local else 12.0, "stream")
     request_kwargs = dict(
@@ -1696,13 +1747,13 @@ def _open_stream(endpoint: _Endpoint, messages: list[dict], max_tokens: int, tem
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
         },
-        json={
+        json=_apply_reasoning_effort(endpoint, {
             "model": model,
             "messages": messages,
             "max_tokens": max_tokens,
             "temperature": temperature,
             "stream": True,
-        },
+        }),
         stream=True,
     )
     attempt = 0
@@ -1956,5 +2007,3 @@ def stream_complete_with_history(
         yield line, None
     if stream.emotion and not announced:
         yield "", stream.emotion
-
-

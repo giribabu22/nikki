@@ -4,7 +4,6 @@ ENV PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     QT_QPA_PLATFORM=offscreen \
-    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     DISPLAY=:99
 
 RUN apt-get update \
@@ -19,9 +18,7 @@ RUN useradd --create-home tester \
 WORKDIR /app
 
 COPY requirements.txt ./
-RUN pip install -r requirements.txt pytest pytest-timeout \
-    && python -m playwright install --with-deps chromium \
-    && rm -rf /var/lib/apt/lists/*
+RUN pip install -r requirements.txt pytest pytest-timeout
 
 COPY --chown=tester:tester . ./
 RUN chown tester:tester /app

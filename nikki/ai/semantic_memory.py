@@ -740,7 +740,7 @@ class SemanticMemoryStore:
 
         return self._mutate(subject, plan)
 
-    def forget_all(self, subject: str = "user") -> int:
+    def forget_all(self, subject: str | None = None) -> int:
         def plan(rows):
             return len(rows), Changes(deletes={r["id"] for r in rows})
 
@@ -770,7 +770,7 @@ class SemanticMemoryStore:
 
         return self._mutate(subject, plan)
 
-    def forget_matching(self, term: str, subject: str = "user") -> int:
+    def forget_matching(self, term: str, subject: str | None = None) -> int:
         """Removes every fact whose predicate or value mentions `term`
         (case-insensitive) -- "forget everything about X"."""
         needle = term.strip().lower()
@@ -780,9 +780,17 @@ class SemanticMemoryStore:
         def plan(rows):
             ids = [
                 r["id"] for r in rows
-                if str(r["id"]).lower() == needle or needle in f"{r['predicate']} {r['value']}".lower()
+                if str(r["id"]).lower() == needle
+                or needle in f"{'' if r['subject'] == 'user' else r['subject']} {r['predicate']} {r['value']}".lower()
             ]
             changes = plan_delete(rows, ids)
+            return len(changes.deletes), changes
+
+        return self._mutate(subject, plan)
+
+    def forget_since(self, cutoff: float, subject: str | None = None) -> int:
+        def plan(rows):
+            changes = plan_delete(rows, [r["id"] for r in rows if float(r.get("created_at") or 0.0) >= cutoff])
             return len(changes.deletes), changes
 
         return self._mutate(subject, plan)

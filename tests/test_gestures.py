@@ -842,6 +842,7 @@ def test_pinch_debounce_engages_fast_and_lets_go_slowly():
 
 def test_os_mouse_lets_go_even_while_the_failsafe_would_refuse_it(monkeypatch):
     seen = []
+    monkeypatch.setattr("nikki.agent.drivers.native_selected", lambda: False)
     monkeypatch.setattr(gestures.pyautogui, "mouseUp", lambda: seen.append(gestures.pyautogui.FAILSAFE))
     monkeypatch.setattr(gestures.pyautogui, "keyUp", lambda key: seen.append((key, gestures.pyautogui.FAILSAFE)))
     gestures._OsMouse().release()

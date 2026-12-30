@@ -85,9 +85,8 @@ if not _IN_PYTEST:
 DATA_DIR = Path(os.getenv("NIKKI_DATA_DIR") or WRITABLE_ROOT / "data")
 HISTORY_DIR = DATA_DIR / "history"
 MEMORY_DIR = DATA_DIR / "memory"
-BROWSER_PROFILE_DIR = WRITABLE_ROOT / ".browser_profile"
 
-for _dir in (DATA_DIR, HISTORY_DIR, MEMORY_DIR, BROWSER_PROFILE_DIR):
+for _dir in (DATA_DIR, HISTORY_DIR, MEMORY_DIR):
     try:
         _dir.mkdir(parents=True, exist_ok=True)
     except (OSError, PermissionError):

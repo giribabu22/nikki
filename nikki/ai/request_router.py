@@ -15,6 +15,7 @@ from typing import Any, Callable, Optional
 
 import requests
 
+from nikki.ai import ollama_client
 from nikki.core import debug_log, resources, settings
 from nikki.core.child_env import child_env
 
@@ -340,9 +341,7 @@ def shortlist_tools(
 
 
 def _installed_models() -> list[str]:
-    from nikki.ai import ollama_manager
-
-    return [m.get("name", "") for m in ollama_manager.list_models_detailed()]
+    return [m.get("name", "") for m in ollama_client.list_models_detailed()]
 
 
 def loaded_models() -> list[str]:
@@ -535,6 +534,7 @@ def _run_warm(job: WarmJob, key: str) -> None:
                 return
         hold = warm_hold()
         job.keep_alive = hold
+        ollama_client.note_used(OLLAMA_URL, name)
         try:
             resp = requests.post(
                 f"{OLLAMA_URL}/api/generate", json={"model": name, "keep_alive": hold}, timeout=WARM_TIMEOUT_S,
@@ -684,6 +684,7 @@ def _note_prompt_tokens(model: str, data: dict, num_ctx: int) -> None:
 
 def _ollama_chat(model: str, messages: list[dict], tools: list[dict], timeout: float) -> dict:
     num_ctx = context_tokens()
+    ollama_client.note_used(OLLAMA_URL, model)
     resp = requests.post(
         f"{OLLAMA_URL}/api/chat",
         json={
@@ -794,7 +795,12 @@ VERIFY_PROMPT = (
 )
 
 
+class VerifyUnavailable(RuntimeError):
+    pass
+
+
 def verify_choice(text: str, decision: "Decision", history: Optional[list[dict]] = None, *,
+                  raise_errors: bool = False,
                   chat_fn: Callable[[str, list[dict], list[dict], float], dict] = _ollama_chat,
                   timeout: float = BUDGET_S) -> bool:
     """A tool choice requires an unambiguous affirmative from its verifier."""
@@ -821,8 +827,13 @@ def verify_choice(text: str, decision: "Decision", history: Optional[list[dict]]
         message = chat_fn(name, [{"role": "system", "content": VERIFY_PROMPT}, {"role": "user", "content": prompt}], [], timeout)
     except Exception as exc:
         debug_log.log("ai_router", action="verify_error", error=type(exc).__name__)
+        if raise_errors:
+            raise VerifyUnavailable(type(exc).__name__) from exc
         return False
     answer = message.get("content") if isinstance(message, dict) else None
+    if raise_errors and not (isinstance(answer, str) and answer.strip()):
+        debug_log.log("ai_router", action="verify_error", error="empty_answer")
+        raise VerifyUnavailable("empty_answer")
     approved = isinstance(answer, str) and answer.strip().casefold() in {"yes", "yes."}
     debug_log.log("ai_router", action="verify", tool=action[:60], approved=approved)
     return approved
@@ -1377,6 +1388,31 @@ def route(state: Any, spoken_text: str, history: Optional[list[dict]] = None, br
     return route_outcome(state, spoken_text, history, browser=browser, source=source) == HANDLED
 
 
+def _exact_registry_agrees(text: str, decision: "Decision") -> bool:
+    """P0.3: Skip the redundant second Ollama verify call when deterministic REGISTRY matches the exact same intent."""
+    if decision.kind != "tool" or len(decision.steps()) != 1:
+        return False
+    from nikki.automation import commands
+    from nikki.core.intents import REGISTRY
+
+    lowered = (text or "").lower().strip()
+    if len(lowered.split()) > 6:
+        return False
+    matched = REGISTRY.match(lowered)
+    if matched is None or commands._keyword_overreach(lowered):
+        return False
+    intent = matched[0]
+    if intent.name in commands._CHAT_INTENTS or intent.name in ASK_FIRST:
+        return False
+    if intent.name not in RUN_WITHOUT_ASK and getattr(intent, "risk", None) is not None:
+        from nikki.core.intents import Risk
+
+        if intent.risk != Risk.LOW:
+            return False
+    mapped = plan_all(text, decision)
+    return len(mapped) == 1 and mapped[0].action == "run" and mapped[0].intent == intent.name
+
+
 def route_outcome(state: Any, spoken_text: str, history: Optional[list[dict]] = None, browser: Any = None,
                   source: str = "voice") -> str:
     if not enabled():
@@ -1392,9 +1428,15 @@ def route_outcome(state: Any, spoken_text: str, history: Optional[list[dict]] = 
         return FAILED
     if decision is None:
         return FAILED
-    if decision.kind == "tool" and not verify_choice(spoken_text, decision, history):
-        _mark_outcome(spoken_text, "chat")
-        return CHAT
+    if decision.kind == "tool" and not _exact_registry_agrees(spoken_text, decision):
+        try:
+            approved = verify_choice(spoken_text, decision, history, raise_errors=True)
+        except VerifyUnavailable:
+            _mark_outcome(spoken_text, "verify_failed")
+            return FAILED
+        if not approved:
+            _mark_outcome(spoken_text, "chat")
+            return CHAT
     all_plans = plan_all(spoken_text, decision)
     if any(p.action == "high_risk" for p in all_plans):
         _mark_outcome(spoken_text, "high_risk")

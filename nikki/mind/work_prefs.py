@@ -46,6 +46,13 @@ def save(prefs: WorkPrefs, path=None) -> None:
     save_json_atomic(PREFS_FILE if path is None else path, asdict(prefs))
 
 
+def forget_all(path=None) -> int:
+    target = PREFS_FILE if path is None else path
+    existed = target.exists()
+    target.unlink(missing_ok=True)
+    return int(existed)
+
+
 def _hour(h: str, m: str | None, suffix: str | None, fallback_pm: bool) -> float:
     hour = int(h) % 24
     if suffix:

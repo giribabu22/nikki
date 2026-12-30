@@ -90,7 +90,7 @@ def test_the_wrapped_stream_still_closes_the_real_one():
 
 @pytest.fixture
 def worker(monkeypatch):
-    w = ui.BrowserWorker.__new__(ui.BrowserWorker)
+    w = ui.CommandWorker.__new__(ui.CommandWorker)
     handled, listens, stops = [], [], []
     w.bus = SimpleNamespace(publish=lambda *_a, **_k: None)
     w.state = SimpleNamespace(
@@ -147,14 +147,14 @@ def test_no_follow_up_mic_opens_in_front_of_a_typed_line(worker, monkeypatch):
 
     monkeypatch.setattr(ui, "handle", handle_then_type)
     worker.heard.extend(["what time is it", "and the date"])
-    worker.w._listen_and_respond(browser=None)
+    worker.w._listen_and_respond()
     assert worker.handled == ["what time is it"]
     assert worker.listens == [ui._TAP_LISTEN_S]
 
 
 def test_a_tap_with_a_typed_line_waiting_lets_the_line_go_first(worker):
     worker.w._typed_waiting = 1
-    worker.w._listen_and_respond(browser=None)
+    worker.w._listen_and_respond()
     assert worker.listens == []
 
 
@@ -163,12 +163,12 @@ def test_running_the_typed_line_clears_the_hold_and_needs_no_mic(worker, monkeyp
     monkeypatch.setattr(tts, "is_busy", lambda: False)
     worker.w.submit_typed("tell me a joke")
     kind, *rest = worker.w._jobs.get_nowait()
-    worker.w._run_job(browser=None, kind=kind, rest=rest)
+    worker.w._run_job(kind=kind, rest=rest)
     assert worker.handled == ["tell me a joke"]
     assert not worker.w._typed_pending()
     assert worker.listens == []
     worker.heard.append("and another one")
-    worker.w._listen_and_respond(browser=None)
+    worker.w._listen_and_respond()
     assert worker.handled[-1] == "and another one"
 
 
@@ -183,5 +183,5 @@ def test_her_question_is_not_listened_for_while_they_type_the_answer(worker, mon
     monkeypatch.setattr(worker.w, "_wait_until_question_asked", lambda: True)
     worker.w._typed_waiting = 1
     worker.heard.append("yes")
-    worker.w._listen_for_answer(browser=None)
+    worker.w._listen_for_answer()
     assert worker.listens == []

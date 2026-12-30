@@ -37,13 +37,9 @@ app windows, following the literal cursor while wandering, hiding behind
 windows, reacting to OS notifications, mini-games. What's here is a real
 roaming character, not the full pet-simulation engine.
 
-Playwright's sync API is thread-affine: whatever thread creates the browser
-is the *only* thread ever allowed to touch it again, or you get
-`greenlet.error: Cannot switch to a different thread`. So there is exactly
-one persistent background thread (BrowserWorker) that owns the Browser
-instance and processes every job that might touch it -- taps, the periodic
-battery/meeting check, and shutdown -- serialized through a queue, in the
-order they arrive. Nothing else is allowed to call browser/web_actions code.
+One persistent background thread (CommandWorker) processes every job -- taps,
+typed commands, the periodic meeting check, and shutdown -- serialized through
+a queue, in the order they arrive.
 
 UI updates are marshalled back to the Qt main thread via a Qt signal, since
 Qt widgets aren't safe to touch from a non-UI thread directly (a queued
@@ -80,7 +76,6 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 from nikki.ai import agenda, mood_weighting, threads
 from nikki.core.lifecycle import State, lifecycle
-from nikki.automation import web_actions
 from nikki.avatar import reactions, sprites
 from nikki.companion import dev_watch, music_sense, notifications, reminders, session_watch, special_days, weather_watch
 from nikki.core import debug_log
@@ -90,9 +85,8 @@ from nikki.perception import gestures, presence, vision_games, win32_windows, wi
 from nikki.perception.audio_level import LevelMeter
 from nikki.perception.cursor_play import CursorPlayDetector
 from nikki.companion.battery import BatteryMonitor
-from nikki.automation.browser import Browser, BrowserUnavailable, LazyBrowser
 from nikki.core.bus import EventBus
-from nikki.automation.commands import handle
+from nikki.automation.commands import handle, muted_reply
 from nikki.core.config import AUTH_REQUIRED
 from nikki.ai.context import DesktopContext, activity_insights_enabled
 from nikki.mind import day_plan as day_plan_module
@@ -116,7 +110,7 @@ from nikki.ui.ui_debug_hud import DebugHUD
 from nikki.ui.ui_director import DirectorMixin
 from nikki.ui.ui_coaching_overlay import CoachingOverlay
 from nikki.ui.ui_gaze_calibration import GazeCalibrationOverlay
-from nikki.ui import ui_setup
+from nikki.ui import ui_setup, ui_step_aside
 from nikki.ui.ui_interview_dashboard import InterviewPage
 from nikki.ui.ui_chat_bar import QuickChatBar
 from nikki.ui.ui_speech import SpeechBubble, SpeechMixin
@@ -183,6 +177,18 @@ def _stop_everything_compat(control_mod, state, via: str) -> tuple[bool, str]:
         return stop_fn(state, via=via)
 
 
+API_CHAT_WAIT_S = 90.0
+
+
+class ChatTicket:
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+        self.failed = False
+        self.muted = False
+        self.done = threading.Event()
+        self.abandoned = threading.Event()
+
+
 def _unmute_for_user(state) -> None:
     """Tapping or typing is the user asking to talk, so it lifts a mute or
     focus timer -- except a meeting's mute, which holds until the meeting
@@ -194,23 +200,38 @@ def _unmute_for_user(state) -> None:
 
 
 def _background_step(stage, action, *args, **kwargs):
+    comp_id = "reminder_" + stage
     try:
         start = State.RECOVERING if stage == "recovery" else State.BUSY
-        with lifecycle.operation("reminder_" + stage, start):
-            return action(*args, **kwargs)
-    except Exception:
+        with lifecycle.operation(comp_id, start):
+            result = action(*args, **kwargs)
+    except Exception as exc:
         logging.getLogger(__name__).exception("background_step_failed", extra={"stage": stage})
+        try:
+            from nikki.core import health_notifications
+
+            health_notifications.record_step_failure(comp_id, exc)
+        except Exception:
+            pass
         return None
+    try:
+        from nikki.core import health_notifications
+
+        health_notifications.record_step_success(comp_id)
+    except Exception:
+        pass
+    return result
 
 
-class BrowserWorker:
-    """Owns the one Playwright Browser instance and its OS thread. All
-    browser-touching work goes through submit(); nothing else may call
-    Browser()/web_actions/commands.handle directly."""
+class CommandWorker:
+    """Runs every spoken or typed command on one thread, in order. All of that
+    work goes through submit()."""
 
     def __init__(self, bus: EventBus) -> None:
         self.bus = bus
         self._jobs: "queue.Queue[tuple]" = queue.Queue()
+        self._accepting_chat = threading.Event()
+        self.clause_stream_running = lambda: False
         self.state = NikkiState()
         self.state.bus = bus
         self.orchestrator = CompanionOrchestrator(self.state, bus, submit_tick=self.submit_tick)
@@ -306,6 +327,26 @@ class BrowserWorker:
             return
         _unmute_for_user(self.state)
         self._last_input_mode = "typed"
+        self._queue_typed(phrase)
+
+    def chat_turn(self, phrase: str, timeout: float = API_CHAT_WAIT_S) -> dict:
+        if not self._accepting_chat.is_set():
+            raise ConnectionError("the conversation worker isn't running")
+        ticket = ChatTicket()
+        self._queue_typed(phrase, ticket)
+        deadline = time.monotonic() + timeout
+        while not ticket.done.wait(min(0.5, max(0.0, deadline - time.monotonic()))):
+            if not self._accepting_chat.is_set():
+                ticket.abandoned.set()
+                raise ConnectionError("the conversation worker stopped")
+            if time.monotonic() >= deadline:
+                ticket.abandoned.set()
+                raise TimeoutError("no reply in time")
+        if ticket.failed and not ticket.lines:
+            raise ConnectionError("that turn failed")
+        return {"reply": " ".join(ticket.lines), "muted": ticket.muted}
+
+    def _queue_typed(self, phrase: str, *ticket: ChatTicket) -> None:
         with _TYPED_LOCK:
             self._typed_waiting = getattr(self, "_typed_waiting", 0) + 1
         if tts.is_speaking() or tts.is_busy():
@@ -317,7 +358,7 @@ class BrowserWorker:
         wake_monitor = getattr(self, "wake_monitor", None)
         if wake_monitor is not None:
             wake_monitor.interrupt()
-        self._jobs.put(("command", phrase, "typed"))
+        self._jobs.put(("command", phrase, "typed", *ticket))
 
     def _typed_pending(self) -> bool:
         """A typed line is waiting: don't open the mic in front of it."""
@@ -345,13 +386,14 @@ class BrowserWorker:
             and not self._in_conversation
             and not tts.is_busy()
             and not tts.is_speaking()
+            and not getattr(self, "clause_stream_running", lambda: False)()
         )
 
     def _on_wake_phrase(self, phrase: str) -> None:
         """Route ambient wake speech through the normal serialized worker."""
-        self._wake_idle.clear()
         if follow_up.is_stop_interrupt(phrase):
             return
+        self._wake_idle.clear()
         command = follow_up.strip_wake_word(phrase)
         if command:
             self._jobs.put(("command", command))
@@ -359,7 +401,7 @@ class BrowserWorker:
             self._jobs.put(("tap",))
 
     def submit_tick(self) -> None:
-        """The 60 s timer. The browser steps queue like any job, but everything
+        """The 60 s timer. The meeting check queues like any job, but everything
         else runs now on its own thread: while a conversation, game or
         interview holds the worker, reminders and housekeeping must not wait."""
         self._jobs.put(("tick",))
@@ -397,7 +439,6 @@ class BrowserWorker:
                      "dev_watch", "weather_watch", "proactive_vision"):
             with lifecycle.operation(name, State.INITIALIZING, State.RUNNING):
                 getattr(self, name).start()
-        browser = LazyBrowser()
         audio_duck.restore_leftovers()
         stt.calibrate()
 
@@ -441,12 +482,14 @@ class BrowserWorker:
         try:
             self.wake_monitor.start()
             lifecycle.set("worker", State.RUNNING)
+            self._accepting_chat.set()
             while True:
                 kind, *rest = self._jobs.get()
                 if kind == "quit":
                     break
-                self._run_job(browser, kind, rest)
+                self._run_job(kind, rest)
         finally:
+            self._accepting_chat.clear()
             lifecycle.set("worker", State.STOPPING)
             self._reminder_scheduler.stop()
 
@@ -457,7 +500,6 @@ class BrowserWorker:
                      "dev_watch", "weather_watch", "proactive_vision"):
             with lifecycle.operation(name, State.STOPPING, State.STOPPED):
                 getattr(self, name).stop()
-        browser.close()
         self.orchestrator.close()
         tts.remove_said_listener(self.state.record_spoken)
         tts.remove_interrupt_listener(self._on_interrupted)
@@ -493,33 +535,47 @@ class BrowserWorker:
             acknowledged=new.acknowledged,
         )
 
-    def _run_job(self, browser: LazyBrowser, kind: str, rest: list) -> None:
+    def _run_job(self, kind: str, rest: list) -> None:
         tts.clear_interrupt()
         trace = self.orchestrator.trace
         trace.begin(kind)
         try:
             if kind == "tap":
-                self._listen_and_respond(browser)
+                self._listen_and_respond()
             elif kind == "tick":
-                self._browser_tick(browser)
+                self._meeting_tick()
             elif kind == "command":
-                is_typed = rest[1:] == ["typed"]
+                is_typed = rest[1:2] == ["typed"]
+                ticket = rest[2] if len(rest) > 2 else None
                 if is_typed:
                     with _TYPED_LOCK:
                         self._typed_waiting = max(0, getattr(self, "_typed_waiting", 0) - 1)
+                if ticket is not None and ticket.abandoned.is_set():
+                    return
                 self._current_command_typed = is_typed
                 try:
-                    self._run_command(browser, rest[0])
+                    if ticket is None:
+                        self._run_command(rest[0])
+                    elif self.state.muted and (reminder := muted_reply(rest[0])):
+                        ticket.lines.append(reminder)
+                    else:
+                        from nikki.agent import approvals
+
+                        with tts.capture_lines(ticket.lines), approvals.answers_from("api"):
+                            self._run_command(rest[0])
+                except Exception:
+                    if ticket is not None:
+                        ticket.failed = True
+                    raise
                 finally:
                     self._current_command_typed = False
+                    if ticket is not None:
+                        ticket.muted = bool(self.state.muted)
+                        ticket.done.set()
             elif kind == "answer":
-                self._listen_for_answer(browser)
+                self._listen_for_answer()
             elif kind == "answer_question":
-                self._listen_for_question(browser, *rest)
-        except BrowserUnavailable as exc:
-            trace.failed(exc)
-            print(f"Nikki: couldn't start the browser ({exc})", flush=True)
-            self.orchestrator.say("Sorry, I couldn't open the browser for that one.")
+                self._listen_for_question(*rest)
         except Exception as exc:
             trace.failed(exc)
             print(f"Nikki: that one didn't work ({type(exc).__name__}: {exc})", flush=True)
@@ -596,7 +652,7 @@ class BrowserWorker:
         self.orchestrator.perform(f"Welcome back, {name}.", "happy")
         return True
 
-    def _listen_and_respond(self, browser: Browser) -> None:
+    def _listen_and_respond(self) -> None:
         _unmute_for_user(self.state)
         if not stt.ready():
             self.orchestrator.trace.expect_reason(_STILL_LOADING_LINE, "I said that because you tapped me while the speech model was still loading.", "tap")
@@ -643,7 +699,7 @@ class BrowserWorker:
                     self.orchestrator.trace.expect_reason(line, "I said that because you tapped me to talk and I didn't catch clear speech.", "tap")
                     self.orchestrator.say(line)
                 return
-            self._converse(spoken, browser)
+            self._converse(spoken)
         finally:
             self._in_conversation = False
             self._barge_in_pending = False
@@ -694,14 +750,14 @@ class BrowserWorker:
         if len(suppressed) > 8:
             del suppressed[:-8]
 
-    def _converse(self, spoken: str, browser: Browser) -> None:
+    def _converse(self, spoken: str) -> None:
         """Answer, then keep the conversation going (follow_up.py): the mic
         stays open for the next sentence -- especially whenever she asks a question
         or the user barged in with their voice -- so one tap carries a natural
         back-and-forth. Silence ends it quietly."""
         self._question_pending = False
         self._barge_in_pending = False
-        self._respond(spoken, browser)
+        self._respond(spoken)
         turns = 0
         while True:
             barge_in = getattr(self, "_barge_in_pending", False)
@@ -728,7 +784,7 @@ class BrowserWorker:
                 self.orchestrator.trace.expect_reason("Okay.", "I said okay because you wrapped up the conversation.", "tap")
                 self.orchestrator.say("Okay.")
                 return
-            self._respond(spoken, browser)
+            self._respond(spoken)
 
     def _on_thread_opened(self, **_payload) -> None:
         """Bus listener (any thread): she just asked you something. Inside a
@@ -765,7 +821,7 @@ class BrowserWorker:
         if not in_conv and not getattr(self, "_listening", False):
             self._jobs.put(("answer_question", text))
 
-    def _listen_for_question(self, browser: Browser, asked_text: str = "") -> None:
+    def _listen_for_question(self, asked_text: str = "") -> None:
         """Hands-free listening job triggered whenever Nikki asks the user any question.
         Waits until her question finishes playing, then opens the microphone
         for their answer."""
@@ -800,14 +856,14 @@ class BrowserWorker:
             if speech_choices.is_closer(spoken, self.state):
                 self.orchestrator.say("Okay.")
                 return
-            self._converse(spoken, browser)
+            self._converse(spoken)
         finally:
             self._in_conversation = False
             self._barge_in_pending = False
             if listened:
                 self.bus.publish("state_changed", status="idle")
 
-    def _listen_for_answer(self, browser: Browser) -> None:
+    def _listen_for_answer(self) -> None:
         """The "answer" job: once she has finished asking, listen for the
         reply. Silence closes it quietly -- the question stays open for a
         later tap until it expires. Never for an unverified user (face
@@ -836,7 +892,7 @@ class BrowserWorker:
                 self.orchestrator.trace.expect_reason("Okay.", "I said okay because you wrapped up the conversation.", "tap")
                 self.orchestrator.say("Okay.")
                 return
-            self._converse(spoken, browser)
+            self._converse(spoken)
         finally:
             self._in_conversation = False
             self._barge_in_pending = False
@@ -905,7 +961,7 @@ class BrowserWorker:
         self.orchestrator.trace.heard(spoken, "unclear" if self._speech_question else stt.last_status)
         return spoken
 
-    def _respond(self, spoken: str, browser: Browser) -> None:
+    def _respond(self, spoken: str) -> None:
         if getattr(self, "_current_command_typed", False):
             try:
                 sig = inspect.signature(handle)
@@ -915,16 +971,16 @@ class BrowserWorker:
             except (TypeError, ValueError):
                 accepts_source = False
             if accepts_source:
-                handle(spoken, browser, self.state, source="typed")
+                handle(spoken, None, self.state, source="typed")
             else:
-                handle(spoken, browser, self.state)
+                handle(spoken, None, self.state)
         else:
-            handle(spoken, browser, self.state)
+            handle(spoken, None, self.state)
         self._last_exchange_at = time.monotonic()
         self.state.affection.record("conversation")
         self.state.relationship_memory.note_conversation()
 
-    def _run_command(self, browser: Browser, phrase: str) -> None:
+    def _run_command(self, phrase: str) -> None:
         """Menu-triggered command or typed chat input (see submit_command).
         Voice/menu responses that ask a question automatically open the mic;
         typed chat inputs keep control with the chat bar."""
@@ -942,7 +998,7 @@ class BrowserWorker:
         self._question_pending = False
         self._barge_in_pending = False
         try:
-            self._respond(phrase, browser)
+            self._respond(phrase)
             barge_in = getattr(self, "_barge_in_pending", False)
             ask_follow = not typed and getattr(self, "_question_pending", False)
             if (barge_in or ask_follow) and not self.state.muted and not self._typed_pending():
@@ -961,7 +1017,7 @@ class BrowserWorker:
                         spoken = self._clarify_and_retry(timeout=wait_s)
                     self.bus.publish("state_changed", status="thinking")
                     if spoken and not speech_choices.is_closer(spoken, self.state):
-                        self._converse(spoken, browser)
+                        self._converse(spoken)
             else:
                 self._question_pending = False
         finally:
@@ -1074,7 +1130,7 @@ class BrowserWorker:
             if rem_store is not None and hasattr(rem_store, "recover_on_startup"):
                 with lifecycle.operation("startup_recovery", State.RECOVERING):
                     report = rem_store.recover_on_startup()
-                _background_step("restore_ack", BrowserWorker._restore_reminder_ack, self, report, startup=True)
+                _background_step("restore_ack", CommandWorker._restore_reminder_ack, self, report, startup=True)
                 if report.missed:
                     _background_step("startup_missed", self._propose_missed_reminders, report.missed)
                 for item in report.to_deliver:
@@ -1117,7 +1173,7 @@ class BrowserWorker:
             if report and report.missed:
                 _background_step("missed", self._propose_missed_reminders, report.missed)
             if report and (report.uncertain or getattr(self, "_pending_reminder_review", None)):
-                _background_step("restore_ack", BrowserWorker._restore_reminder_ack, self, report)
+                _background_step("restore_ack", CommandWorker._restore_reminder_ack, self, report)
         if hasattr(store, "poll_due"):
             items = _background_step("due", store.poll_due, maintenance=maintenance) or []
         elif hasattr(store, "due_items"):
@@ -1139,12 +1195,12 @@ class BrowserWorker:
                              reminder_id=item.get("id"))
 
     def _lightweight_tick(self) -> None:
-        """The part of the 60 s tick that needs no browser, so it runs off the
+        """The part of the 60 s tick that joins no meeting, so it runs off the
         worker thread (see submit_tick). It must never speak directly: it can
         now fire mid-conversation, so lines go through the agenda, which
         waits for a lull."""
         if not hasattr(self, "_reminder_scheduler"):
-            BrowserWorker._reminder_tick(self)
+            CommandWorker._reminder_tick(self)
         self.bus.publish("background_tick")
         before = self.state.affection.last_seen
         self.state.affection.decay_if_ignored()
@@ -1199,18 +1255,11 @@ class BrowserWorker:
             self.state.daily_announcer.check()
         self.state.uptime_watcher.check()
 
-    def _browser_tick(self, browser: Browser) -> None:
-        """The part of the tick that touches Playwright, which is bound to the
-        worker thread -- so it stays a queued job."""
-        self._track_meeting(check_and_join_due(browser))
-        if self.context.music_playing:
-            if web_actions.poll_song_change(browser):
-                self.bus.publish("long_listening")
-        else:
-            web_actions.reset_music_session()
+    def _meeting_tick(self) -> None:
+        self._track_meeting(check_and_join_due())
 
 
-class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, ReactionsMixin, EmotionMixin, AgendaMixin, MenuMixin, HandPlayMixin, Avatar3DMixin, DirectorMixin, QWidget):
+class Bubble(ui_step_aside.StepAsideMixin, DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, ReactionsMixin, EmotionMixin, AgendaMixin, MenuMixin, HandPlayMixin, Avatar3DMixin, DirectorMixin, QWidget):
     talk_hotkey_pressed = Signal()
     quit_requested_signal = Signal()
     _ui_dispatch = Signal(object)
@@ -1230,7 +1279,10 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
 
     def bring_to_top(self) -> None:
         """Back to the top of the always-on-top band -- without taking the
-        keyboard focus, so a hotkey press never pulls you out of your app."""
+        keyboard focus, so a hotkey press never pulls you out of your app.
+        Not while a dialog of hers is open (ui_step_aside.py)."""
+        if getattr(self, "_aside_for", None) is not None:
+            return
         if sys.platform == "win32":
             win32_windows.raise_topmost(int(self.winId()))
             if self._avatar_3d is not None and self._avatar_3d.isVisible():
@@ -1246,6 +1298,8 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         back on top. Never over a fullscreen game or video, never when
         nothing covers her (her own bubble and chat bar stay above her)."""
         if not self.isVisible() or getattr(self, "_focus_mode", "normal") == "fullscreen" or sys.platform != "win32":
+            return
+        if getattr(self, "_aside_for", None) is not None:
             return
         hwnd = int(self.winId())
         if not win32_windows.covered_by_other_program(hwnd):
@@ -1311,7 +1365,7 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         else:
             self.__dict__["_mood_fallback"] = value
 
-    def __init__(self, worker: BrowserWorker) -> None:
+    def __init__(self, worker: CommandWorker) -> None:
         super().__init__()
         self.worker = worker
         self.status = "idle"
@@ -1599,6 +1653,10 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         self._top_timer.timeout.connect(self._keep_on_top)
         self._top_timer.start(_TOP_CHECK_MS)
 
+        self._aside_timer = QTimer(self)
+        self._aside_timer.timeout.connect(self._check_dialogs)
+        self._aside_timer.start(ui_step_aside.CHECK_MS)
+
         QTimer.singleShot(25_000, self._run_initial_routine_phase)
 
     def set_presence_scan(self, on: bool) -> None:
@@ -1742,6 +1800,8 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         raw = str(text or "").strip()
         if not raw:
             return
+        if follow_up.wake_word_enabled() and not follow_up.matches_wake_word(raw) and not stt.something_to_stop():
+            return
         state = getattr(self.worker, "state", None)
         try:
             from nikki.agent import control as agent_control
@@ -1774,7 +1834,7 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         except Exception:
             return None
         try:
-            return ClauseStreamListener(
+            listener = ClauseStreamListener(
                 on_clause=self._on_streaming_clause,
                 on_interrupt=self._on_streaming_interrupt,
                 bus=getattr(self.worker, "bus", None),
@@ -1782,6 +1842,8 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
             )
         except Exception:
             return None
+        self.worker.clause_stream_running = lambda: bool(getattr(self._clause_listener, "running", False))
+        return listener
 
     def _should_stream_clauses(self) -> bool:
         if not _safe_bool_setting("NIKKI_STREAM_CLAUSES", True):
@@ -1789,8 +1851,6 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         state = getattr(self.worker, "state", None)
         if state is not None and getattr(state, "muted", False):
             return False
-        if follow_up.wake_word_enabled():
-            return True
         if getattr(self.worker, "_listening", False) or getattr(self.worker, "_in_conversation", False):
             return True
         if getattr(self, "_task_stream_active", False):
@@ -1820,8 +1880,10 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
             return
         try:
             if self._should_stream_clauses():
-                if not getattr(listener, "running", False):
-                    listener.start()
+                if not getattr(listener, "running", False) and listener.start():
+                    monitor = getattr(self.worker, "wake_monitor", None)
+                    if monitor is not None:
+                        monitor.interrupt()
             elif getattr(listener, "running", False):
                 listener.stop()
         except Exception:
@@ -1961,15 +2023,11 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
             note.dismiss()
 
     def start_onboarding(self) -> None:
-        """First start: open the Hub on its Guide tab and walk through the
-        getting-started wizard on top of it."""
-        from nikki.ui.ui_app_window import NikkiAppWindow
-        self.open_app_window()
-        win = NikkiAppWindow.get_instance(bubble=self, worker=self.worker)
-        win.show_guide()
-        win.run_onboarding()
-        if ui_setup.needs_setup():
-            self._show_setup()
+        """First start: the setup window on its own. It asks for everything,
+        so no second form follows, and it leaves Nikki free to be dragged."""
+        from nikki.ui import ui_onboarding
+
+        ui_onboarding.open_wizard(self, on_closed=self.open_app_window)
 
 
 _GAZE_CALIBRATION_RESULT_LINES = {
@@ -2035,6 +2093,10 @@ def _wire_bus_to_local_api(worker, server) -> None:
     attach_bus = getattr(app_state, "attach_bus", None)
     if bus is not None and callable(attach_bus):
         attach_bus(bus)
+    attach_chat = getattr(app_state, "attach_chat_handler", None)
+    chat_turn = getattr(worker, "chat_turn", None)
+    if callable(attach_chat) and callable(chat_turn):
+        attach_chat(chat_turn)
     ensure = getattr(app_state, "ensure_listeners", None)
     if bus is not None and callable(ensure):
         bus.subscribe("agent_task", lambda **_kw: ensure())
@@ -2104,7 +2166,7 @@ def _run_application() -> None:
     ui_material.install(app)
 
     bus = EventBus()
-    worker = BrowserWorker(bus)
+    worker = CommandWorker(bus)
     sprites.set_skin(worker.state.appearance.skin_name)
 
     from nikki.ui import ui_splash, ui_toast
@@ -2149,7 +2211,8 @@ def _run_application() -> None:
     if bubble._stop_hotkey.start():
         print(f"Nikki: press {talk_hotkey.display(bubble._stop_hotkey.spec)} anywhere to stop every task", flush=True)
     bubble.start_live_controls()
-    if open_hub:
+    ui_onboarding.resume_downloads()
+    if open_hub and not ui_onboarding.needs_onboarding():
         QTimer.singleShot(0, bubble.open_app_window)
     warmup = _build_warmup_scheduler()
     bubble._warmup_scheduler = warmup
@@ -2172,10 +2235,16 @@ def _run_application() -> None:
             except Exception:
                 pass
 
+    from nikki.core import health_notifications
+
     api_server = start_local_api(worker)
+    health_notifications.start_monitor(
+        is_busy=lambda: health_notifications.should_defer_for_worker(worker),
+    )
     app.aboutToQuit.connect(warmup.cancel)
     app.aboutToQuit.connect(bubble.stop_live_controls)
     app.aboutToQuit.connect(_shutdown_avatar_3d)
+    app.aboutToQuit.connect(health_notifications.stop_monitor)
     app.aboutToQuit.connect(lambda: stop_local_api(api_server))
     app.aboutToQuit.connect(worker.submit_quit)
     QTimer.singleShot(400, warmup.start)
@@ -2186,4 +2255,5 @@ def _run_application() -> None:
         warmup.cancel()
         bubble.stop_live_controls()
         _shutdown_avatar_3d()
+        health_notifications.stop_monitor()
         stop_local_api(api_server)

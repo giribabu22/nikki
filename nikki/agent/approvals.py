@@ -8,6 +8,7 @@ question resolve the same approval id; the voice thread carries only that
 id, never the arguments."""
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import threading
@@ -16,7 +17,7 @@ import uuid
 import urllib.parse
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Iterator, Mapping, Optional
 
 from nikki.agent.danger import danger_reasons
 from nikki.agent.schemas import AgentAction
@@ -24,6 +25,24 @@ from nikki.agent.schemas import AgentAction
 log = logging.getLogger(__name__)
 
 APPROVAL_TTL_S = 120.0
+NEEDS_LOCAL = "That needs your OK on this PC, so say or type yes to me there."
+_answering = threading.local()
+
+
+@contextlib.contextmanager
+def answers_from(channel: str) -> Iterator[None]:
+    previous = answer_channel()
+    _answering.channel = channel
+    try:
+        yield
+    finally:
+        _answering.channel = previous
+
+
+def answer_channel() -> str:
+    return getattr(_answering, "channel", "voice")
+
+
 FINGERPRINT_KEYS = ("tag", "type", "role", "name", "submit", "secret_form", "form_action", "href")
 
 
@@ -55,6 +74,8 @@ def element_fingerprint(element: Optional[Mapping[str, Any]]) -> dict:
     fp = {k: element.get(k) for k in FINGERPRINT_KEYS}
     if element.get("tag") == "desktop_control":
         fp.update({key: element.get(key) for key in ("hwnd", "pid", "rect", "runtime_id", "automation_id", "title", "state", "states")})
+    elif element.get("tag") == "window":
+        fp.update({key: element.get(key) for key in ("hwnd", "pid", "rect", "class_name", "process")})
     merged = set(element.get("danger") or []) | set(danger_reasons(dict(element)))
     fp["danger"] = sorted(merged)
     return fp
@@ -104,9 +125,31 @@ def _site(origin: str) -> str:
 
 def _details(action: AgentAction, site: str, element: Optional[Mapping[str, Any]]) -> dict[str, str]:
     args = action.args or {}
-    details: dict[str, Any] = {"site": site, "action": action.tool.replace("browser_", "").replace("_", " ")}
-    if element and element.get("name"):
-        details["element"] = str(element["name"])[:80]
+    is_desktop = action.tool.startswith(("app_", "mouse_", "window_")) or action.adapter == "windows"
+    if is_desktop and not (site and site != "this page"):
+        app_label = str(args.get("app") or "").strip()
+        win_label = str(args.get("window") or "").strip()
+        if not app_label and win_label:
+            app_label = win_label.rsplit(" - ", 1)[-1].strip() if " - " in win_label else win_label
+        details: dict[str, Any] = {
+            "app": app_label or "Desktop app",
+            "action": action.tool.replace("app_", "").replace("mouse_", "mouse ").replace("_", " "),
+        }
+        if win_label:
+            details["window"] = re.sub(r"#\d+$", "", win_label)[:80]
+    else:
+        details = {"site": site, "action": action.tool.replace("browser_", "").replace("_", " ")}
+    if element and element.get("name") and not element.get("is_protected"):
+        clean_el = re.sub(r"#\d+$", "", str(element["name"]))[:80]
+        if clean_el and clean_el != details.get("window"):
+            details["element"] = clean_el
+    if action.tool == "mybrowser_tabs":
+        win = str(args.get("window") or "").strip()
+        if win:
+            details["window"] = win
+        tab_q = args.get("query") if args.get("query") is not None else args.get("title")
+        if tab_q is not None and str(tab_q).strip():
+            details["tab"] = str(tab_q).strip()
     if action.tool == "browser_fill" and "text" in args:
         details["value"] = args["text"]
     if action.tool == "browser_select" and "option" in args:
@@ -201,6 +244,10 @@ class ApprovalBroker:
                 listener(approval_id, outcome)
             except Exception:
                 log.exception("approval listener failed")
+
+    def needs_local(self, approval_id: str) -> bool:
+        row = self.store.get_approval(approval_id)
+        return str((row or {}).get("tier") or "").strip().lower() == "high"
 
     def decide(self, approval_id: str, approved: bool, via: str) -> bool:
         row = self.store.get_approval(approval_id)
@@ -379,7 +426,7 @@ def answer_by_voice(
     if yes is None:
         return None
     broker = shared()
-    decided = broker.decide(approval_id, yes, "voice")
+    decided = broker.decide(approval_id, yes, answer_channel())
     if not speak:
         return "yes" if (decided and yes) else "no"
     talk = say

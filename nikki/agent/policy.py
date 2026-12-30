@@ -42,6 +42,87 @@ _CAPTCHA = re.compile(
 )
 
 
+_APPROVAL_GATED_LAUNCH_APPS = frozenset({
+    "taskmgr",
+    "task manager",
+    "cmd",
+    "command prompt",
+    "windows terminal",
+    "wt",
+    "windowsterminal",
+    "git bash",
+    "git-bash",
+    "bash",
+})
+
+
+_SENSITIVE_LAUNCH_APPS = frozenset({
+    "regedit",
+    "registry editor",
+    "powershell",
+    "pwsh",
+    "windows powershell",
+    "terminal",
+    "sh",
+    "wsl",
+    "wslg",
+    "mmc",
+    "secpol",
+    "gpedit",
+    "compmgmt",
+    "services",
+    "eventvwr",
+    "consent",
+    "logonui",
+    "credentialuibroker",
+    "lockapp",
+    "cmdkey",
+    "runas",
+    "keepass",
+    "keepassxc",
+    "keypass",
+    "bitwarden",
+    "1password",
+    "lastpass",
+    "dashlane",
+    "enpass",
+    "nordpass",
+    "roboform",
+    "protonpass",
+    "keeper",
+    "tor",
+    "tor browser",
+})
+
+
+def _launch_app_candidates(app_name: str) -> set[str]:
+    raw = str(app_name or "").strip().lower()
+    if not raw:
+        return set()
+    base = raw.replace("\\", "/").rsplit("/", 1)[-1]
+    candidates = {raw, raw.removesuffix(".exe"), base, base.removesuffix(".exe")}
+    try:
+        from nikki.automation.app_launcher import canonical_name
+
+        canon = str(canonical_name(raw) or "").strip().lower()
+        if canon:
+            candidates.add(canon)
+            candidates.add(canon.removesuffix(".exe"))
+    except Exception:
+        pass
+    return {c for c in candidates if c}
+
+
+def _is_approval_gated_launch_app(app_name: str) -> bool:
+    candidates = _launch_app_candidates(app_name)
+    return any(c in _APPROVAL_GATED_LAUNCH_APPS for c in candidates)
+
+
+def _is_sensitive_launch_app(app_name: str) -> bool:
+    candidates = _launch_app_candidates(app_name)
+    return any(c in _SENSITIVE_LAUNCH_APPS for c in candidates)
+
+
 @dataclass(frozen=True)
 class PolicyContext:
     page_url: str = ""
@@ -81,7 +162,7 @@ def looks_like_card_number(text: str) -> bool:
 
 
 def _url_decision(url: str, policy: AgentPolicy) -> Optional[PolicyDecision]:
-    from nikki.agent.browser_session import normalize_url
+    from nikki.agent.agent_common import normalize_url
 
     target = normalize_url(url)
     ok, why = net_guard.check(target)
@@ -161,7 +242,7 @@ def _cross_origin(origin: str, ctx: PolicyContext) -> bool:
 
 
 def _browser(action: AgentAction, element: Optional[Mapping[str, Any]], ctx: PolicyContext, policy: AgentPolicy) -> PolicyDecision:
-    from nikki.agent.browser_session import is_allowed_key
+    from nikki.agent.agent_common import is_allowed_key
 
     tool, args = action.tool, action.args or {}
 
@@ -194,7 +275,7 @@ def _browser(action: AgentAction, element: Optional[Mapping[str, Any]], ctx: Pol
 
     if tool == "browser_click_at":
         x, y = _valid_coord(args.get("x")), _valid_coord(args.get("y"))
-        if x is None or y is None or x > 10_000 or y > 10_000:
+        if x is None or y is None or x < 0 or y < 0 or x > 10_000 or y > 10_000:
             return _never("Browser click requires valid x and y coordinates between 0 and 10000.", "invalid_coords")
         if "button" in args and args.get("button") is not None:
             btn = str(args.get("button") or "").strip().lower()
@@ -220,7 +301,7 @@ def _browser(action: AgentAction, element: Optional[Mapping[str, Any]], ctx: Pol
             _valid_coord(args.get("x2")),
             _valid_coord(args.get("y2")),
         )
-        if any(c is None or c > 10_000 for c in coords):
+        if any(c is None or c < 0 or c > 10_000 for c in coords):
             return _never("Browser drag requires valid x1, y1, x2, y2 coordinates between 0 and 10000.", "invalid_coords")
         x1, y1, x2, y2 = (int(round(c)) for c in coords if c is not None)
         site = _site(net_guard.origin(ctx.page_url))
@@ -299,8 +380,25 @@ def _browser(action: AgentAction, element: Optional[Mapping[str, Any]], ctx: Pol
 
 
 _READ_DESKTOP_TOOLS = frozenset({"list_windows", "app_inspect", "app_snapshot", "app_screenshot", "app_wait", "screen_info"})
-_MOUSE_TOOLS = frozenset({"mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll", "mouse_move", "mouse_right_click", "mouse_triple_click", "app_scroll"})
+_MOUSE_TOOLS = frozenset({"mouse_click", "mouse_double_click", "mouse_drag", "draw_strokes", "mouse_scroll", "mouse_move", "mouse_right_click", "mouse_triple_click", "app_scroll"})
 _MOUSE_BUTTONS = frozenset({"left", "right", "middle"})
+_POINTER_MODIFIERS = frozenset({"ctrl", "shift", "alt"})
+_RUN_STEPS_ALLOWED_KINDS = frozenset({
+    "click", "move", "drag", "draw_strokes", "scroll", "type", "hotkey",
+    "paste_text", "wait_ms", "wait_window_event", "focus", "manage",
+})
+_MAX_PASTE_TEXT_BYTES = 64_000
+_MAX_RUN_STEPS = 32
+_MAX_WAIT_MS = 500
+_MAX_BATCH_WAIT_MS = 6_000
+_SECRET_VALUE_RE = re.compile(
+    r"(?:\b(?:api[_ -]?key|bearer|private[_ -]?key|access[_ -]?key|auth[_ -]?token|passwd|passcode|password)\s*[:=]"
+    r"|\bbearer\s+[A-Za-z0-9._~+/=-]{12,}"
+    r"|\b(?:sk|pk|ghp|gho|glpat|xoxb|xoxp|xoxa)[-_][A-Za-z0-9_-]{12,}"
+    r"|\bAKIA[0-9A-Z]{16}\b"
+    r"|\bAIza[0-9A-Za-z_-]{20,}\b)",
+    re.IGNORECASE,
+)
 _SENSITIVE_CHROME_STEMS = frozenset({
     "consent", "logonui", "credentialuibroker", "lockapp", "taskmgr", "regedit",
     "mmc", "secpol", "gpedit", "nikki", "chrome", "msedge", "firefox", "brave", "opera", "vivaldi",
@@ -344,14 +442,17 @@ _GIT_BRANCH_WRITE_FLAGS = frozenset({
 })
 
 
+_MAX_VIRTUAL_COORD = 100_000
+
+
 def _valid_coord(val: Any) -> Optional[float]:
-    if val is None or isinstance(val, bool):
+    if val is None or isinstance(val, (bool, str, bytes)):
         return None
     try:
         num = float(val)
     except (TypeError, ValueError):
         return None
-    if not math.isfinite(num) or num < 0:
+    if not math.isfinite(num) or abs(num) > _MAX_VIRTUAL_COORD:
         return None
     return num
 
@@ -366,16 +467,262 @@ def _is_sensitive_chrome_text(text: str) -> bool:
     return bool(_SENSITIVE_TITLE_RE.search(raw))
 
 
+def _validate_modifiers_arg(args: Mapping[str, Any]) -> Optional[PolicyDecision]:
+    if "modifiers" not in args or args.get("modifiers") is None:
+        return None
+    raw = args.get("modifiers")
+    if not isinstance(raw, (list, tuple)) or len(raw) > 3:
+        return _never("Pointer modifiers must be a list of up to 3 of 'ctrl', 'shift', 'alt'.", "invalid_coords")
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str):
+            return _never("Each pointer modifier must be a string.", "invalid_coords")
+        norm = item.strip().lower()
+        if norm not in _POINTER_MODIFIERS or norm in seen:
+            return _never(f"Invalid or duplicate pointer modifier '{norm}'.", "invalid_coords")
+        seen.add(norm)
+    return None
+
+
+def _validate_optional_bool(args: Mapping[str, Any], key: str, label: str) -> Optional[PolicyDecision]:
+    if key in args and args.get(key) is not None and not isinstance(args.get(key), bool):
+        return _never(f"{label} '{key}' must be a boolean.", "invalid_args")
+    return None
+
+
+def _check_sensitive_target(args: Mapping[str, Any], element: Optional[Mapping[str, Any]]) -> Optional[PolicyDecision]:
+    if element:
+        if element.get("pid") == os.getpid():
+            return _never("I never act inside Nikki's own window.", "blocked_window")
+        proc = str(element.get("process") or "").strip().lower().removesuffix(".exe")
+        if proc in _SENSITIVE_CHROME_STEMS:
+            return _never(f"Input inside '{proc}' is not allowed.", "blocked_window")
+        cls = str(element.get("class_name") or "").strip()
+        if cls in _SENSITIVE_CHROME_CLASSES:
+            return _never("Input on protected system chrome is not allowed.", "blocked_window")
+        title = str(element.get("title") or element.get("name") or "")
+        if _is_sensitive_chrome_text(title):
+            return _never("Input on sensitive or browser chrome is not allowed.", "blocked_window")
+    if args.get("pid") == os.getpid():
+        return _never("I never act inside Nikki's own window.", "blocked_window")
+    proc_arg = str(args.get("process") or "").strip().lower().removesuffix(".exe")
+    if proc_arg in _SENSITIVE_CHROME_STEMS:
+        return _never(f"Input inside '{proc_arg}' is not allowed.", "blocked_window")
+    for field_name in ("window", "title"):
+        val = str(args.get(field_name) or "").strip()
+        if _is_sensitive_chrome_text(val):
+            return _never(f"Input targeting '{val}' is not allowed.", "blocked_window")
+    return None
+
+
+def _check_paste_secret(text: str, args: Mapping[str, Any], element: Optional[Mapping[str, Any]]) -> Optional[PolicyDecision]:
+    from nikki.agent.approvals import _SECRET_WORDS
+
+    if element and (
+        bool(element.get("is_protected"))
+        or bool(element.get("secret"))
+        or str(element.get("status") or "").strip().lower() == "protected"
+    ):
+        return _never("That control is a protected credential field, so I won't paste into it.", "protected_field")
+    ctrl_name = str(args.get("control") or (element or {}).get("control_name") or "")
+    if ctrl_name and _SECRET_WORDS.search(ctrl_name):
+        return _never("I never paste into password, card, or code fields.", "protected_field")
+    if looks_like_card_number(text):
+        return _never("That text looks like a card number; you type those yourself.", "secret_value")
+    if _SECRET_VALUE_RE.search(text):
+        return _never("That text looks like a password, API key, or secret token; you paste those yourself.", "secret_value")
+    return None
+
+
+def _validate_stroke_list(strokes: Any) -> Optional[PolicyDecision]:
+    if not isinstance(strokes, (list, tuple)) or not 1 <= len(strokes) <= 64:
+        return _never("draw_strokes requires 1 to 64 strokes.", "invalid_coords")
+    total_pts = 0
+    for stroke in strokes:
+        pts = stroke.get("points") if isinstance(stroke, Mapping) else None
+        if not isinstance(pts, (list, tuple)) or len(pts) < 2:
+            return _never("Each stroke requires at least 2 coordinate pairs.", "invalid_coords")
+        for pt in pts:
+            if not isinstance(pt, (list, tuple)) or len(pt) != 2 or _valid_coord(pt[0]) is None or _valid_coord(pt[1]) is None:
+                return _never("Stroke points must be valid [x, y] virtual-desktop coordinates within ±100000.", "invalid_coords")
+            total_pts += 1
+    if total_pts > 512:
+        return _never("draw_strokes exceeds 512 total points.", "invalid_coords")
+    return None
+
+
+def _paste_text_decision(action: AgentAction, element: Optional[Mapping[str, Any]], policy: Optional[AgentPolicy]) -> PolicyDecision:
+    args = action.args or {}
+    text = args.get("text")
+    if not isinstance(text, str) or not text or "\0" in text:
+        return _never("paste_text requires non-empty text without NUL bytes.", "invalid_args")
+    if len(text.encode("utf-8")) > _MAX_PASTE_TEXT_BYTES:
+        return _never(f"paste_text exceeds {_MAX_PASTE_TEXT_BYTES} UTF-8 bytes.", "invalid_args")
+    bad_rc = _validate_optional_bool(args, "restore_clipboard", "paste_text")
+    if bad_rc is not None:
+        return bad_rc
+    blocked_win = _check_sensitive_target(args, element)
+    if blocked_win is not None:
+        return blocked_win
+    secret = _check_paste_secret(text, args, element)
+    if secret is not None:
+        return secret
+    target_desc = str(args.get("window") or "that window").strip() or "that window"
+    shown = mask_value(text, "paste_text", target_desc)
+    return _ask(ActionClass.INPUT, f"Paste '{shown}' into {target_desc}?", "paste_text")
+
+
+def _step_wait_ms(step: Mapping[str, Any]) -> int:
+    kind = step.get("kind")
+    if kind == "wait_ms":
+        return int(step["ms"])
+    if kind == "wait_window_event":
+        timeout = step.get("timeout_ms")
+        return timeout if type(timeout) is int else 1_500
+    if kind == "type":
+        delay = step.get("delay_ms")
+        return len(step["text"]) * delay if type(delay) is int else 0
+    return 0
+
+
+def _run_steps_decision(action: AgentAction, element: Optional[Mapping[str, Any]], policy: Optional[AgentPolicy]) -> PolicyDecision:
+    args = action.args or {}
+    bad_soe = _validate_optional_bool(args, "stop_on_error", "run_steps")
+    if bad_soe is not None:
+        return bad_soe
+    steps = args.get("steps")
+    if not isinstance(steps, (list, tuple)) or not 1 <= len(steps) <= _MAX_RUN_STEPS:
+        return _never(f"run_steps requires 1 to {_MAX_RUN_STEPS} steps.", "invalid_args")
+    blocked_win = _check_sensitive_target(args, element)
+    if blocked_win is not None:
+        return blocked_win
+
+    needs_committing = False
+    typed: list[str] = []
+    wait_ms = 0
+    for idx, step in enumerate(steps):
+        if not isinstance(step, Mapping):
+            return _never(f"Step {idx} must be an object.", "invalid_args")
+        kind = step.get("kind")
+        if kind == "run_steps":
+            return _never("Nested run_steps is not allowed.", "disallowed_subkind")
+        if not isinstance(kind, str) or kind not in _RUN_STEPS_ALLOWED_KINDS:
+            return _never(f"Action kind '{kind}' is not allowed inside run_steps.", "disallowed_subkind")
+
+        bad_mod = _validate_modifiers_arg(step)
+        if bad_mod is not None:
+            return bad_mod
+        for bkey in ("restore_cursor", "relative", "horizontal", "restore_clipboard", "press_enter"):
+            bad_b = _validate_optional_bool(step, bkey, kind)
+            if bad_b is not None:
+                return bad_b
+
+        if kind in ("click", "move", "scroll"):
+            if _valid_coord(step.get("x")) is None or _valid_coord(step.get("y")) is None:
+                return _never(f"Step {idx} ({kind}) requires x and y within ±100000.", "invalid_coords")
+            if kind == "click":
+                btn = str(step.get("button") or "").lower()
+                clicks = step.get("clicks")
+                if btn not in _MOUSE_BUTTONS or isinstance(clicks, bool) or not isinstance(clicks, int) or clicks not in (1, 2, 3):
+                    return _never(f"Step {idx} (click) has invalid button or click count.", "invalid_coords")
+            if kind == "scroll":
+                delta = step.get("delta")
+                if isinstance(delta, bool) or not isinstance(delta, int) or not 1 <= abs(delta) <= 100:
+                    return _never(f"Step {idx} (scroll) requires nonzero integer delta bounded to ±100.", "invalid_coords")
+        elif kind == "drag":
+            coords = (_valid_coord(step.get("x1")), _valid_coord(step.get("y1")), _valid_coord(step.get("x2")), _valid_coord(step.get("y2")))
+            if any(c is None for c in coords):
+                return _never(f"Step {idx} (drag) requires x1, y1, x2, y2 within ±100000.", "invalid_coords")
+            if "button" in step and step.get("button") is not None:
+                btn = str(step.get("button") or "").strip().lower()
+                if btn not in _MOUSE_BUTTONS:
+                    return _never(f"Step {idx} (drag) has unsupported mouse button '{btn}'.", "invalid_coords")
+        elif kind == "draw_strokes":
+            bad_s = _validate_stroke_list(step.get("strokes"))
+            if bad_s is not None:
+                return bad_s
+        elif kind == "paste_text":
+            txt = step.get("text")
+            if not isinstance(txt, str) or not txt or "\0" in txt or len(txt.encode("utf-8")) > _MAX_PASTE_TEXT_BYTES:
+                return _never(f"Step {idx} (paste_text) has invalid text.", "invalid_args")
+            secret = _check_paste_secret(txt, {**args, **step}, element)
+            if secret is not None:
+                return secret
+            typed.append(f"paste '{mask_value(txt, 'paste_text')}'")
+        elif kind == "type":
+            txt = step.get("text")
+            if not isinstance(txt, str) or "\0" in txt or len(txt) > 4_000:
+                return _never(f"Step {idx} (type) has invalid text.", "invalid_args")
+            if looks_like_card_number(txt) or _SECRET_VALUE_RE.search(txt):
+                return _never("That step contains what looks like a card number or secret.", "secret_value")
+            typed.append(f"type '{mask_value(txt, 'type')}'")
+            if step.get("press_enter") or "\n" in txt or "\r" in txt:
+                typed.append("press Enter")
+                needs_committing = True
+        elif kind == "wait_ms":
+            ms = step.get("ms")
+            if isinstance(ms, bool) or not isinstance(ms, int) or not 1 <= ms <= _MAX_WAIT_MS:
+                return _never(f"Step {idx} (wait_ms) must be an int in 1..{_MAX_WAIT_MS}.", "invalid_args")
+        elif kind == "hotkey":
+            needs_committing = True
+            typed.append(f"press {mask_value(step.get('keys'), 'keys')}")
+        elif kind == "manage":
+            if str(step.get("action") or "").strip().lower() == "close":
+                needs_committing = True
+                typed.append("close the window")
+        wait_ms += _step_wait_ms(step)
+    if wait_ms > _MAX_BATCH_WAIT_MS:
+        return _never(f"run_steps may wait at most {_MAX_BATCH_WAIT_MS} ms in total.", "invalid_args")
+
+    target_desc = str(args.get("window") or "that window").strip() or "that window"
+    if needs_committing:
+        return _ask(
+            ActionClass.CONSEQUENTIAL,
+            f"Run {len(steps)} step(s) on {target_desc}: {'; '.join(typed)}?",
+            "run_steps_committing",
+        )
+    if typed:
+        return _ask(ActionClass.INPUT, f"Run {len(steps)} step(s) on {target_desc}: {'; '.join(typed)}?", "run_steps_typing")
+    strict = policy.desktop_needs_approval if policy is not None else True
+    if strict:
+        return _ask(ActionClass.INPUT, f"Run {len(steps)} step(s) on {target_desc}?", "run_steps")
+    return _allow(ActionClass.INPUT, f"Running {len(steps)} step(s) on {target_desc}.", "run_steps")
+
+
 def _mouse_decision(action: AgentAction, element: Optional[Mapping[str, Any]], policy: Optional[AgentPolicy]) -> PolicyDecision:
     args = action.args or {}
-    if action.tool == "mouse_drag":
+    if action.tool != "draw_strokes":
+        bad_mod = _validate_modifiers_arg(args)
+        if bad_mod is not None:
+            return bad_mod
+    if action.tool in ("mouse_click", "mouse_scroll", "mouse_drag", "draw_strokes"):
+        bad_rc = _validate_optional_bool(args, "restore_cursor", action.tool)
+        if bad_rc is not None:
+            return bad_rc
+    if action.tool == "mouse_scroll":
+        bad_h = _validate_optional_bool(args, "horizontal", action.tool)
+        if bad_h is not None:
+            return bad_h
+    if action.tool == "mouse_move":
+        bad_rel = _validate_optional_bool(args, "relative", action.tool)
+        if bad_rel is not None:
+            return bad_rel
+    if action.tool == "draw_strokes":
+        bad_strokes = _validate_stroke_list(args.get("strokes"))
+        if bad_strokes is not None:
+            return bad_strokes
+    elif action.tool == "mouse_drag":
         coords = (_valid_coord(args.get("x1")), _valid_coord(args.get("y1")), _valid_coord(args.get("x2")), _valid_coord(args.get("y2")))
         if any(c is None for c in coords):
-            return _never("Mouse drag requires valid non-negative x1, y1, x2, y2 coordinates.", "invalid_coords")
+            return _never("Mouse drag requires valid x1, y1, x2, y2 virtual-desktop coordinates within ±100000.", "invalid_coords")
+        if "button" in args and args.get("button") is not None:
+            btn = str(args.get("button") or "").strip().lower()
+            if btn not in _MOUSE_BUTTONS:
+                return _never(f"Unsupported mouse button '{btn}'.", "invalid_coords")
     elif action.tool != "app_scroll":
         x, y = _valid_coord(args.get("x")), _valid_coord(args.get("y"))
         if x is None or y is None:
-            return _never("Mouse action requires valid non-negative x and y coordinates.", "invalid_coords")
+            return _never("Mouse action requires valid x and y virtual-desktop coordinates within ±100000.", "invalid_coords")
     if action.tool == "mouse_click" and "button" in args and args.get("button") is not None:
         btn = str(args.get("button") or "").lower()
         if btn not in _MOUSE_BUTTONS:
@@ -444,7 +791,7 @@ def _allowed_write_roots(policy: Optional[AgentPolicy]) -> list[Path]:
 
 def _file_write_decision(tool: str, args: Mapping[str, Any], policy: Optional[AgentPolicy]) -> PolicyDecision:
     from nikki.agent import files
-    from nikki.agent.browser_session import EXECUTABLE_EXTS
+    from nikki.agent.agent_common import EXECUTABLE_EXTS
 
     raw_path = str(args.get("path") or "").strip()
     if not raw_path:
@@ -586,9 +933,13 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
         return _ask(ActionClass.SYSTEM, f"Install package '{pkg}' via {mgr}{dry_tag}?", "package_install")
     if action.tool in _MOUSE_TOOLS:
         return _mouse_decision(action, element, policy)
+    if action.tool == "paste_text":
+        return _paste_text_decision(action, element, policy)
+    if action.tool == "run_steps":
+        return _run_steps_decision(action, element, policy)
     if action.tool == "move_file":
         from nikki.agent import files
-        from nikki.agent.browser_session import AgentError
+        from nikki.agent.agent_common import AgentError
 
         args = action.args or {}
         try:
@@ -598,7 +949,7 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
         return _allow(ActionClass.INPUT, f"Moving {src.name} to {target.parent.name}; it can be moved back.", "move_file")
     if action.tool in ("find_files", "copy_file", "move_any", "rename_file", "recycle_file"):
         from nikki.agent import files
-        from nikki.agent.browser_session import AgentError
+        from nikki.agent.agent_common import AgentError
 
         args = action.args or {}
         try:
@@ -625,6 +976,9 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
         act = str(args.get("action") or "").lower()
         if act not in ("focus", "minimize", "maximize", "restore", "snap"):
             return _never(f"'{act}' isn't a window action I know.", "unknown_tool")
+        strict = policy.desktop_needs_approval if policy is not None else True
+        if strict:
+            return _ask(ActionClass.NAVIGATE, f"Manage {app} ({act})?", "window_manage_strict")
         return _allow(ActionClass.NAVIGATE, f"Managing {app} ({act}).", "window_manage")
     if action.tool == "app_hotkey":
         args = action.args or {}
@@ -646,6 +1000,20 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
         args = action.args or {}
         strict = policy.desktop_needs_approval if policy is not None else True
         app = str(args.get("app") or args.get("window") or "that app")
+        if action.tool == "app_open" and _is_sensitive_launch_app(app):
+            return _never(
+                f"{app} is a protected system, shell, or credential tool, so I won't open it.",
+                "app_not_allowed",
+            )
+        if action.tool == "app_open" and _is_approval_gated_launch_app(app):
+            return PolicyDecision(
+                ActionClass.CONSEQUENTIAL,
+                True,
+                True,
+                f"Open {app} (dev/admin tool)?",
+                "app_open_dev_admin",
+                "high",
+            )
         if action.tool == "app_open" and policy is not None and not policy.may_launch(app):
             return _never(
                 f"{app} isn't on the list of apps I may open. You can add it in Hub, Tasks, Safety.",
@@ -661,6 +1029,14 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
         if action.tool == "app_close":
             return _ask(ActionClass.CONSEQUENTIAL, f"Close {app}?", "app_close")
         if action.tool == "app_click":
+            if element and (
+                bool(element.get("is_protected"))
+                or str(element.get("status") or "").strip().lower() == "protected"
+            ):
+                return _never(
+                    "That control is a protected credential field, so I won't click it.",
+                    "protected_field",
+                )
             ctrl = str(args.get("control") or "that control")
             if "desired_state" in args:
                 state = args["desired_state"]
@@ -684,8 +1060,15 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
             return _ask(ActionClass.INPUT, f"Type into '{ctrl}'?", "app_type")
         return _allow(ActionClass.INPUT, f"Typing into '{ctrl}'.", "app_type")
     if action.tool in ("clipboard_read", "clipboard_write"):
+        strict = policy.desktop_needs_approval if policy is not None else True
         if action.tool == "clipboard_read":
+            if strict:
+                return _ask(ActionClass.READ, "Read the clipboard?", "clipboard_read_strict")
             return _allow(ActionClass.READ, "Reading the clipboard.", "clipboard_read")
+        if strict:
+            args = action.args or {}
+            text = mask_value(args.get("text"), "clipboard")
+            return _ask(ActionClass.INPUT, f"Copy '{text}' to the clipboard?", "clipboard_write_strict")
         return _allow(ActionClass.INPUT, "Copying text to the clipboard.", "clipboard_write")
     if action.tool.startswith("overlay_"):
         return _overlay(action)
@@ -711,25 +1094,37 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
     return _ask(ActionClass.DESTRUCTIVE, f"{action.tool} can't be undone.", "destructive")
 
 
+def _has_control_chars(text: str) -> bool:
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in text)
+
+
 def _user_browser(action: AgentAction, element: Optional[Mapping[str, Any]], policy: AgentPolicy) -> PolicyDecision:
     from nikki.agent.approvals import _SECRET_WORDS
-    from nikki.agent.browser_session import ALLOWED_KEYS
+    from nikki.agent.agent_common import ALLOWED_KEYS
 
     args = action.args or {}
     tool = action.tool
-    if tool in ("mybrowser_snapshot", "mybrowser_screenshot", "mybrowser_wait") or (
-        tool == "mybrowser_tabs" and str(args.get("action") or "list").lower() == "list"
-    ):
-        return _allow(ActionClass.READ, "Looking at your browser.", tool)
     if tool == "mybrowser_tabs":
-        act = str(args.get("action") or "list").lower()
-        if act == "new" and args.get("url"):
-            blocked = _url_decision(str(args["url"]), policy)
-            if blocked is not None:
-                return blocked
-        if act in ("select", "new", "close"):
-            return _allow(ActionClass.NAVIGATE, "Moving around your browser.", tool)
-        return _never(f"'{act}' isn't a tab action I know.", "unknown_tool")
+        act = str(args.get("action") or "list").strip().lower()
+        target_desc = mask_value(str(args.get("window") or "your browser").strip() or "your browser", "window")
+        if act == "list":
+            return _ask(ActionClass.READ, f"List open tabs in {target_desc}?", "mybrowser_tabs_list_uia")
+        if act == "select":
+            raw_query = args.get("query") if "query" in args else args.get("title")
+            if not isinstance(raw_query, str) or _has_control_chars(raw_query):
+                return _never("Tab query must be a non-empty string without control characters.", "invalid_args")
+            query = raw_query.strip()
+            if not query or len(query) > 120:
+                return _never("Tab query length must be between 1 and 120 characters.", "invalid_args")
+            shown = mask_value(query, "tab_title")
+            return _ask(ActionClass.NAVIGATE, f"Switch to tab '{shown}' in {target_desc}?", "mybrowser_tabs_select_uia")
+        if act == "close":
+            return _ask(ActionClass.NAVIGATE, "Close the tab I opened in your browser?", "mybrowser_tabs_close_uia")
+        if act != "new":
+            return _never(f"Tab action '{act}' isn't something I can do in your browser.", "not_supported")
+        tool = "mybrowser_navigate"
+    if tool in ("mybrowser_snapshot", "mybrowser_screenshot", "mybrowser_wait"):
+        return _allow(ActionClass.READ, "Looking at your browser.", tool)
     if tool in ("mybrowser_back", "mybrowser_scroll", "mybrowser_hover"):
         return _allow(ActionClass.NAVIGATE, "Moving around your browser.", tool)
     if tool == "mybrowser_navigate":

@@ -19,7 +19,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from mcp.server.mcpserver import MCPServer
 
 from nikki.agent import files as agent_files
-from nikki.agent.browser_session import EXECUTABLE_EXTS, AgentError
+from nikki.agent.agent_common import EXECUTABLE_EXTS, AgentError
 from nikki.core import audit
 from nikki.core import permissions as os_permissions
 

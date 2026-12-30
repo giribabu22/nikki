@@ -165,8 +165,11 @@ def _missing_requirement() -> str | None:
     """Why the server can't start here, or None."""
     import importlib.util
 
+    from nikki.core import packs
+
+    packs.activate()
     if importlib.util.find_spec("litert_lm") is None:
-        return "litert-lm-api isn't installed (pip install litert-lm-api)"
+        return "the AI engine isn't installed (download it in Nikki Hub, Help, Run setup again)"
     from nikki.ai.local_llm_server import resolve_model
 
     path = resolve_model(_model())
@@ -319,6 +322,21 @@ def _rotate_log() -> None:
             LOG_FILE.replace(LOG_FILE.with_name(LOG_FILE.name + ".1"))
     except OSError:
         pass
+
+
+def clear_log() -> None:
+    LOG_FILE.with_name(LOG_FILE.name + ".1").unlink(missing_ok=True)
+    with _lock:
+        if _log_handle is not None:
+            _log_handle.flush()
+            _log_handle.seek(0)
+            _log_handle.truncate()
+            return
+    try:
+        LOG_FILE.unlink(missing_ok=True)
+    except PermissionError:
+        with open(LOG_FILE, "wb"):
+            pass
 
 
 def stop() -> None:

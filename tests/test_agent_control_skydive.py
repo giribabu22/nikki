@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import json
 import threading
 import time
 from types import SimpleNamespace
 
 import pytest
 
-from nikki.agent import approvals, control, files, task_runner
+from nikki.agent import approvals, browser_undo, control, files, task_runner
 from nikki.agent.approvals import ApprovalBroker
 from nikki.agent.mouse_motion import MouseOverrideError
 from nikki.agent.overlay_tools import OverlayAdapter
@@ -125,9 +126,10 @@ def test_overlay_adapter_included_across_domains_and_cleared_on_finish(skydive_e
     ov._bus_publisher = runner._publish_bus
 
     monkeypatch.setenv("NIKKI_OVERLAY_ENABLED", "true")
-    for domain in ("web", "files", "apps", "dev", "hybrid", "general"):
-        active = runner._active_adapters(domain)
-        assert ov in active, domain
+    for goal, offered in (("show me where to click", True), ("open notepad and type hello", False)):
+        runner.goal = goal
+        for domain in ("web", "files", "apps", "dev", "hybrid", "general"):
+            assert (ov in runner._active_adapters(domain)) is offered, (goal, domain)
 
     runner.start("show me where to click on shop.example.test")
     assert runner.join(5)
@@ -257,7 +259,7 @@ def test_sensitive_window_preflight_publishes_and_blocks_password_manager(skydiv
 
 
 def test_undo_last_supports_file_browser_desktop_and_blocks_unsafe(skydive_env, monkeypatch):
-    from nikki.agent import apps
+    from nikki.agent import drivers
     from nikki.agent.adapters import WindowsAdapter
 
     home = skydive_env.tmp_path / "home"
@@ -298,14 +300,27 @@ def test_undo_last_supports_file_browser_desktop_and_blocks_unsafe(skydive_env, 
     runner_br.start("open shop.example.test")
     assert runner_br.join(5)
     assert runner_br.undo_stack and runner_br.undo_stack[-1].kind == "browser"
-    ok_br, _ = control.undo_last(skydive_env.state)
-    assert ok_br is True
+    plain_call = skydive_env.browser.call
+
+    def go_back(action):
+        if action.tool == "browser_back":
+            skydive_env.browser.url = "https://shop.example.test/start"
+        return plain_call(action)
+
+    monkeypatch.setattr(skydive_env.browser, "call", go_back)
+    assert control.undo_last(skydive_env.state) == (False, browser_undo.ASKING)
+    deadline = time.monotonic() + 10
+    while browser_undo.waiting() and time.monotonic() < deadline:
+        time.sleep(0.01)
     assert skydive_env.browser.ran("browser_back") == [{}]
+    _flush_bus()
+    assert [kw["ok"] for name, kw in skydive_env.bus_events if name == "agent_undo" and kw["kind"] == "browser"] == [True]
 
     # 3. Desktop app_type followed by read-only app_snapshot -> still undoes app_type via ctrl+z
     monkeypatch.setenv("NIKKI_SENSITIVE_WINDOW_PREFLIGHT", "false")
     hotkeys = []
-    monkeypatch.setattr(apps, "app_hotkey", lambda win, keys: hotkeys.append((win, keys)) or {"sent": True, "verified": True})
+    drivers.set_driver(SimpleNamespace(
+        hotkey=lambda win, keys: hotkeys.append((win, keys)) or {"sent": True, "verified": True}))
     runner_dt = skydive_env.make_runner(
         Script(
             call("app_type", window="Notepad", control="Edit", text="hello"),
@@ -325,6 +340,41 @@ def test_undo_last_supports_file_browser_desktop_and_blocks_unsafe(skydive_env, 
     runner_dt.push_undo(UndoEntry(kind="other", tool="shell_exec", reversible=False, description="shell_exec cannot be undone"))
     ok_no, msg_no = control.undo_last(skydive_env.state)
     assert ok_no is False and "cannot be undone" in msg_no
+
+
+@pytest.mark.parametrize("answer", [True, False])
+def test_val2_undo_during_a_task_pauses_it_asks_and_then_carries_on(skydive_env, monkeypatch, answer):
+    url, ran = {"now": "https://shop.example.test/page1"}, []
+    plain_call = skydive_env.browser.call
+
+    def go_back(action):
+        if action.tool == "browser_back":
+            ran.append(runner.view()["status"])
+            skydive_env.browser.url = "https://shop.example.test/start"
+        return plain_call(action)
+
+    monkeypatch.setattr(skydive_env.browser, "call", go_back)
+    opened, prompts = threading.Event(), []
+
+    def gate(turn):
+        if turn == 2:
+            opened.set()
+            time.sleep(0.6)
+
+    script = Script(call("browser_open", url=url["now"]), call("browser_read"), call("browser_read"), finish("Done."), gate=gate)
+    asked = threading.Event()
+    skydive_env.broker.add_presenter(lambda req: (prompts.append(req), asked.set()))
+    runner = skydive_env.make_runner(script, adapters={"browser": skydive_env.browser})
+    control._wire(skydive_env.state, runner)
+    runner.start("open shop.example.test")
+    assert opened.wait(10)
+    assert control.undo_last(skydive_env.state) == (False, browser_undo.ASKING)
+    assert asked.wait(10) and runner.view()["status"] == "paused" and ran == []
+    skydive_env.broker.decide(prompts[0].approval_id, answer, "dialog")
+    assert runner.join(15)
+    assert ran == (["paused"] if answer else []) and runner.view()["status"] == "completed"
+    told = "User undid the last step" in json.dumps(script.messages, default=str)
+    assert told is answer
 
 
 def test_steer_works_on_research_and_supports_redirect_mode(skydive_env):

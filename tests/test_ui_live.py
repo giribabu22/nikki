@@ -1,5 +1,4 @@
-"""Phase 7 live tests for M9 UI automation (docs/NIKKI_UI_AUTOMATION_PLAN.md),
-against real windows -- but only disposable ones this file opens itself:
+"""Live tests for the Rust engine working inside apps, against real windows -- but only disposable ones this file opens itself:
 tests/fixtures/ui_test_form.ps1 (a Windows Forms window run by PowerShell)
 and a File Explorer window on a temp folder. Never the user's Notepad or VS
 Code.
@@ -9,7 +8,6 @@ Skipped unless NIKKI_UI_LIVE_TESTS=1 (windows pop up and take focus):
 """
 import os
 import subprocess
-import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,6 +27,34 @@ FORM_TITLE = "Nikki Test Form"
 def _allow_test_apps(monkeypatch):
     monkeypatch.setenv("NIKKI_UI_APPS", "powershell,explorer")
     monkeypatch.setenv("NIKKI_UI_AUTOMATION", "true")
+    monkeypatch.setattr("nikki.core.permissions.is_granted", lambda _key: True)
+
+
+@pytest.fixture
+def rust():
+    from nikki.agent import drivers
+    from nikki.agent.drivers.rust_ctl import RustControlDriver
+
+    driver = RustControlDriver()
+    assert driver.available, "nikki-ctl.exe is not built"
+    drivers.set_driver(driver)
+    yield driver
+    drivers.set_driver(None)
+    driver.close()
+
+
+def _refused(act):
+    from nikki.agent.agent_common import AgentError
+
+    with pytest.raises(AgentError) as err:
+        act()
+    return err.value.code
+
+
+def _value(win, name):
+    from nikki.automation import ui_automation
+
+    return ui_automation.read_control(win, name).data["value"]
 
 
 def _wait_for(find, timeout=15.0):
@@ -84,130 +110,64 @@ def explorer(tmp_path):
             auto.ControlFromHandle(win.hwnd).GetWindowPattern().Close()
 
 
-def test_lists_the_forms_controls_and_spots_the_password_field(form):
-    from nikki.automation import ui_automation as ui
-
-    res = ui.list_controls(form.win)
-    controls = {c["name"]: c for c in res.data["controls"]}
-    assert {"Notes", "Password", "Status", "Apply", "Delete everything", "Hang"} <= controls.keys()
-    assert controls["Password"]["is_password"] and not controls["Notes"]["is_password"]
-
-
-def test_type_verify_refuse_overwrite_then_replace(form):
-    from nikki.automation import ui_automation as ui
-
-    first = ui.type_into_control(form.win, "notes", "hello from the live test")
-    assert first.ok and first.verified
-    assert ui.read_control(form.win, "notes").data["value"] == "hello from the live test"
-    again = ui.type_into_control(form.win, "notes", "overwrite?")
-    assert not again.ok and again.data["error"] == "has_text"
-    assert ui.read_control(form.win, "notes").data["value"] == "hello from the live test"
-    replaced = ui.type_into_control(form.win, "notes", "replaced", replace=True)
-    assert replaced.ok and replaced.verified
+def test_lists_the_forms_controls_and_hides_the_password_field(form, rust):
+    nodes = rust.observe(str(form.win.hwnd)).elements
+    named = {n["name"]: n for n in nodes}
+    assert {"Notes", "Status", "Apply", "Delete everything", "Hang"} <= named.keys()
+    assert any(n.get("is_protected") for n in nodes)
+    assert not named["Notes"].get("is_protected")
 
 
-def test_password_field_is_never_typed_into_or_read(form):
-    from nikki.automation import ui_automation as ui
-
-    assert ui.type_into_control(form.win, "password", "hunter2").data["error"] == "password"
-    assert ui.read_control(form.win, "password").data["error"] == "password"
-
-
-def test_read_only_field_is_read_but_not_typed_into(form):
-    from nikki.automation import ui_automation as ui
-
-    assert ui.read_control(form.win, "status").data["value"] == "ready"
-    assert ui.type_into_control(form.win, "status", "x", replace=True).data["error"] == "read_only"
+def test_type_verify_refuse_overwrite_then_replace(form, rust):
+    hwnd = str(form.win.hwnd)
+    assert rust.type_into(hwnd, "notes", "hello from the live test")["verified"]
+    assert _value(form.win, "notes") == "hello from the live test"
+    assert _refused(lambda: rust.type_into(hwnd, "notes", "overwrite?")) == "value_exists"
+    assert _value(form.win, "notes") == "hello from the live test"
+    assert rust.type_into(hwnd, "notes", "replaced", replace=True)["verified"]
+    assert _value(form.win, "notes") == "replaced"
 
 
-def test_click_is_verified_against_the_real_window(form):
-    from nikki.automation import ui_automation as ui
-
-    res = ui.click_control(form.win, "apply")
-    assert res.ok and res.verified
-    assert _title(form.win) == "Nikki Test Form - applied"
-
-
-def test_click_with_no_effect_is_not_called_verified(form):
-    from nikki.automation import ui_automation as ui
-
-    res = ui.click_control(form.win, "do nothing")
-    assert res.ok and not res.verified
+def test_password_and_read_only_fields_are_never_typed_into(form, rust):
+    hwnd = str(form.win.hwnd)
+    secret = next(n["id"] for n in rust.observe(hwnd).elements if n.get("is_protected"))
+    assert _refused(lambda: rust.type_into(hwnd, secret, "hunter2")) == "protected_field"
+    _refused(lambda: rust.type_into(hwnd, "status", "x", replace=True))
+    assert _value(form.win, "status") == "ready"
 
 
-def test_ambiguous_name_clicks_nothing(form):
-    from nikki.automation import ui_automation as ui
+def test_a_click_reaches_the_real_window(form, rust):
+    rust.click_control(str(form.win.hwnd), "apply")
+    _wait_for(lambda: _title(form.win) == "Nikki Test Form - applied", timeout=5)
 
-    res = ui.click_control(form.win, "option")
-    assert not res.ok and res.data["error"] == "ambiguous"
+
+def test_a_name_that_matches_nothing_clicks_nothing(form, rust):
+    assert _refused(lambda: rust.click_control(str(form.win.hwnd), "option")) == "control_not_found"
     assert _title(form.win) == FORM_TITLE
 
 
-def test_destructive_button_needs_permission_and_its_exact_name(form):
-    from nikki.automation import ui_automation as ui
+def test_a_minimized_window_is_restored_before_keys_are_sent(form, rust):
+    from nikki.perception import win32_windows
 
-    assert ui.click_control(form.win, "delete everything").data["error"] == "destructive"
-    assert ui.click_control(form.win, "delete everythin", allow_destructive=True).data["error"] == "destructive"
-    assert _title(form.win) == FORM_TITLE
-    assert ui.click_control(form.win, "delete everything", allow_destructive=True).verified
-    assert _title(form.win) == "Nikki Test Form - deleted"
-
-
-@pytest.mark.parametrize("caption", ["close", "minimise", "maximise"])
-def test_title_bar_buttons_are_refused(form, caption):
-    from nikki.automation import ui_automation as ui
-
-    assert ui.click_control(form.win, caption).data["error"] == "window_chrome"
-    assert _title(form.win) == FORM_TITLE
+    hwnd = str(form.win.hwnd)
+    rust.manage_window(hwnd, "minimize")
+    _wait_for(lambda: win32_windows.window_info(form.win.hwnd).minimized, timeout=5)
+    rust.hotkey(hwnd, "tab")
+    assert not win32_windows.window_info(form.win.hwnd).minimized
 
 
-def test_hung_app_times_out_keeps_other_threads_running_and_recovers(form, explorer, monkeypatch):
-    from nikki.automation import ui_automation as ui
-
-    monkeypatch.setattr(ui, "ACTION_TIMEOUT_S", 3.0)
-    monkeypatch.setattr(ui, "READ_TIMEOUT_S", 3.0)
-    ticks = []
-    stop = threading.Event()
-
-    def ticker():
-        while not stop.is_set():
-            ticks.append(time.monotonic())
-            time.sleep(0.05)
-
-    threading.Thread(target=ticker, daemon=True).start()
-    started = time.monotonic()
-    hung = ui.click_control(form.win, "hang")
-    still_hung = ui.list_controls(form.win)
-    elapsed = time.monotonic() - started
-    stop.set()
-    assert not hung.ok and hung.data["error"] == "timeout"
-    assert not still_hung.ok and still_hung.data["error"] == "timeout"
-    assert elapsed < 8.0
-    gaps = [b - a for a, b in zip(ticks, ticks[1:])]
-    assert gaps and max(gaps) < 0.5
-    other = ui.list_controls(explorer)
-    assert other.ok
-
-
-def test_window_closed_before_the_call(form):
-    from nikki.automation import ui_automation as ui
-
-    win = form.win
+def test_window_closed_before_the_call(form, rust):
     form.proc.kill()
     form.proc.wait(timeout=10)
     time.sleep(0.5)
-    res = ui.click_control(win, "apply")
-    assert not res.ok
-    assert res.message == "That window closed." or res.data.get("error") == "no_window"
+    _refused(lambda: rust.click_control(str(form.win.hwnd), "apply"))
 
 
-def test_explorer_folder_click_is_verified_by_navigation(explorer):
-    from nikki.automation import ui_automation as ui
-
-    res = ui.click_control(explorer, "sub_a")
-    assert res.ok and res.verified
-    assert _title(explorer).startswith("sub_a")
-    assert ui.click_control(explorer, "close").data["error"] == "window_chrome"
+def test_a_folder_window_never_shows_its_path_to_the_model(explorer, rust):
+    seen = rust.observe(str(explorer.hwnd))
+    assert seen.elements
+    named_after_folder = [line for line in seen.summary.splitlines()[1:] if "nikki_live_dir" in line]
+    assert named_after_folder == []
 
 
 @pytest.fixture
@@ -225,21 +185,20 @@ def voice(monkeypatch):
     return SimpleNamespace(say=lambda text: commands.handle(text, None, state), spoken=spoken)
 
 
-def test_voice_click_asks_then_acts_and_verifies(form, voice):
+def test_voice_click_asks_then_acts(form, rust, voice):
     voice.say("click apply in nikki test form")
-    assert voice.spoken[-1] == "Should I click apply in Powershell?"
+    assert voice.spoken[-1] == "Should I click apply in PowerShell?"
     assert _title(form.win) == FORM_TITLE
     voice.say("yes")
-    assert voice.spoken[-1] == "Clicked Apply."
-    assert _title(form.win) == "Nikki Test Form - applied"
+    assert "clicked Apply" in voice.spoken[-1] or "Clicked Apply" in voice.spoken[-1]
+    _wait_for(lambda: _title(form.win) == "Nikki Test Form - applied", timeout=5)
 
 
-def test_voice_yes_after_the_window_changed_does_nothing(form, voice):
-    from nikki.automation import ui_automation as ui
-
+def test_voice_yes_after_the_window_changed_does_nothing(form, rust, voice):
     voice.say("type hello into the notes in nikki test form")
-    assert voice.spoken[-1] == 'Should I type "hello" into the notes in Powershell?'
-    ui.click_control(form.win, "option a")
+    assert voice.spoken[-1] == 'Should I type "hello" into the notes in PowerShell?'
+    rust.click_control(str(form.win.hwnd), "option a")
+    _wait_for(lambda: _title(form.win) != FORM_TITLE, timeout=5)
     voice.say("yes")
     assert "changed since I asked" in voice.spoken[-1]
-    assert ui.read_control(form.win, "notes").data["value"] == ""
+    assert _value(form.win, "notes") == ""

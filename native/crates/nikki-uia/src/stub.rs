@@ -1,0 +1,126 @@
+//! Non-Windows stub implementation of `nikki-uia`.
+
+use crate::types::{
+    PointHit, Rect, ScrollDirection, TargetVerification, UiNode, UiSnapshot, UiaActionResult, UiaError,
+    WindowInfo,
+};
+
+/// Returns an empty `WindowInfo` on non-Windows targets.
+pub fn window_info_from_hwnd(_hwnd: isize, _is_foreground: bool) -> WindowInfo {
+    WindowInfo::default()
+}
+
+/// Returns an empty window list on non-Windows targets.
+pub fn enumerate_visible_windows() -> Vec<WindowInfo> {
+    Vec::new()
+}
+
+/// Non-Windows stub engine returning `Err(UiaError::NotSupported)` for all calls.
+#[derive(Clone, Debug)]
+pub struct UiaEngine;
+
+impl UiaEngine {
+    pub fn start() -> Result<Self, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn foreground_window_info(&self) -> Result<WindowInfo, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn list_windows(&self) -> Result<Vec<WindowInfo>, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn snapshot_foreground(&self, _max_nodes: usize) -> Result<UiSnapshot, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn snapshot_window(
+        &self,
+        _hwnd: isize,
+        _max_nodes: usize,
+    ) -> Result<UiSnapshot, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn query_controls(
+        &self,
+        _hwnd: isize,
+        _roles: Vec<String>,
+        _name_hint: Option<String>,
+        _limit: usize,
+    ) -> Result<Vec<UiNode>, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn read_page(&self, _hwnd: isize, _max_nodes: usize) -> Result<Option<crate::types::PageSnapshot>, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn query_focused(&self) -> Result<Option<UiNode>, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn element_from_point(
+        &self,
+        _x: i32,
+        _y: i32,
+    ) -> Result<Option<PointHit>, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn has_secret_control(&self, _hwnd: isize) -> Result<bool, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn verify_target(
+        &self,
+        _element_id: &str,
+        _expected_role: &str,
+        _expected_name: &str,
+        _expected_rect: Rect,
+    ) -> Result<TargetVerification, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn invoke(&self, _element_id: &str) -> Result<UiaActionResult, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn set_value(
+        &self,
+        _element_id: &str,
+        _value: &str,
+    ) -> Result<UiaActionResult, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn toggle(&self, _element_id: &str) -> Result<UiaActionResult, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn select(&self, _element_id: &str) -> Result<UiaActionResult, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn expand(
+        &self,
+        _element_id: &str,
+        _expand: bool,
+    ) -> Result<UiaActionResult, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn focus(&self, _element_id: &str) -> Result<UiaActionResult, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn scroll(
+        &self,
+        _element_id: &str,
+        _direction: ScrollDirection,
+    ) -> Result<UiaActionResult, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+}

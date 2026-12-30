@@ -87,6 +87,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from nikki.interaction.system_control import pyautogui
+from nikki.perception import os_pointer
 
 cv2 = None
 
@@ -439,7 +440,7 @@ class _PointerGlide:
     def nudge(self, dx: float, dy: float) -> None:
         with self._lock:
             if self._target is None:
-                x, y = pyautogui.position()
+                x, y = os_pointer.position()
                 self._target = (float(x), float(y))
             self._target = (
                 _clamp(self._target[0] + dx, _EDGE_MARGIN_PX, _SCREEN_W - _EDGE_MARGIN_PX),
@@ -450,10 +451,10 @@ class _PointerGlide:
         """Moves the cursor right now (grab assist) -- a press issued after
         this lands on the new spot, no easing in between."""
         with self._lock:
-            x, y = pyautogui.position()
+            x, y = os_pointer.position()
             nx = int(_clamp(x + dx, _EDGE_MARGIN_PX, _SCREEN_W - _EDGE_MARGIN_PX))
             ny = int(_clamp(y + dy, _EDGE_MARGIN_PX, _SCREEN_H - _EDGE_MARGIN_PX))
-            pyautogui.moveTo(nx, ny)
+            os_pointer.move_to(nx, ny)
             self._target = (float(nx), float(ny))
             self._placed = (nx, ny)
 
@@ -464,14 +465,14 @@ class _PointerGlide:
                 with self._lock:
                     if self._target is None:
                         continue
-                    current = pyautogui.position()
+                    current = os_pointer.position()
                     if self._placed is not None and max(abs(current[0] - self._placed[0]), abs(current[1] - self._placed[1])) > 2:
                         self._target = self._placed = None
                         continue
                     x, y = glide_step(current, self._target)
                     placed = (round(x), round(y))
                     if placed != tuple(current):
-                        pyautogui.moveTo(*placed)
+                        os_pointer.move_to(*placed)
                     self._placed = placed
             except pyautogui.FailSafeException:
                 with self._lock:
@@ -482,11 +483,7 @@ def _release_mouse() -> None:
     """mouseUp that can't be refused: pyautogui's corner fail-safe rejects
     every call while the cursor sits in a corner, which would leave a
     pinch's button stuck down exactly when the user is trying to abort."""
-    failsafe, pyautogui.FAILSAFE = pyautogui.FAILSAFE, False
-    try:
-        pyautogui.mouseUp()
-    finally:
-        pyautogui.FAILSAFE = failsafe
+    os_pointer.release()
 
 
 def _hand_key(multi_handedness, index: int, taken: set[str]) -> str:
@@ -687,7 +684,7 @@ class HandPlayController:
                         if mouse_held:
                             if self._session.mode == "drag" and near and not on:
                                 glide.jump_by(snap_dx, snap_dy)
-                            pyautogui.mouseDown()
+                            os_pointer.press()
                             _click_beep(880, 40)
                         else:
                             _release_mouse()

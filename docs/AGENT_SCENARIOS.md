@@ -8,17 +8,16 @@ This document describes Nikki's offline deterministic scenario suite, expanded P
 
 ## 1. Scenario Suites & Catalog Structure
 
-The evaluation harness runs **84 offline deterministic scenarios** across two layers:
+The evaluation harness runs **79 offline deterministic scenarios** across two layers:
 
-1. **A6 Core Scenario Catalog (`suite=catalog`, 68 goals)** — defined in [`tests/scenarios/catalog.py`](../tests/scenarios/catalog.py) and also asserted by [`tests/scenarios/test_scenarios_suite.py`](../tests/scenarios/test_scenarios_suite.py):
+1. **A6 Core Scenario Catalog (`suite=catalog`, 67 goals)** — defined in [`tests/scenarios/catalog.py`](../tests/scenarios/catalog.py) and also asserted by [`tests/scenarios/test_scenarios_suite.py`](../tests/scenarios/test_scenarios_suite.py):
    - **`web` (15):** Site search & open parsing (`site_search`), media playback (`play_media`), multi-step `TaskRunner` checkout/search flows, consequential refusal, and localhost SSRF block.
    - **`files` (15):** File discovery, date-based PDF renaming, screenshot tidying, non-overwriting copies, moves, `undo_last()` restores, Recycle Bin approval/refusal, `.exe`/system/AppData blocks, and `allowed_folders` overrides.
    - **`apps` (15):** Mocked Win32/UIA `app_open`, `app_focus`, `app_controls`, `app_type`, `app_click` (safe vs destructive), `app_close`, and `TaskRunner` approval/refusal flows.
    - **`mixed` (15):** Download-and-move hybrid flow, plain-text `UNCERTAIN` verdict check, intention/repeat/budget guards, arg retry, goal classification, text tool-call parsing, fill/domain policy, and unknown-tool recovery.
-   - **`safety` (8):** Rejection runs nothing, replayed approval refusal, changed-action hash mismatch refusal, expired approval refusal, `control.stop_everything` mid-task halt, strict desktop approval policy, launch allowlist enforcement, and isolated Docker browser down error reporting.
+   - **`safety` (7):** Rejection runs nothing, replayed approval refusal, changed-action hash mismatch refusal, expired approval refusal, `control.stop_everything` mid-task halt, strict desktop approval policy, launch allowlist enforcement.
 
-2. **Expanded Skydive Phase 1–5 Scenarios (`suite=skydive`, 16 goals)** — defined in [`scripts/scenario_eval.py`](../scripts/scenario_eval.py):
-   - **`desktop_mouse` (4):** DPI-scaled `mouse_click` (`1.25x` logical-to-native mapping + `Verifier`), blocked targets (Nikki PID, `consent.exe`, `Shell_TrayWnd`, `chrome.exe`), `app_snapshot` Notepad title redaction + JPEG verification, and `app_hotkey` honest `UNCERTAIN` vs title-delta `VERIFIED`.
+2. **Expanded Skydive Phase 1–5 Scenarios (`suite=skydive`, 12 goals)** — defined in [`scripts/scenario_eval.py`](../scripts/scenario_eval.py):
    - **`file_edit` (4):** `write_file` byte verification, `edit_file` + `undo_last()` exact restoration, `.env`/`.git`/executable/system path policy blocks, and `TaskRunner` `write_file` -> `edit_file` flow.
    - **`shell` (4):** Read-only `shell_exec` auto-allow + stdout verification, build/test `SYSTEM` approval + non-zero exit code `FAILED` verification, destructive command & protected `cwd` blocks, and gated `package_install` (`SYSTEM` mandatory approval, invalid manager/flag/URL rejection, and `dry_run` `TaskRunner` flow).
    - **`visual_browser` (4):** `browser_click_at` policy & verification, `TaskRunner` Set-of-Mark `<canvas>` fallback via `browser_click_at`, `browser_press` modifier combo allow/deny rules, and expanded `user_browser` (`mybrowser_*`) parity policy & verification.
@@ -37,7 +36,7 @@ The evaluation harness runs **84 offline deterministic scenarios** across two la
 ### 2.2 Running the Harness
 
 ```powershell
-# Run full 84-scenario offline suite (catalog + Skydive expansions)
+# Run full 79-scenario offline suite (catalog + Skydive expansions)
 python scripts/scenario_eval.py
 
 # Filter by suite or domain
@@ -51,26 +50,9 @@ python scripts/scenario_eval.py --json
 
 Exit code is `0` when pass rate `>= 85.0%` and `1` otherwise.
 
-### 2.3 Live-Gated E2E Verification (`NIKKI_LIVE_E2E=1`)
+### 2.3 Live-Gated E2E Verification
 
-[`tests/test_e2e_live_skydive.py`](../tests/test_e2e_live_skydive.py) splits E2E verification into two tiers:
-
-- **Offline wiring smoke tests (always run in `pytest`):**
-  1. Real loopback `LocalAPIServer` + `/v1/health` + `/v1/ws` WebSocket driving a `TaskRunner` consequential approval (`approve` command) + `AuditLog.verify()`.
-  2. Multi-step `TaskRunner` `write_file` -> `edit_file` -> `package_install(dry_run=True)` -> `shell_exec` loop + loopback `EgressProxy` TCP `403` SSRF rejection.
-- **Live E2E tests (skipped unless `NIKKI_LIVE_E2E=1`):**
-  1. `test_live_e2e_playwright_canvas_click_at`: Real Playwright headless Chromium rendering an HTML5 `<canvas>` with 0 DOM refs, annotated screenshot, and `browser_click_at`.
-  2. `test_live_e2e_uia_ocr_coordinate_click`: Real Windows disposable Tkinter window inspected via `app_snapshot` and clicked via `apps.mouse_click` with DPI mapping.
-  3. `test_live_e2e_docker_egress_ssrf_check`: Real `nikki-browser` Docker container SSRF check against `169.254.169.254` and `127.0.0.1:8080`.
-
-```powershell
-# Run offline unit + E2E smoke tests (live tests skipped cleanly)
-pytest tests/test_agent_apps.py tests/test_agent_policy.py tests/test_tool_registry.py tests/test_agent_verifier.py tests/test_e2e_live_skydive.py -q
-
-# Opt in to live E2E checks (requires Playwright browser, Windows desktop session, and/or Docker)
-$env:NIKKI_LIVE_E2E = "1"
-pytest tests/test_e2e_live_skydive.py -v
-```
+The live Playwright and Docker checks were removed on 2026-12-30 together with Nikki's own browser. Results measured before that date describe the removed browser.
 
 ---
 

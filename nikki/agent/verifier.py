@@ -80,7 +80,7 @@ class Verifier:
 
     def downloads(self) -> Path:
         if self._downloads is None:
-            from nikki.agent.browser_session import downloads_dir
+            from nikki.agent.agent_common import downloads_dir
 
             self._downloads = downloads_dir()
         return Path(self._downloads)
@@ -212,11 +212,13 @@ class Verifier:
         if tool == "mybrowser_type":
             if data.get("verified") is False:
                 return Verification(Verdict.FAILED, "the field doesn't show what I entered")
-            return Verification(Verdict.VERIFIED, "typed into your browser")
+            if data.get("verified") is True:
+                return Verification(Verdict.VERIFIED, "the field shows what I typed")
+            return Verification(Verdict.UNCERTAIN, "I couldn't read the field back")
         if tool == "mybrowser_select":
             if data.get("verified") is False:
                 return Verification(Verdict.FAILED, "the field doesn't show what I selected")
-            if data.get("verified") is True or data.get("selected"):
+            if data.get("verified") is True:
                 return Verification(Verdict.VERIFIED, f"selected {data.get('selected') or 'option'}")
             return Verification(Verdict.UNCERTAIN, "selection not confirmed")
         if tool == "mybrowser_scroll":
@@ -231,7 +233,11 @@ class Verifier:
         if tool == "mybrowser_wait":
             if data.get("matched") is False:
                 return Verification(Verdict.FAILED, "wait condition not met")
-            return Verification(Verdict.VERIFIED, f"ready ({data.get('waited_for') or 'page'})")
+            if data.get("matched") is True:
+                return Verification(Verdict.VERIFIED, f"ready ({data.get('waited_for') or 'page'})")
+            if data.get("waited_s") and not args.get("text") and not args.get("selector"):
+                return Verification(Verdict.VERIFIED, f"waited {data['waited_s']} seconds")
+            return Verification(Verdict.UNCERTAIN, "I waited but didn't check for it")
         if decision_class == ActionClass.CONSEQUENTIAL and tool in ("mybrowser_click", "mybrowser_press"):
             good, bad = page_signals(page or data)
             if good and not bad:
@@ -256,7 +262,7 @@ class Verifier:
         return Verification(Verdict.VERIFIED, str(outcome.for_model or f"{action.tool} applied"))
 
     def _download(self, data: Mapping[str, Any]) -> Verification:
-        from nikki.agent.browser_session import safe_filename
+        from nikki.agent.agent_common import safe_filename
 
         raw = str(data.get("path") or "")
         if not raw:
@@ -326,7 +332,12 @@ class Verifier:
             # A receipt, a UI change or the requested action name alone cannot prove the effect.
             if (data.get("verified") is not True or data.get("window_ready") is False
                     or (action.tool.startswith("mouse_") and data.get("changed") is False)):
-                return Verification(Verdict.UNCERTAIN, str(evidence or "The expected result wasn't confirmed."))
+                fallback = (
+                    "Input was sent, but the expected result wasn't confirmed."
+                    if data.get("sent") is True and data.get("verified") is not True
+                    else "The expected result wasn't confirmed."
+                )
+                return Verification(Verdict.UNCERTAIN, str(evidence or fallback))
             return Verification(Verdict.VERIFIED, str(evidence or "Confirmed the expected result."))
         if action.tool == "shell_exec":
             if data.get("timed_out"):

@@ -19,10 +19,10 @@ log = logging.getLogger(__name__)
 DOWNLOAD_MODES = ("approval", "auto")
 DEFAULT_ALLOWED_FOLDERS = ("Downloads", "Documents", "Desktop")
 DEFAULT_LAUNCH_APPS = (
-    "Notepad", "Calculator", "Paint", "File Explorer", "VS Code", "Windows Terminal", "Settings",
+    "Notepad", "Calculator", "Paint", "File Explorer", "VS Code", "Settings",
     "Snipping Tool", "Word", "Excel", "PowerPoint", "Outlook", "Teams", "Spotify",
     "Chrome", "Edge", "Firefox", "Discord", "Slack", "Zoom", "VLC", "OBS Studio",
-    "Figma", "GIMP", "Notion", "Obsidian", "Task Manager", "Git Bash",
+    "Figma", "GIMP", "Notion", "Obsidian",
 )
 _MAX_APPS = 50
 _MAX_DOMAINS = 500
@@ -59,6 +59,8 @@ class AgentPolicy:
     desktop_needs_approval: bool = True
     launch_apps: tuple[str, ...] = DEFAULT_LAUNCH_APPS
     ignored: tuple[str, ...] = field(default=(), compare=False)
+    ask_once_for_drawing: bool = True
+    ask_once_per_task: bool = True
 
     def blocks(self, url: str) -> bool:
         try:
@@ -83,6 +85,8 @@ class AgentPolicy:
             "blocked_domains": sorted(self.blocked_domains),
             "allowed_folders": list(self.allowed_folders),
             "desktop_needs_approval": self.desktop_needs_approval,
+            "ask_once_for_drawing": self.ask_once_for_drawing,
+            "ask_once_per_task": self.ask_once_per_task,
             "launch_apps": list(self.launch_apps),
         }
 
@@ -100,6 +104,8 @@ def parse(data: Any) -> AgentPolicy:
     domains: set[str] = set()
     folders = list(DEFAULT_ALLOWED_FOLDERS)
     desktop = DEFAULT.desktop_needs_approval
+    ask_once_drawing = DEFAULT.ask_once_for_drawing
+    ask_once_task = DEFAULT.ask_once_per_task
     launch = list(DEFAULT_LAUNCH_APPS)
     for key, value in data.items():
         if key == "fill_needs_approval":
@@ -137,6 +143,16 @@ def parse(data: Any) -> AgentPolicy:
                 desktop = value
             else:
                 ignored.append(key)
+        elif key == "ask_once_for_drawing":
+            if isinstance(value, bool):
+                ask_once_drawing = value
+            else:
+                ignored.append(key)
+        elif key == "ask_once_per_task":
+            if isinstance(value, bool):
+                ask_once_task = value
+            else:
+                ignored.append(key)
         elif key == "launch_apps":
             if isinstance(value, list):
                 launch = [str(x).strip() for x in value[:_MAX_APPS] if str(x).strip()]
@@ -144,7 +160,12 @@ def parse(data: Any) -> AgentPolicy:
                 ignored.append(key)
         else:
             ignored.append(key)
-    return AgentPolicy(fill, click, download, frozenset(domains), tuple(folders), desktop, tuple(launch), tuple(sorted(ignored)))
+    return AgentPolicy(
+        fill, click, download, frozenset(domains), tuple(folders), desktop,
+        tuple(launch), tuple(sorted(ignored)),
+        ask_once_for_drawing=ask_once_drawing,
+        ask_once_per_task=ask_once_task,
+    )
 
 
 def load(path: Optional[Path] = None) -> AgentPolicy:

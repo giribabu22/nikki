@@ -3,14 +3,13 @@
     python scripts/conversation_live_check.py tokens
     python scripts/conversation_live_check.py abilities
     python scripts/conversation_live_check.py router
-    python scripts/conversation_live_check.py converse --brain gemma
-    python scripts/conversation_live_check.py converse --brain tiny
+    python scripts/conversation_live_check.py converse
     python scripts/conversation_live_check.py converse --voice
     python scripts/conversation_live_check.py converse --voice --free 10
 
 converse runs every turn through the real commands.handle: the configured
-router model and its check, the chat model (Gemma, or SmolLM with --brain
-tiny) and, with --voice, the real microphone and Google speech recognition.
+router model and its check, the chat model (Gemma)
+and, with --voice, the real microphone and Google speech recognition.
 What Nikki says is captured as text instead of played, and an ability that
 would act on the PC is recorded instead of run (a dry run), so nothing opens,
 closes or changes. Each turn is written to a JSONL file and summed up at the
@@ -135,7 +134,7 @@ def _expect_ok(expect: Any, outcome: dict) -> bool:
 def tokens(_args) -> None:
     import requests
 
-    from nikki.ai import capabilities, llm, smol_brain
+    from nikki.ai import capabilities, llm
 
     capabilities.warm(block=True)
     said = "can you explain how neural networks learn"
@@ -155,12 +154,9 @@ def tokens(_args) -> None:
     finally:
         llm._abilities_note = original_note
     gemma = os.getenv("NIKKI_LLM_MODEL", "gemma3:4b") or "gemma3:4b"
-    tiny = smol_brain.model_tag()
     rows = [
         ("Gemma, before (no abilities)", gemma, bare),
         ("Gemma, full profile", gemma, full),
-        ("Tiny, before (no abilities)", tiny, llm._for_small_model(bare)),
-        ("Tiny, lite profile", tiny, llm._for_small_model(full)),
     ]
     print(f"{'prompt':34} {'model':32} {'system chars':>12} {'prompt tokens':>14}")
     for label, model, messages in rows:
@@ -256,7 +252,6 @@ class _State(SimpleNamespace):
 
 
 def _session(brain: str):
-    from nikki.ai import llm, router as brain_router, smol_brain
     from nikki.ai import request_router as rr
     from nikki.ai.conversation import ConversationContext
     from nikki.ai.threads import ThreadStore
@@ -320,12 +315,6 @@ def _session(brain: str):
         return real_open(self, kind, question, context, *a, **k)
 
     ThreadStore.open = open_thread
-
-    if brain == "tiny":
-        smol = brain_router.Endpoint(smol_brain.base_url(), smol_brain.model_id(), "ollama", True)
-        llm._endpoints = lambda: [smol]
-        llm._work_endpoints = lambda action: [smol]
-        rr.enabled = lambda: False
 
     bus = EventBus()
     state = _State(muted=False, bus=bus, threads=ThreadStore(), conversation=ConversationContext(path=None),
@@ -396,7 +385,7 @@ def main() -> None:
     sub.add_parser("abilities")
     sub.add_parser("router")
     conv = sub.add_parser("converse")
-    conv.add_argument("--brain", choices=("gemma", "tiny"), default="gemma")
+    conv.add_argument("--brain", choices=("gemma",), default="gemma")
     conv.add_argument("--voice", action="store_true")
     conv.add_argument("--free", type=int, default=0)
     conv.add_argument("--out")

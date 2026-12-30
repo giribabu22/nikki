@@ -630,9 +630,7 @@ def propose_logged(state, kind: str, text: str, urgency: float, ttl_s: float, ev
     if queue is None:
         return False
     stamp = time.time() if now is None else now
-    guards_ok, _guard_reason = orchestrator.proactive_guards_ok(
-        state, stamp, allow_during_focus=False, ignore_quiet_hours=now is None
-    )
+    guards_ok, _guard_reason = orchestrator.proactive_guards_ok(state, stamp, allow_during_focus=False)
     if not guards_ok:
         return False
     log = getattr(state, "suggestions", None)
@@ -641,8 +639,8 @@ def propose_logged(state, kind: str, text: str, urgency: float, ttl_s: float, ev
     if log is not None:
         controls = getattr(state, "user_controls", None)
         factor = controls.quip_interval_factor() if controls is not None else 1.0
-        reason = log.blocked(kind, stamp, None, factor)
-        if reason not in (None, "global_gap"):
+        log.sweep(stamp)
+        if log.blocked(kind, stamp, None, factor) is not None:
             return False
         sid = log.record_proposed(Suggestion(kind, text, urgency, (evidence,), ttl_s=ttl_s), stamp)
         data = {"suggestion": sid, "evidence": evidence, "kind": kind}

@@ -4,16 +4,17 @@
 Bundled: the app, Qt, speech recognition (faster-whisper on CTranslate2) and
 onnxruntime. Not bundled, fetched after install with no Python needed: the GPL
 voice front end (espeak-ng and its Python wrapper) and the voice, speech and
-memory model files by the in-app setup, and the camera (OpenCV), gestures
-(MediaPipe) and browser (Playwright) add-ons the first time they are used
+memory model files by the in-app setup, and the camera (OpenCV) and gestures
+(MediaPipe) add-ons the first time they are used
 (nikki/core/packs.py). PyAV is left out: Nikki gives faster-whisper raw
 samples, never files to decode (interaction/stt.py stubs the import)."""
 
 import os
+import platform
 import re
 import sys
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_data_files
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 ROOT = Path(SPECPATH).parent
 
@@ -33,6 +34,8 @@ datas = [
 ]
 for _pkg in ("speech_recognition", "mcp", "faster_whisper"):
     datas += _safe_collect_data(_pkg)
+
+binaries = []
 
 hiddenimports = [
     "pyaudio",
@@ -61,7 +64,6 @@ hiddenimports = [
     "dlinfo",
     "mcp",
     "mcp.client.stdio",
-    "nikki.core.mcp.servers.agent_browser_server",
     "nikki.agent.control",
     "nikki.agent.skills.research",
     "nikki.ui.ui_agent_approval",
@@ -75,6 +77,10 @@ hiddenimports = [
     "nikki.core.mcp.servers.browser_mcp_server",
 ]
 
+if sys.platform != "win32":
+    hiddenimports += collect_submodules("keyring.backends")
+    datas += copy_metadata("keyring")
+
 if sys.platform == "win32":
     hiddenimports += [
         "pycaw",
@@ -85,9 +91,15 @@ if sys.platform == "win32":
         "win32process",
         "win32con",
         "nikki.core.mcp.servers.windows_automation_server",
+        "nikki.agent.drivers.rust_ctl",
     ]
+    _nikki_ctl_exe = ROOT / "native" / "target" / "release" / "nikki-ctl.exe"
+    if not _nikki_ctl_exe.is_file():
+        raise SystemExit(f"{_nikki_ctl_exe} is missing: run 'cargo build --release -p nikki-ctl' in the native folder")
+    binaries.append((str(_nikki_ctl_exe), "."))
 
 excludes = [
+    "litert_lm",
     "cv2",
     "mediapipe",
     "playwright",
@@ -156,7 +168,7 @@ if sys.platform == "win32":
 a = Analysis(
     [str(ROOT / "main.py")],
     pathex=[str(ROOT)],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
@@ -171,6 +183,9 @@ def _allowed_entry(item) -> bool:
     dest = item[0].lower().replace("\\", "/")
     return not any(pat in dest for pat in (*UNUSED_QT_PATTERNS, *UNWANTED_ASSET_PATTERNS))
 
+
+if sys.platform == "darwin" and platform.machine() == "arm64":
+    UNWANTED_ASSET_PATTERNS += ["speech_recognition/flac-"]
 
 a.binaries = [item for item in a.binaries if _allowed_entry(item)]
 
@@ -245,6 +260,7 @@ if sys.platform == "darwin":
             "CFBundleDisplayName": "Nikki",
             "CFBundleShortVersionString": _app_version,
             "CFBundleVersion": _app_version,
+            "LSMinimumSystemVersion": "14.0",
             "LSUIElement": True,
             "NSHighResolutionCapable": True,
             "NSMicrophoneUsageDescription": "Nikki uses your microphone for voice commands and conversation.",

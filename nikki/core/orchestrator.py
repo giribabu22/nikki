@@ -3,7 +3,7 @@ Nikki already has. It owns four things and no engine: the turn (listen,
 understand, act, respond), the behavioural schedule (the 60 s tick), the
 door spoken lines go through, and the trace of why she did what she did.
 
-It is introduced strangler-fig style: BrowserWorker (nikki/ui/bubble.py)
+It is introduced strangler-fig style: CommandWorker (nikki/ui/bubble.py)
 keeps its thread and job queue and hands each concern over here one at a
 time, with behaviour unchanged at every step. This module starts with the
 trace; the others follow.

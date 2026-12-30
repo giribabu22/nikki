@@ -131,7 +131,7 @@ def _is_sensitive_path(candidate: Path) -> bool:
         return True
     try:
         from nikki.core import config
-        for protected_root in (config.DATA_DIR, config.BROWSER_PROFILE_DIR):
+        for protected_root in (config.DATA_DIR,):
             prot_resolved = protected_root.resolve()
             if candidate == prot_resolved or prot_resolved in candidate.parents:
                 return True

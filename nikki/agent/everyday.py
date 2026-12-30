@@ -76,8 +76,8 @@ def _toast(title: str, text: str = "", tone: str = "purple") -> None:
         pass
 
 
-_STATUS_WORDS = {"ok": "done", "retried": "done on the second try", "unknown": "done", "unchecked": "done",
-                 "asked": "waiting for you", "failed": "didn't work", "rescued": "handed to my browser agent"}
+_STATUS_WORDS = {"ok": "done", "retried": "done on the second try", "unknown": "not confirmed", "unchecked": "not checked",
+                 "asked": "waiting for you", "failed": "didn't work", "rescued": "done another way"}
 
 
 def summary(results: list[StepResult]) -> str:
@@ -86,8 +86,6 @@ def summary(results: list[StepResult]) -> str:
 
 def master_volume() -> Optional[float]:
     try:
-        from ctypes import POINTER, cast
-
         import comtypes
         from comtypes import CLSCTX_ALL
         from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
@@ -95,7 +93,7 @@ def master_volume() -> Optional[float]:
         comtypes.CoInitialize()
         try:
             device = AudioUtilities.GetSpeakers()
-            volume = cast(device.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None), POINTER(IAudioEndpointVolume))
+            volume = device.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None).QueryInterface(IAudioEndpointVolume)
             level = float(volume.GetMasterVolumeLevelScalar())
             del volume, device
             return level
@@ -219,7 +217,9 @@ def snapshot(intent: str, state: Any, command: str = "") -> dict:
     elif intent in LIST_INTENTS:
         before["count"] = _count(state, LIST_INTENTS[intent])
     elif intent in VOLUME_INTENTS:
-        before["volume"] = master_volume()
+        from nikki.agent import drivers
+
+        before["volume"] = None if drivers.native_selected() else master_volume()
     elif intent == "BOOK_SEARCH":
         from nikki.automation import web_actions
 
@@ -494,6 +494,10 @@ def verify(intent: str, before: dict, res: Any, state: Any, wait_s: float = WIND
             return "unknown", ""
         return ("ok", "") if after > before["count"] else ("failed", f"nothing was added to your {kind}")
     if intent in VOLUME_INTENTS:
+        from nikki.agent import drivers
+
+        if drivers.native_selected():
+            return "ok", ""
         time.sleep(0.3)
         start, end = before.get("volume"), master_volume()
         if start is None or end is None:
@@ -504,17 +508,6 @@ def verify(intent: str, before: dict, res: Any, state: Any, wait_s: float = WIND
             return "ok", ""
         return "failed", "the volume didn't change"
     return "ok", ""
-
-
-def _rescue_goal(intent: str, command: str) -> Optional[str]:
-    if intent == "BOOK_SEARCH":
-        at = command.lower().find("book")
-        book = command[at + 5:].strip() if at >= 0 else ""
-        return f"open the Google Books page for the book {book}" if book else None
-    if intent in ("WEB_GOAL", "WEB_SEARCH"):
-        cleaned = command.strip()
-        return cleaned or None
-    return None
 
 
 def _rescue_file(state: Any, intent: str, command: str, *, goal: str = "") -> tuple[bool, str]:
@@ -531,20 +524,7 @@ def _rescue_file(state: Any, intent: str, command: str, *, goal: str = "") -> tu
 
 
 def _rescue(state: Any, intent: str, command: str, *, goal: str = "") -> bool:
-    rescued_file, _ = _rescue_file(state, intent, command, goal=goal)
-    if rescued_file:
-        return True
-    goal_text = _rescue_goal(intent, command)
-    if goal_text is None:
-        return False
-    from nikki.agent import control
-
-    if not control.enabled() or control.active_runner() is not None:
-        return False
-    ok, line = control.start(state, goal_text, kind="interactive")
-    if ok:
-        _say("That didn't open, so my browser agent will finish it. " + line)
-    return ok
+    return _rescue_file(state, intent, command, goal=goal)[0]
 
 
 def run_task_step(
@@ -597,6 +577,18 @@ def _run_file_tidy_step(state: Any, command: str, args: Optional[dict] = None, *
     return StepResult("FILE_TIDY", command or target, status, msg)
 
 
+_NATIVE_STATUS = {"verified": "ok", "unverified": "unknown", "asked": "asked"}
+
+
+def _native_step(intent: str, command: str, res: Any, source: str) -> StepResult:
+    status = _NATIVE_STATUS.get(str(res.data.get("status") or ""), "failed")
+    detail = str(res.speech or res.data.get("error") or "")
+    audit.record("check", intent, actor=source, risk="low", args={"command": command[:160]}, outcome=status,
+                 detail=detail or None)
+    debug_log.log("everyday", action="checked", intent=intent, status=status, detail=detail)
+    return StepResult(intent, command, status, detail)
+
+
 def dispatch_checked(state: Any, command: str, browser: Any = None, source: str = "voice",
                      dispatch: Optional[Callable[..., Any]] = None, *,
                      intent: str = "", tool: str = "", args: Optional[dict] = None) -> Optional[StepResult]:
@@ -623,11 +615,15 @@ def dispatch_checked(state: Any, command: str, browser: Any = None, source: str 
     run = dispatch or REGISTRY.dispatch
     if not enabled():
         res = run(state, command, browser=browser, source=source)
+        if (getattr(res, "data", None) or {}).get("backend") == "native":
+            return _native_step(intent_name, command, res, source)
         return None if res is None else StepResult(intent_name, command, "unchecked")
     before = snapshot(intent_name, state, command=command)
     res = run(state, command, browser=browser, source=source)
     if res is None:
         return None
+    if (getattr(res, "data", None) or {}).get("backend") == "native":
+        return _native_step(intent_name, command, res, source)
     status, detail = verify(intent_name, before, res, state)
     handler_thought_ok = getattr(res, "ok", True) is not False
     if status == "failed" and intent_name in RETRY and detail:
@@ -706,7 +702,7 @@ def _attach_remaining_to_confirm(state: Any, remaining: list[tuple[str, str, str
     if active is None or getattr(active, "kind", "") != "confirm":
         return False
     ctx = getattr(active, "context", None)
-    if not isinstance(ctx, dict):
+    if not isinstance(ctx, dict) or ctx.get("approval_id"):
         return False
     ctx.setdefault("remaining_steps", [_step_payload(*s) for s in remaining])
     return True

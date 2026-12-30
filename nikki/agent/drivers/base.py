@@ -7,7 +7,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-from nikki.agent.browser_session import AgentError
+from nikki.agent.agent_common import AgentError
 
 
 class NotSupported(AgentError):

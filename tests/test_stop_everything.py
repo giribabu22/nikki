@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import threading
 from types import SimpleNamespace
 
 import pytest
@@ -10,20 +9,10 @@ from nikki.agent.approvals import ApprovalBroker, Outcome
 from nikki.agent.store import AgentStore
 
 
-class FakeBrowser:
-    def __init__(self, status="connected"):
-        self._link = SimpleNamespace(status=status)
-        self.closed = threading.Event()
-
-    def close(self):
-        self.closed.set()
-
-
 class FakeRunner:
-    def __init__(self, broker, active=True, browser=None):
+    def __init__(self, broker, active=True):
         self.active = active
         self.broker = broker
-        self.adapters = {"browser": browser or FakeBrowser()}
         self.cancelled = False
 
     def cancel(self):
@@ -51,7 +40,7 @@ def _use(env, runner):
     env.monkeypatch.setattr(control, "_runner", lambda create=True: runner)
 
 
-def test_stop_everything_cancels_task_expires_approvals_and_closes_browser(env):
+def test_stop_everything_cancels_task_and_expires_approvals(env):
     tid = env.store.create_task("buy a lamp", "interactive")
     aid = env.store.create_approval(tid, "a1", "h1", "Place order", 120.0)
     runner = FakeRunner(env.broker)
@@ -61,7 +50,6 @@ def test_stop_everything_cancels_task_expires_approvals_and_closes_browser(env):
     assert "Stopped everything" in msg and "1 question" in msg
     assert env.store.get_approval(aid)["decision"] == Outcome.CANCELLED.value
     assert env.store.pending_approvals() == []
-    assert runner.adapters["browser"].closed.wait(2.0)
     assert env.audits and env.audits[-1][1] == "stop_everything" and env.audits[-1][2]["actor"] == "hotkey"
 
 
@@ -70,15 +58,6 @@ def test_stop_everything_with_nothing_running_still_answers_and_audits(env):
     ok, msg = control.stop_everything()
     assert ok and msg == "Nothing was running."
     assert env.audits[-1][1] == "stop_everything"
-
-
-def test_stop_everything_does_not_start_an_idle_browser(env):
-    idle = FakeBrowser(status="idle")
-    runner = FakeRunner(env.broker, active=False, browser=idle)
-    _use(env, runner)
-    control.stop_everything()
-    assert not idle.closed.wait(0.3)
-    assert not runner.cancelled
 
 
 @pytest.mark.parametrize("phrase", [

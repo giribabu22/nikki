@@ -4,7 +4,7 @@ Verifies:
 1. follow_up.is_question_utterance accurately detects questions across conversational,
    proactive, clarifying, and open-thread speech.
 2. state.record_spoken automatically emits 'question_asked' events on the shared bus.
-3. BrowserWorker listens automatically for the user's spoken answer without requiring manual taps.
+3. CommandWorker listens automatically for the user's spoken answer without requiring manual taps.
 4. Conversation loops seamlessly across multi-turn Q&A exchanges.
 5. Mute and quiet closers ('never mind', 'done') are strictly honored.
 6. SpeechBubble displays the 'Nikki · Listening...' indicator.
@@ -18,7 +18,7 @@ from nikki.ai import threads
 from nikki.core.bus import EventBus
 from nikki.core.state import NikkiState
 from nikki.interaction import follow_up
-from nikki.ui.bubble import BrowserWorker
+from nikki.ui.bubble import CommandWorker
 from nikki.ui.ui_speech import SpeechBubble
 
 
@@ -71,7 +71,7 @@ def test_question_asked_queues_hands_free_listening(bus_and_state, monkeypatch):
     bus, state = bus_and_state
     monkeypatch.setattr(follow_up, "enabled_by_default", lambda: True)
 
-    worker = BrowserWorker(bus)
+    worker = CommandWorker(bus)
     worker.state = state
 
     bus.publish("question_asked", text="What is your favorite movie?")
@@ -85,7 +85,7 @@ def test_question_asked_queues_hands_free_listening(bus_and_state, monkeypatch):
 
 def test_question_asked_respects_mute(bus_and_state, monkeypatch):
     bus, state = bus_and_state
-    worker = BrowserWorker(bus)
+    worker = CommandWorker(bus)
     worker.state = state
     worker.state.muted = True
 
@@ -97,7 +97,7 @@ def test_question_asked_respects_mute(bus_and_state, monkeypatch):
 
 def test_listen_for_question_execution(bus_and_state, monkeypatch):
     bus, state = bus_and_state
-    worker = BrowserWorker(bus)
+    worker = CommandWorker(bus)
     worker.state = state
 
     monkeypatch.setattr(worker, "_wait_until_question_asked", lambda: True)
@@ -108,10 +108,9 @@ def test_listen_for_question_execution(bus_and_state, monkeypatch):
     monkeypatch.setattr(worker, "_listen_once", lambda timeout: "Interstellar")
 
     responded = []
-    monkeypatch.setattr(worker, "_converse", lambda spoken, browser: responded.append(spoken))
+    monkeypatch.setattr(worker, "_converse", lambda spoken: responded.append(spoken))
 
-    fake_browser = MagicMock()
-    worker._listen_for_question(fake_browser, asked_text="What's your favorite sci-fi movie?")
+    worker._listen_for_question(asked_text="What's your favorite sci-fi movie?")
 
     assert "listening" in status_changes
     assert "thinking" in status_changes
@@ -122,7 +121,7 @@ def test_listen_for_question_execution(bus_and_state, monkeypatch):
 
 def test_quiet_closer_ends_question_listening(bus_and_state, monkeypatch):
     bus, state = bus_and_state
-    worker = BrowserWorker(bus)
+    worker = CommandWorker(bus)
     worker.state = state
 
     monkeypatch.setattr(worker, "_wait_until_question_asked", lambda: True)
@@ -132,10 +131,9 @@ def test_quiet_closer_ends_question_listening(bus_and_state, monkeypatch):
     said = []
     monkeypatch.setattr(worker.orchestrator, "say", lambda text: said.append(text))
     responded = []
-    monkeypatch.setattr(worker, "_converse", lambda spoken, browser: responded.append(spoken))
+    monkeypatch.setattr(worker, "_converse", lambda spoken: responded.append(spoken))
 
-    fake_browser = MagicMock()
-    worker._listen_for_question(fake_browser, asked_text="Do you want to play a game?")
+    worker._listen_for_question(asked_text="Do you want to play a game?")
 
     assert said == ["Okay."]
     assert responded == []
@@ -174,7 +172,7 @@ def test_question_asked_suppressed_during_meeting(bus_and_state, monkeypatch):
     bus, state = bus_and_state
     monkeypatch.setattr(follow_up, "enabled_by_default", lambda: True)
 
-    worker = BrowserWorker(bus)
+    worker = CommandWorker(bus)
     worker.state = state
     worker.state.meeting = "Daily Standup"
 
@@ -186,7 +184,7 @@ def test_question_asked_suppressed_during_meeting(bus_and_state, monkeypatch):
 
 def test_question_asked_respects_conversation_mode_off(bus_and_state):
     bus, state = bus_and_state
-    worker = BrowserWorker(bus)
+    worker = CommandWorker(bus)
     worker.state = state
     worker.conversation_mode = False
 
@@ -202,7 +200,7 @@ def test_question_asked_suppressed_for_unprompted_idle_quip(bus_and_state, monke
     bus, state = bus_and_state
     monkeypatch.setattr(follow_up, "enabled_by_default", lambda: True)
 
-    worker = BrowserWorker(bus)
+    worker = CommandWorker(bus)
     worker.state = state
 
     class FakeBubble(SpeechMixin):
@@ -238,7 +236,7 @@ def test_question_asked_suppressed_in_fullscreen_video_or_away(bus_and_state, mo
     bus, state = bus_and_state
     monkeypatch.setattr(follow_up, "enabled_by_default", lambda: True)
 
-    worker = BrowserWorker(bus)
+    worker = CommandWorker(bus)
     worker.state = state
     worker.context = MagicMock(focus_mode="fullscreen")
     bus.publish("question_asked", text="Want to continue?")

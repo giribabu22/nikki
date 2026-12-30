@@ -48,6 +48,10 @@ const ROLE_WORDS: &[(&str, &[&str])] = &[
     ("field", EDITABLE),
     ("input", EDITABLE),
     ("box", &["edit", "doc", "combo", "chk", "spin"]),
+    ("tool", &["btn", "rad", "item", "chk"]),
+    ("page", &["item", "tab", "link", "btn"]),
+    ("section", &["item", "tab", "link", "btn"]),
+    ("cell", &["item", "edit"]),
     ("slider", &["slider"]),
     ("folder", &["item", "link", "btn"]),
     ("file", &["item", "link", "btn"]),
@@ -55,6 +59,12 @@ const ROLE_WORDS: &[(&str, &[&str])] = &[
     ("row", &["item"]),
     ("list", &["list", "combo"]),
 ];
+
+const LEADING_ROLE_WORDS: &[&str] = &["cell", "button", "checkbox", "menu", "link", "tab", "row", "option", "folder", "file"];
+
+const FILLER: &[&str] = &["the", "a", "an", "and"];
+
+const MAKES_NEW: &[&str] = &["new", "add", "create"];
 
 const CHANGES_MEANING: &[&str] = &[
     "add", "all", "allow", "archive", "as", "block", "buy", "cancel", "clear", "close", "copy", "create", "cut",
@@ -98,6 +108,7 @@ pub enum Purpose {
     Select,
     Expand,
     Scroll,
+    Set,
 }
 
 impl Purpose {
@@ -109,6 +120,7 @@ impl Purpose {
             "select" | "choose" => Self::Select,
             "expand" | "collapse" => Self::Expand,
             "scroll" => Self::Scroll,
+            "set" => Self::Set,
             _ => return None,
         })
     }
@@ -146,26 +158,54 @@ pub enum Located {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Wanted {
+    given: String,
     raw: String,
     full: String,
     name: String,
     roles: Vec<String>,
+    role_given: bool,
 }
 
 impl Wanted {
     pub fn new(text: &str, role: Option<&str>) -> Self {
         let raw = text.trim().to_lowercase();
-        let full = clean_label(text);
+        let cleaned = clean_label(text);
+        let full = without_article(&cleaned).to_string();
         let (name, words) = split_role(&full);
         let mut roles: Vec<String> = words.iter().map(|r| (*r).to_string()).collect();
-        if let Some(role) = role.map(normalize_role_tag).filter(|r| !r.is_empty()) {
+        let role = role.map(normalize_role_tag).filter(|r| !r.is_empty());
+        let role_given = role.is_some();
+        if let Some(role) = role {
             roles = vec![role];
         }
-        Self { raw, full, name, roles }
+        Self { given: text.trim().to_string(), raw, full, name, roles, role_given }
     }
 
     pub fn is_empty(&self) -> bool {
         self.full.is_empty() && self.roles.is_empty()
+    }
+
+    pub fn spellings(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for text in [self.given.as_str(), self.name.as_str()] {
+            let text = text.trim();
+            let mut first = text.chars();
+            let capital = first.next().map(|c| c.to_uppercase().chain(first).collect::<String>()).unwrap_or_default();
+            let titled = text
+                .split(' ')
+                .map(|word| {
+                    let mut rest = word.chars();
+                    rest.next().map(|c| c.to_uppercase().chain(rest).collect::<String>()).unwrap_or_default()
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            for form in [text.to_string(), capital, titled] {
+                if !form.is_empty() && !out.contains(&form) {
+                    out.push(form);
+                }
+            }
+        }
+        out
     }
 }
 
@@ -199,6 +239,34 @@ fn is_shortcut(text: &str) -> bool {
             && held.iter().all(|p| is_modifier(p.trim()))
             && (last.trim().chars().count() <= 1 || is_named_key(last.trim()))
     })
+}
+
+fn without_article(text: &str) -> &str {
+    ["the ", "a ", "an "]
+        .iter()
+        .find_map(|article| text.strip_prefix(article))
+        .map(str::trim_start)
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(text)
+}
+
+fn drop_inner_shortcuts(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find('(') {
+        let Some(close) = rest[open..].find(')').map(|at| open + at) else { break };
+        out.push_str(&rest[..open]);
+        if open > 0 && is_shortcut(&rest[open + 1..close]) {
+            while out.ends_with(' ') {
+                out.pop();
+            }
+        } else {
+            out.push_str(&rest[open..=close]);
+        }
+        rest = &rest[close + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 fn strip_shortcut(text: &str) -> &str {
@@ -238,7 +306,7 @@ pub fn clean_label(raw: &str) -> String {
             c => plain.extend(c.to_lowercase()),
         }
     }
-    let squashed = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let squashed = drop_inner_shortcuts(&plain.split_whitespace().collect::<Vec<_>>().join(" "));
     let mut text = strip_shortcut(&squashed);
     loop {
         let shorter = text
@@ -257,27 +325,74 @@ pub fn clean_label(raw: &str) -> String {
 }
 
 fn split_role(full: &str) -> (String, Vec<&'static str>) {
-    let base = full.strip_prefix("the ").unwrap_or(full);
     for (word, roles) in ROLE_WORDS {
-        if base == *word {
+        if full == *word {
             return (String::new(), roles.to_vec());
         }
-        if let Some(rest) = base.strip_suffix(word)
+        if let Some(rest) = full.strip_suffix(word)
             && let Some(name) = rest.strip_suffix(' ')
         {
             return (clean_label(name), roles.to_vec());
         }
     }
-    (base.to_string(), Vec::new())
+    for lead in LEADING_ROLE_WORDS {
+        if let Some(name) = full.strip_prefix(lead).and_then(|rest| rest.strip_prefix(' '))
+            && let Some((_, roles)) = ROLE_WORDS.iter().find(|(word, _)| word == lead)
+        {
+            return (clean_label(name), roles.to_vec());
+        }
+    }
+    (full.to_string(), Vec::new())
+}
+
+fn one_spelling(word: String) -> String {
+    let word = word.replace("colour", "color").replace("favourite", "favorite").replace("behaviour", "behavior");
+    match word.as_str() {
+        "centre" => return "center".into(),
+        "grey" => return "gray".into(),
+        "dialogue" => return "dialog".into(),
+        "licence" => return "license".into(),
+        "catalogue" => return "catalog".into(),
+        _ => {}
+    }
+    if word.is_ascii() && word.len() > 5 {
+        for (british, american) in [("ise", "ize"), ("ised", "ized"), ("ising", "izing"), ("isation", "ization")] {
+            if let Some(stem) = word.strip_suffix(british) {
+                return format!("{stem}{american}");
+            }
+        }
+    }
+    word
 }
 
 pub fn words(text: &str) -> Vec<String> {
     let joined: String = text.chars().filter(|c| !matches!(c, '\'' | '\u{2019}')).collect();
-    joined
+    let all: Vec<String> = joined
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
-        .map(str::to_lowercase)
-        .collect()
+        .map(|w| one_spelling(w.to_lowercase()))
+        .collect();
+    let telling: Vec<String> = all.iter().filter(|w| !FILLER.contains(&w.as_str())).cloned().collect();
+    if telling.is_empty() { all } else { telling }
+}
+
+fn singular(word: &str) -> &str {
+    if CHANGES_MEANING.contains(&word) {
+        return word;
+    }
+    for ending in ["shes", "ches", "xes", "sses"] {
+        if word.len() > ending.len() + 1 && word.ends_with(ending) {
+            return &word[..word.len() - 2];
+        }
+    }
+    if word.len() > 3 && word.ends_with('s') && !word.ends_with("ss") { &word[..word.len() - 1] } else { word }
+}
+
+fn nearly_the_same_words(wanted: &[String], shown: &[String]) -> bool {
+    wanted.len() == shown.len()
+        && wanted.iter().zip(shown).all(|(w, s)| {
+            w == s || (!CHANGES_MEANING.contains(&w.as_str()) && !CHANGES_MEANING.contains(&singular(s)) && singular(w) == singular(s))
+        })
 }
 
 fn id_words(id: &str) -> Vec<String> {
@@ -303,14 +418,15 @@ pub fn alternative(name: &str) -> Option<&'static str> {
         .find_map(|(symbol, word)| if *symbol == name { Some(*word) } else if *word == name { Some(*symbol) } else { None })
 }
 
-pub fn is_interactive(node: &UiNode) -> bool {
+pub fn is_control(node: &UiNode) -> bool {
     matches!(
         node.role.as_str(),
         "btn" | "edit" | "combo" | "link" | "chk" | "rad" | "tab" | "menu" | "item" | "doc" | "slider" | "spin"
-    ) || node
-        .actions
-        .iter()
-        .any(|a| matches!(a, UiAction::Invoke | UiAction::Toggle | UiAction::Select | UiAction::Expand))
+    ) || node.actions.iter().any(|a| matches!(a, UiAction::Toggle | UiAction::Select | UiAction::Expand))
+}
+
+pub fn is_interactive(node: &UiNode) -> bool {
+    is_control(node) || node.actions.contains(&UiAction::Invoke)
 }
 
 pub fn is_editable(node: &UiNode) -> bool {
@@ -332,11 +448,29 @@ fn fits(node: &UiNode, purpose: Purpose) -> bool {
         }
         Purpose::Expand => node.actions.contains(&UiAction::Expand),
         Purpose::Scroll => node.actions.contains(&UiAction::Scroll),
+        Purpose::Set => matches!(node.role.as_str(), "slider" | "spin" | "combo" | "edit" | "chk"),
     }
 }
 
 fn extra_words_are_harmless(wanted: &[String], shown: &[String]) -> bool {
-    shown.iter().filter(|w| !wanted.contains(w)).all(|w| !CHANGES_MEANING.contains(&w.as_str()))
+    let makes_new = wanted.len() > 1 && wanted.iter().any(|w| MAKES_NEW.contains(&w.as_str()));
+    shown
+        .iter()
+        .filter(|w| !wanted.contains(w))
+        .all(|w| !CHANGES_MEANING.contains(&w.as_str()) || (makes_new && MAKES_NEW.contains(&w.as_str())))
+}
+
+fn title_part(label: &str) -> Option<(&str, &str)> {
+    [" - ", " (", ", ", ": ", " | "]
+        .iter()
+        .filter_map(|mark| label.find(mark).map(|at| (at, mark.len())))
+        .filter(|(at, _)| *at > 0)
+        .min()
+        .map(|(at, len)| (&label[..at], &label[at + len..]))
+}
+
+fn details_are_harmless(details: &str) -> bool {
+    words(details).iter().all(|w| matches!(w.as_str(), "new" | "off" | "no") || !CHANGES_MEANING.contains(&w.as_str()))
 }
 
 fn name_score(raw: &str, wanted: &str, node: &UiNode) -> Option<(i32, MatchKind)> {
@@ -380,6 +514,18 @@ fn name_score(raw: &str, wanted: &str, node: &UiNode) -> Option<(i32, MatchKind)
     }
     let long_enough = wanted.chars().filter(|c| c.is_alphanumeric()).count() >= 2;
     let shown_words = words(&shown);
+    if shown_words == want_words && want_words.len() + 1 >= shown.split(' ').count() {
+        return Some((94, MatchKind::Label));
+    }
+    if let Some((title, details)) = title_part(&shown)
+        && words(title) == want_words
+        && details_are_harmless(details)
+    {
+        return Some((88, MatchKind::Label));
+    }
+    if long_enough && nearly_the_same_words(&want_words, &shown_words) {
+        return Some((76, MatchKind::Partial));
+    }
     if long_enough
         && !shown_words.is_empty()
         && want_words.iter().all(|w| shown_words.contains(w))
@@ -410,22 +556,45 @@ fn score(node: &UiNode, front: bool, wanted: &Wanted, purpose: Purpose) -> Optio
     let hinted = !wanted.roles.is_empty();
     let role_fits = wanted.roles.contains(&node.role);
     let by_name = if hinted && wanted.name != wanted.full { name_score(&wanted.name, &wanted.name, node) } else { None };
-    let (mut points, kind) = match (by_full, by_name) {
-        (Some(a), Some(b)) => if b.0 > a.0 { b } else { a },
-        (Some(a), None) => a,
-        (None, Some(b)) => b,
-        (None, None) if wanted.name.is_empty() && role_fits => (60, MatchKind::Role),
+    let by_name = by_name.filter(|(_, kind)| role_fits || *kind != MatchKind::Partial).map(|(points, kind)| (points - 4, kind));
+    let ((mut points, kind), role_word_in_label) = match (by_full, by_name) {
+        (Some(a), Some(b)) => if b.0 > a.0 { (b, false) } else { (a, true) },
+        (Some(a), None) => (a, true),
+        (None, Some(b)) => (b, false),
+        (None, None) if wanted.name.is_empty() && role_fits => ((60, MatchKind::Role), false),
         (None, None) => return None,
     };
+    let already_there = purpose == Purpose::Click
+        && kind != MatchKind::Partial
+        && node.role == "tab"
+        && node.state.as_deref() == Some("selected");
+    points -= if already_there { 12 } else { 0 };
     if hinted {
-        points += if role_fits { 6 } else { -12 };
+        let first_choice = wanted.roles[0] == node.role || wanted.roles[0] == EDITABLE[0];
+        points += match (role_fits, first_choice) {
+            (true, true) => 6,
+            (true, false) => 3,
+            _ if role_word_in_label && !wanted.role_given => 0,
+            _ => -12,
+        };
     }
-    points += if is_interactive(node) { 4 } else { -9 };
+    points += if is_control(node) {
+        4
+    } else if is_interactive(node) {
+        -3
+    } else {
+        -9
+    };
     points += if fits(node, purpose) { 6 } else { -6 };
     points += if front { 9 } else { 0 };
     points -= if node.is_enabled { 0 } else { 14 };
     points += if kind == MatchKind::Role && node.has_focus { 10 } else { 0 };
     Some((points, kind))
+}
+
+fn starts_like(wanted: &str, node: &UiNode) -> bool {
+    let want = words(wanted);
+    !want.is_empty() && words(&clean_label(&node.name)).starts_with(&want)
 }
 
 fn mostly_covers(a: &Rect, b: &Rect) -> bool {
@@ -435,28 +604,58 @@ fn mostly_covers(a: &Rect, b: &Rect) -> bool {
     width > 0 && height > 0 && smaller > 0 && width * height * 100 >= smaller * 80
 }
 
-fn field_near(label: &Rect, nodes: &[(UiNode, bool)]) -> Option<usize> {
-    let label_mid = label.center().1;
-    let mut best: Option<(i64, usize)> = None;
-    for (index, (node, _)) in nodes.iter().enumerate() {
-        if !is_editable(node) || !node.is_enabled || node.rect.is_empty() {
-            continue;
-        }
-        let r = &node.rect;
-        let beside = r.left >= label.right - 8 && label_mid >= r.top && label_mid <= r.bottom && r.left - label.right <= 400;
-        let below = r.top >= label.bottom - 6 && r.top - label.bottom <= 48 && (r.left - label.left).abs() <= 80;
-        let distance = if beside {
-            i64::from((r.left - label.right).max(0))
-        } else if below {
-            i64::from((r.top - label.bottom).max(0)) + 200
-        } else {
-            continue;
-        };
-        if best.is_none_or(|(d, _)| distance < d) {
-            best = Some((distance, index));
-        }
+fn is_labelled_from_outside(node: &UiNode) -> bool {
+    matches!(node.role.as_str(), "edit" | "doc" | "combo" | "slider" | "spin" | "chk" | "rad" | "list")
+        || node.actions.contains(&UiAction::Toggle)
+}
+
+fn takes_label(node: &UiNode, purpose: Purpose) -> bool {
+    if !node.is_enabled || node.rect.is_empty() {
+        return false;
     }
-    best.map(|(_, index)| index)
+    if purpose == Purpose::Type {
+        return is_editable(node);
+    }
+    node.name.trim().is_empty() && is_labelled_from_outside(node) && fits(node, purpose)
+}
+
+fn label_gap(label: &Rect, control: &UiNode) -> Option<i64> {
+    let r = &control.rect;
+    let middle = label.center().1;
+    let level = middle >= r.top && middle <= r.bottom;
+    if level && matches!(control.role.as_str(), "chk" | "rad") && r.right <= label.left + 8 && label.left - r.right <= 40 {
+        Some(i64::from((label.left - r.right).max(0)))
+    } else if level && r.left >= label.right - 8 && r.left - label.right <= 400 {
+        Some(i64::from((r.left - label.right).max(0)))
+    } else if r.top >= label.bottom - 6 && r.top - label.bottom <= 48 && (r.left - label.left).abs() <= 80 {
+        Some(i64::from((r.top - label.bottom).max(0)) + 200)
+    } else {
+        None
+    }
+}
+
+fn control_near(label: &Rect, nodes: &[(UiNode, bool)], purpose: Purpose) -> Option<usize> {
+    let reach = if purpose == Purpose::Click { 260 } else { i64::MAX };
+    nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, (node, _))| takes_label(node, purpose))
+        .filter_map(|(index, (node, _))| label_gap(label, node).map(|gap| (gap, index)))
+        .filter(|(gap, _)| *gap < reach)
+        .min()
+        .map(|(_, index)| index)
+}
+
+pub(crate) fn label_of<'a>(control: &UiNode, nodes: impl Iterator<Item = &'a UiNode>) -> Option<String> {
+    if !control.name.trim().is_empty() || !is_labelled_from_outside(control) {
+        return None;
+    }
+    nodes
+        .filter(|n| n.role == "text" && !n.rect.is_empty())
+        .filter(|n| (1..=60).contains(&n.name.trim().chars().count()))
+        .filter_map(|n| label_gap(&n.rect, control).map(|gap| (gap, n)))
+        .min_by_key(|(gap, _)| *gap)
+        .map(|(_, n)| n.name.trim().to_string())
 }
 
 fn suggestions(nodes: &[(UiNode, bool)], wanted: &Wanted) -> Vec<usize> {
@@ -464,7 +663,7 @@ fn suggestions(nodes: &[(UiNode, bool)], wanted: &Wanted) -> Vec<usize> {
     let mut ranked: Vec<(i32, usize)> = nodes
         .iter()
         .enumerate()
-        .filter(|(_, (n, _))| is_interactive(n) && !n.is_protected && !n.name.trim().is_empty() && !n.rect.is_empty())
+        .filter(|(_, (n, _))| is_control(n) && !n.is_protected && !n.name.trim().is_empty() && !n.rect.is_empty())
         .map(|(index, (node, front))| {
             let shown = words(&node.name);
             let shared = want.iter().filter(|w| shown.contains(w)).count() as i32;
@@ -505,11 +704,19 @@ pub fn locate(nodes: &[(UiNode, bool)], wanted: &Wanted, purpose: Purpose) -> Lo
         .filter(|(points, _, _)| *points >= MIN_SCORE)
         .collect();
     hits.sort_by_key(|(points, index, _)| (std::cmp::Reverse(*points), *index));
+    if purpose != Purpose::Type
+        && hits.iter().any(|(_, index, kind)| {
+            let node = &nodes[*index].0;
+            is_control(node) && (*kind != MatchKind::Partial || starts_like(&wanted.name, node))
+        })
+    {
+        hits.retain(|(_, index, _)| is_control(&nodes[*index].0));
+    }
 
-    if purpose == Purpose::Type
-        && hits.first().is_none_or(|(_, index, _)| !is_editable(&nodes[*index].0))
+    let answers = |node: &UiNode| if purpose == Purpose::Type { is_editable(node) } else { is_control(node) };
+    if hits.first().is_none_or(|(_, index, _)| !answers(&nodes[*index].0))
         && let Some((_, label, _)) = hits.iter().find(|(_, index, _)| !is_interactive(&nodes[*index].0))
-        && let Some(index) = field_near(&nodes[*label].0.rect, nodes)
+        && let Some(index) = control_near(&nodes[*label].0.rect, nodes, purpose)
     {
         return Located::Found { index, kind: MatchKind::NearLabel };
     }
@@ -619,7 +826,7 @@ mod tests {
     fn role_words_pick_the_right_kind_of_control() {
         let nodes = scene(vec![node("text", "Save", 0, 0), node("menu", "Save", 0, 40), node("btn", "Save", 200, 0)]);
         assert_eq!(found(&nodes, "Save button", Purpose::Click).as_deref(), Some("btn:Save"));
-        assert_eq!(found(&nodes, "the Save menu item", Purpose::Click), None);
+        assert_eq!(found(&nodes, "the Save menu item", Purpose::Click).as_deref(), Some("menu:Save"));
         let named = scene(vec![node("btn", "Color picker button", 0, 0), node("btn", "Color picker", 100, 0)]);
         assert_eq!(found(&named, "Color picker button", Purpose::Click).as_deref(), Some("btn:Color picker button"));
     }
@@ -679,6 +886,55 @@ mod tests {
     }
 
     #[test]
+    fn an_unnamed_control_answers_to_the_label_beside_it() {
+        let at = |role: &str, left: i32, top: i32| {
+            let mut n = node(role, "", left, top);
+            n.rect = Rect { left, top, right: left + 200, bottom: top + 24 };
+            n
+        };
+        let nodes = scene(vec![
+            node("text", "Brightness", 0, 0),
+            at("slider", 0, 24),
+            node("text", "Country", 0, 100),
+            at("combo", 100, 98),
+            node("btn", "Save", 0, 200),
+        ]);
+        for (ask, purpose, index) in [
+            ("brightness", Purpose::Set, 1),
+            ("brightness slider", Purpose::Click, 1),
+            ("country", Purpose::Click, 3),
+            ("country", Purpose::Select, 3),
+        ] {
+            assert_eq!(
+                locate(&nodes, &Wanted::new(ask, None), purpose),
+                Located::Found { index, kind: MatchKind::NearLabel },
+                "{ask}"
+            );
+        }
+        let texts: Vec<UiNode> = nodes.iter().map(|(n, _)| n.clone()).collect();
+        assert_eq!(label_of(&texts[1], texts.iter()).as_deref(), Some("Brightness"));
+        assert_eq!(label_of(&texts[3], texts.iter()).as_deref(), Some("Country"));
+        assert_eq!(label_of(&texts[4], texts.iter()), None);
+    }
+
+    #[test]
+    fn plain_text_far_from_any_field_stays_plain_text() {
+        let nodes = scene(vec![node("text", "Welcome home", 0, 0), node("edit", "", 390, 0), node("btn", "Export", 70, 0)]);
+        assert_eq!(found(&nodes, "welcome home", Purpose::Click).as_deref(), Some("text:Welcome home"));
+    }
+
+    #[test]
+    fn a_checkbox_can_have_its_label_after_it() {
+        let mut tick = node("chk", "", 0, 0);
+        tick.rect = Rect { left: 0, top: 0, right: 18, bottom: 20 };
+        let nodes = scene(vec![tick, node("text", "Send reports", 24, 0)]);
+        assert!(matches!(
+            locate(&nodes, &Wanted::new("send reports", None), Purpose::Toggle),
+            Located::Found { index: 0, kind: MatchKind::NearLabel }
+        ));
+    }
+
+    #[test]
     fn a_kind_of_control_is_enough_when_there_is_only_one() {
         let nodes = scene(vec![node("btn", "OK", 0, 0), node("doc", "Text editor", 0, 40)]);
         for ask in ["text area", "the text box", "editor", "text field"] {
@@ -713,6 +969,86 @@ mod tests {
             Located::Missing { suggestions } => assert_eq!(suggestions, vec![1]),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn everyday_wording_finds_the_same_control() {
+        let nodes = scene(vec![
+            node("btn", "Eraser", 0, 0),
+            node("btn", "Colour picker", 80, 0),
+            node("btn", "Text", 160, 0),
+            node("rad", "Brushes", 240, 0),
+            node("btn", "Minimise", 320, 0),
+            node("item", "Bluetooth & devices", 0, 40),
+            node("item", "B2", 0, 80),
+        ]);
+        for (ask, got) in [
+            ("the eraser", "btn:Eraser"),
+            ("eraser tool", "btn:Eraser"),
+            ("color picker", "btn:Colour picker"),
+            ("the colour picker tool", "btn:Colour picker"),
+            ("text tool", "btn:Text"),
+            ("brush", "rad:Brushes"),
+            ("minimize", "btn:Minimise"),
+            ("bluetooth and devices", "item:Bluetooth & devices"),
+            ("bluetooth and devices page", "item:Bluetooth & devices"),
+            ("cell B2", "item:B2"),
+        ] {
+            assert_eq!(found(&nodes, ask, Purpose::Click).as_deref(), Some(got), "{ask}");
+        }
+    }
+
+    #[test]
+    fn a_loose_match_must_be_the_kind_that_was_asked_for() {
+        let nodes = scene(vec![node("btn", "What's new", 0, 0), node("btn", "Add New Tab", 80, 0)]);
+        assert_eq!(found(&nodes, "new tab", Purpose::Click).as_deref(), Some("btn:Add New Tab"));
+        let only = scene(vec![node("btn", "What's new", 0, 0)]);
+        assert_eq!(found(&only, "new tab", Purpose::Click), None);
+        let comments = scene(vec![node("btn", "Add comment", 0, 0)]);
+        assert_eq!(found(&comments, "comment", Purpose::Click), None);
+    }
+
+    #[test]
+    fn counts_and_states_after_a_name_do_not_hide_it() {
+        let nodes = scene(vec![
+            node("btn", "Wi-Fi, Off", 0, 0),
+            node("item", "Notifications: 3 new", 80, 0),
+            node("btn", "Save (as copy)", 160, 0),
+            node("item", "Source Control Input", 240, 0),
+            node("tab", "Source Control - 11 pending changes", 320, 0),
+        ]);
+        assert_eq!(found(&nodes, "wi-fi", Purpose::Click).as_deref(), Some("btn:Wi-Fi, Off"));
+        assert_eq!(found(&nodes, "notifications", Purpose::Click).as_deref(), Some("item:Notifications: 3 new"));
+        assert_eq!(found(&nodes, "source control", Purpose::Click).as_deref(), Some("tab:Source Control - 11 pending changes"));
+        assert_eq!(found(&nodes, "save", Purpose::Click), None);
+    }
+
+    #[test]
+    fn plurals_never_turn_a_verb_into_a_place() {
+        let nodes = scene(vec![node("item", "Downloads", 0, 0), node("btn", "Settings", 80, 0)]);
+        assert_eq!(found(&nodes, "download", Purpose::Click), None);
+        assert_eq!(found(&nodes, "setting", Purpose::Click).as_deref(), Some("btn:Settings"));
+    }
+
+    #[test]
+    fn a_button_named_new_tab_beats_the_tab_already_open() {
+        let mut open = node("tab", "New tab", 0, 0);
+        open.state = Some("selected".into());
+        let nodes = scene(vec![open, node("btn", "New Tab", 80, 0)]);
+        assert_eq!(found(&nodes, "new tab", Purpose::Click).as_deref(), Some("btn:New Tab"));
+        assert_eq!(found(&nodes, "new tab", Purpose::Select).as_deref(), Some("tab:New tab"));
+    }
+
+    #[test]
+    fn a_heading_never_hides_the_control_it_describes() {
+        let mut title = node("text", "Source Control", 0, 0);
+        title.actions = vec![UiAction::Invoke];
+        let mut open = node("tab", "Source Control (Ctrl+Shift+G G) - 88 pending changes", 200, 0);
+        open.state = Some("selected".into());
+        let nodes = scene(vec![title, open]);
+        assert_eq!(found(&nodes, "source control", Purpose::Click).as_deref(), Some("tab:Source Control (Ctrl+Shift+G G) - 88 pending changes"));
+        let heading = scene(vec![node("text", "Source Control", 0, 0)]);
+        assert_eq!(found(&heading, "source control", Purpose::Click).as_deref(), Some("text:Source Control"));
     }
 
     #[test]

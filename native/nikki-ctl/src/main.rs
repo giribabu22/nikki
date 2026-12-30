@@ -10,6 +10,7 @@
 //!     `cv_wait_transition`) execute with strict per-request timeouts and cancel checks.
 //!   - Stdout is strictly one serialized JSON response envelope per line.
 
+mod act;
 mod native_actions;
 mod ocr;
 mod window_capture;
@@ -358,6 +359,9 @@ fn map_op_error(id: String, msg: String) -> ResponseEnvelope {
         ("stale_target:", "stale_target"),
         ("protected_field:", "protected_field"),
         ("target_not_cached:", "target_not_cached"),
+        ("control_not_found:", "control_not_found"),
+        ("control_disabled:", "control_disabled"),
+        ("control_covered:", "control_covered"),
         ("pattern_unavailable:", "pattern_unavailable"),
         ("cv_error:", "cv_error"),
         ("cancelled:", "cancelled"),
@@ -436,7 +440,25 @@ async fn verify_target_before_action(
     }
 }
 
+async fn reads_back(
+    state: &SidecarState,
+    element_id: &str,
+    with_text: bool,
+    reached: impl Fn(&nikki_uia::UiLive) -> bool,
+) -> bool {
+    for _ in 0..8 {
+        if let Ok(Some(live)) = state.uia.live(element_id, with_text).await
+            && reached(&live)
+        {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(70)).await;
+    }
+    false
+}
+
 fn format_verified_pattern_result(
+    verified: bool,
     action_res: nikki_uia::UiaActionResult,
     safe_message: Option<&str>,
     unavailable_message: &str,
@@ -450,7 +472,7 @@ fn format_verified_pattern_result(
     };
     Ok(json!({
         "used_pattern": true,
-        "verified": true,
+        "verified": verified,
         "message": message,
         "center": action_res.center.map(|(x, y)| [x, y]),
     }))
@@ -490,9 +512,7 @@ fn use_physical_pixels() {}
 
 #[cfg(windows)]
 fn is_owned_by(popup: isize, owner: isize) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GA_ROOTOWNER};
-    let handle = windows::Win32::Foundation::HWND(popup as *mut core::ffi::c_void);
-    popup != 0 && unsafe { GetAncestor(handle, GA_ROOTOWNER) }.0 as isize == owner
+    popup != 0 && nikki_uia::root_owner(popup) == owner
 }
 
 #[cfg(not(windows))]
@@ -679,7 +699,8 @@ async fn ensure_keyboard_target(
 ) -> Result<(), anyhow::Error> {
     for attempt in 1..=attempts {
         let (fg, fg_pid) = resolve_target_window(state, 0).await?;
-        if fg.hwnd != hwnd || fg_pid != Some(pid) {
+        let own_dialog = fg.hwnd != hwnd && act::own_dialog_in_front(hwnd, pid).is_some_and(|(front, _)| front == fg.hwnd);
+        if (fg.hwnd != hwnd && !own_dialog) || fg_pid != Some(pid) {
             return Err(anyhow::anyhow!("stale_target:Foreground window does not match authorized target."));
         }
         match state.uia.query_focused().await? {
@@ -773,6 +794,8 @@ async fn execute_uia_op(
             .saturating_add(*settle_ms)
             .saturating_add(500)
             .min(MAX_TIMEOUT_MS),
+        Operation::Act(_) | Operation::Watched(_) if !req.timeout_explicit => act::DEFAULT_ACT_TIMEOUT_MS,
+        Operation::Scene(_) | Operation::FindControl(_) if !req.timeout_explicit => MAX_TIMEOUT_MS,
         _ => req.timeout_ms,
     };
     let timeout = Duration::from_millis(effective_timeout_ms);
@@ -783,7 +806,11 @@ async fn execute_uia_op(
         if state.cancel_gen.load(Ordering::Acquire) != start_gen || state.shutting_down.load(Ordering::Acquire) {
             return Err(anyhow::anyhow!("cancelled:Operation cancelled before execution."));
         }
+        let watched = matches!(req.op, Operation::Watched(_));
         match req.op {
+            Operation::Scene(request) => act::scene(&state, request).await,
+            Operation::FindControl(request) => act::find_control(&state, request).await,
+            Operation::Act(request) => act::act(&state, request, start_gen, operation_guard).await,
             Operation::ListWindows { limit } => {
                 let wins = state.uia.list_windows().await?;
                 let mut items: Vec<SafeWindow> = Vec::new();
@@ -999,7 +1026,10 @@ async fn execute_uia_op(
                 )
                 .await?;
                 let action_res = state.uia.set_value(&element_id, &value).await?;
+                let landed = action_res.used_pattern
+                    && reads_back(&state, &element_id, true, |l| l.text.as_deref().is_some_and(|t| nikki_uia::same_text(t, &value))).await;
                 format_verified_pattern_result(
+                    landed,
                     action_res,
                     Some("Set value on element via UIA ValuePattern."),
                     "UIA ValuePattern is unavailable on this element.",
@@ -1019,8 +1049,12 @@ async fn execute_uia_op(
                     expected_rect,
                 )
                 .await?;
+                let before = state.uia.live(&element_id, false).await?.and_then(|l| l.node.state);
                 let action_res = state.uia.toggle(&element_id).await?;
+                let landed = action_res.used_pattern
+                    && reads_back(&state, &element_id, false, |l| l.node.state.is_some() && l.node.state != before).await;
                 format_verified_pattern_result(
+                    landed,
                     action_res,
                     Some("Toggled element via UIA TogglePattern."),
                     "UIA TogglePattern is unavailable on this element.",
@@ -1041,7 +1075,10 @@ async fn execute_uia_op(
                 )
                 .await?;
                 let action_res = state.uia.select(&element_id).await?;
+                let landed = action_res.used_pattern
+                    && reads_back(&state, &element_id, false, |l| matches!(l.node.state.as_deref(), Some("selected" | "on"))).await;
                 format_verified_pattern_result(
+                    landed,
                     action_res,
                     Some("Selected element via UIA SelectionItemPattern."),
                     "UIA SelectionItemPattern is unavailable on this element.",
@@ -1068,7 +1105,11 @@ async fn execute_uia_op(
                 } else {
                     "Collapsed element via UIA ExpandCollapsePattern."
                 };
+                let wanted = if expand { "expanded" } else { "collapsed" };
+                let landed = action_res.used_pattern
+                    && reads_back(&state, &element_id, false, |l| l.node.state.as_deref() == Some(wanted)).await;
                 format_verified_pattern_result(
+                    landed,
                     action_res,
                     Some(msg),
                     "UIA ExpandCollapsePattern is unavailable on this element.",
@@ -1089,7 +1130,16 @@ async fn execute_uia_op(
                 )
                 .await?;
                 let action_res = state.uia.focus(&element_id).await?;
+                let mut landed = false;
+                for _ in 0..6 {
+                    landed = action_res.used_pattern && state.uia.holds_focus(&element_id).await.unwrap_or(false);
+                    if landed || !action_res.used_pattern {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(60)).await;
+                }
                 format_verified_pattern_result(
+                    landed,
                     action_res,
                     Some("Focused element via UIA SetFocus."),
                     "UIA SetFocus is unavailable on this element.",
@@ -1111,8 +1161,12 @@ async fn execute_uia_op(
                 )
                 .await?;
                 let dir = direction.parse::<nikki_uia::ScrollDirection>()?;
+                let before = state.uia.live(&element_id, false).await?.and_then(|l| l.scrolled);
                 let action_res = state.uia.scroll(&element_id, dir).await?;
+                let landed = action_res.used_pattern
+                    && reads_back(&state, &element_id, false, |l| l.scrolled.is_some() && l.scrolled != before).await;
                 format_verified_pattern_result(
+                    landed,
                     action_res,
                     Some(&format!("Scrolled element {direction} via UIA ScrollPattern.")),
                     "UIA ScrollPattern is unavailable on this element.",
@@ -1350,7 +1404,7 @@ async fn execute_uia_op(
                 drop(operation_guard);
                 Ok(json!({ "sent": true, "verified": verified, "submitted": submit && verified == Some(true), "center": [x, y] }))
             }
-            Operation::NativeAction(request) => {
+            Operation::NativeAction(mut request) | Operation::Watched(mut request) => {
                 let needs_target = native_actions::action_requires_target_window(&request.action);
                 let has_target = request.hwnd > 0;
                 let mut post_check_window: Option<(isize, Option<u32>, String, String)> = None;
@@ -1364,9 +1418,18 @@ async fn execute_uia_op(
                     }
                     post_check_window = Some((window.hwnd, pid, window.title, window.process_name));
                 }
+                if native_actions::is_input(&request.action)
+                    && let Some((front, front_pid)) = act::own_dialog_in_front(request.hwnd, request.pid)
+                {
+                    let (dialog, _) = resolve_target_window(&state, front).await?;
+                    request.hwnd = dialog.hwnd;
+                    request.pid = front_pid;
+                }
                 if request.activate && native_actions::action_requires_foreground(&request.action) {
                     bring_forward(request.hwnd, request.pid).await?;
                 }
+                let evidence = if watched { act::begin_evidence(&state, &request).await } else { None };
+                let watched_action = evidence.is_some().then(|| request.action.clone());
                 let mut expected_clipboard_owner: Option<isize> = None;
                 if matches!(request.action, native_actions::NativeAction::ClipboardRead {}) {
                     #[cfg(windows)] {
@@ -1464,11 +1527,14 @@ async fn execute_uia_op(
                         && let Some(val) = node.value.as_deref()
                     {
                         let matched = val.to_lowercase().contains(&needle);
-                        if matched && let Some(obj) = result.as_object_mut() {
+                        if matched && !watched && let Some(obj) = result.as_object_mut() {
                             obj.insert("verified".to_string(), json!(true));
                             obj.insert("message".to_string(), json!("Typed text verified in focused control."));
                         }
                     }
+                }
+                if let (Some(evidence), Some(action)) = (evidence, watched_action) {
+                    act::finish_evidence(&state, evidence, &action, &mut result).await;
                 }
                 if private_result {
                     let remove_orphan_file = |res: &Value| {
@@ -1710,6 +1776,7 @@ fn main() -> Result<()> {
                         "pong": true,
                         "version": env!("CARGO_PKG_VERSION"),
                         "protocol_version": PROTOCOL_VERSION,
+                        "features": ["scene", "find_control", "act", "evidence"],
                         "held_keys": held_keys,
                         "held_buttons": held_buttons,
                     }),
@@ -1843,6 +1910,7 @@ mod tests {
     #[test]
     fn format_verified_pattern_result_never_leaks_and_refuses_fallback() {
         let ok = format_verified_pattern_result(
+            true,
             nikki_uia::UiaActionResult {
                 used_pattern: true,
                 message: "echoed SECRET-123".into(),
@@ -1859,6 +1927,7 @@ mod tests {
         assert!(!ok_str.contains("SECRET-123"));
 
         let err = format_verified_pattern_result(
+            true,
             nikki_uia::UiaActionResult {
                 used_pattern: false,
                 message: "Focused e1 (ValuePattern unavailable; secret-999)".into(),

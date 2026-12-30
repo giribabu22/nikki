@@ -9,6 +9,8 @@ use crate::types::{
 };
 use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, SyncSender};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::oneshot;
@@ -27,6 +29,10 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern,
     ScrollAmount_LargeDecrement, ScrollAmount_LargeIncrement, ScrollAmount_NoAmount,
     TreeScope_Descendants, TreeScope_Element, UIA_AutomationIdPropertyId,
+    UIA_DataGridControlTypeId, UIA_DataItemControlTypeId, UIA_HeaderControlTypeId,
+    UIA_HeaderItemControlTypeId, UIA_ProgressBarControlTypeId, UIA_SpinnerControlTypeId,
+    UIA_SplitButtonControlTypeId, UIA_StatusBarControlTypeId, UIA_ThumbControlTypeId,
+    UIA_TitleBarControlTypeId, UIA_ToolTipControlTypeId,
     UIA_BoundingRectanglePropertyId, UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId,
     UIA_ComboBoxControlTypeId, UIA_ControlTypePropertyId, UIA_DocumentControlTypeId,
     UIA_EditControlTypeId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
@@ -53,6 +59,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WindowFromPoint,
 };
 use windows_core::{AgileReference, BSTR, VARIANT};
+
+mod reach;
+mod scene;
+
+pub use scene::{app_windows, root_owner, window_facts};
 
 const WM_GETTEXT_TIMEOUT_MS: u32 = 30;
 const WM_GETOBJECT_WAKE_TIMEOUT_MS: u32 = 40;
@@ -742,9 +753,7 @@ impl WorkerState {
         let live_enabled = unsafe { elem.CurrentIsEnabled() }
             .map(|b| b.as_bool())
             .unwrap_or(false);
-        let live_offscreen = unsafe { elem.CurrentIsOffscreen() }
-            .map(|b| b.as_bool())
-            .unwrap_or(true);
+        let live_offscreen = reach::out_of_view(&elem);
         let live_password = unsafe { elem.CurrentIsPassword() }
             .map(|b| b.as_bool())
             .unwrap_or(false);
@@ -1130,7 +1139,7 @@ fn build_role_condition(
 
 fn role_to_control_types(role: &str) -> &'static [i32] {
     match role {
-        "btn" => &[UIA_ButtonControlTypeId.0],
+        "btn" => &[UIA_ButtonControlTypeId.0, UIA_SplitButtonControlTypeId.0],
         "edit" => &[UIA_EditControlTypeId.0],
         "combo" => &[UIA_ComboBoxControlTypeId.0],
         "link" => &[UIA_HyperlinkControlTypeId.0],
@@ -1138,7 +1147,8 @@ fn role_to_control_types(role: &str) -> &'static [i32] {
         "rad" => &[UIA_RadioButtonControlTypeId.0],
         "tab" => &[UIA_TabItemControlTypeId.0],
         "menu" => &[UIA_MenuItemControlTypeId.0, UIA_MenuControlTypeId.0],
-        "item" => &[UIA_ListItemControlTypeId.0, UIA_TreeItemControlTypeId.0],
+        "item" => &[UIA_ListItemControlTypeId.0, UIA_TreeItemControlTypeId.0, UIA_DataItemControlTypeId.0],
+        "spin" => &[UIA_SpinnerControlTypeId.0],
         "doc" => &[UIA_DocumentControlTypeId.0],
         "text" => &[UIA_TextControlTypeId.0],
         "group" => &[UIA_GroupControlTypeId.0],
@@ -1204,7 +1214,7 @@ fn control_type_to_name(ct: i32) -> &'static str {
 }
 
 fn control_type_to_role(ct: i32) -> &'static str {
-    if ct == UIA_ButtonControlTypeId.0 {
+    if ct == UIA_ButtonControlTypeId.0 || ct == UIA_SplitButtonControlTypeId.0 {
         "btn"
     } else if ct == UIA_EditControlTypeId.0 {
         "edit"
@@ -1224,7 +1234,7 @@ fn control_type_to_role(ct: i32) -> &'static str {
         "menu"
     } else if ct == UIA_MenuBarControlTypeId.0 {
         "menubar"
-    } else if ct == UIA_ListItemControlTypeId.0 || ct == UIA_TreeItemControlTypeId.0 {
+    } else if ct == UIA_ListItemControlTypeId.0 || ct == UIA_TreeItemControlTypeId.0 || ct == UIA_DataItemControlTypeId.0 {
         "item"
     } else if ct == UIA_DocumentControlTypeId.0 {
         "doc"
@@ -1244,12 +1254,26 @@ fn control_type_to_role(ct: i32) -> &'static str {
         "list"
     } else if ct == UIA_TreeControlTypeId.0 {
         "tree"
-    } else if ct == UIA_TableControlTypeId.0 {
+    } else if ct == UIA_TableControlTypeId.0 || ct == UIA_DataGridControlTypeId.0 {
         "table"
     } else if ct == UIA_ImageControlTypeId.0 {
         "img"
     } else if ct == UIA_ScrollBarControlTypeId.0 {
         "scrollbar"
+    } else if ct == UIA_SpinnerControlTypeId.0 {
+        "spin"
+    } else if ct == UIA_ProgressBarControlTypeId.0 {
+        "progress"
+    } else if ct == UIA_HeaderControlTypeId.0 || ct == UIA_HeaderItemControlTypeId.0 {
+        "header"
+    } else if ct == UIA_StatusBarControlTypeId.0 {
+        "status"
+    } else if ct == UIA_TitleBarControlTypeId.0 {
+        "titlebar"
+    } else if ct == UIA_ToolTipControlTypeId.0 {
+        "tooltip"
+    } else if ct == UIA_ThumbControlTypeId.0 {
+        "thumb"
     } else {
         "ctrl"
     }
@@ -1311,7 +1335,10 @@ fn extract_cached_node(elem: &IUIAutomationElement) -> Option<UiNode> {
     {
         return None;
     }
+    read_cached_node(elem)
+}
 
+fn read_cached_node(elem: &IUIAutomationElement) -> Option<UiNode> {
     let ct = unsafe { elem.CachedControlType() }.ok()?.0;
     let role = control_type_to_role(ct).to_string();
     let name = unsafe { elem.CachedName() }
@@ -1750,6 +1777,7 @@ pub(crate) fn unwrap_uwp_core_window(hwnd: isize, info: &WindowInfo) -> isize {
 }
 
 enum UiaCommand {
+    Scene(scene::SceneCommand),
     ForegroundWindowInfo {
         reply: oneshot::Sender<Result<WindowInfo, UiaError>>,
     },
@@ -1827,6 +1855,7 @@ enum UiaCommand {
 
 fn dispatch_command(state: &mut WorkerState, cmd: UiaCommand) {
     match cmd {
+        UiaCommand::Scene(cmd) => scene::dispatch(state, cmd),
         UiaCommand::ForegroundWindowInfo { reply } => {
             let fg = unsafe { GetForegroundWindow() }.0 as isize;
             let _ = reply.send(Ok(window_info_from_hwnd(fg, true)));
@@ -1920,13 +1949,51 @@ fn dispatch_command(state: &mut WorkerState, cmd: UiaCommand) {
 /// Thread-safe handle to the dedicated Windows UI Automation COM worker thread.
 #[derive(Clone, Debug)]
 pub struct UiaEngine {
-    tx: SyncSender<UiaCommand>,
+    worker: Arc<std::sync::Mutex<Worker>>,
+    alive: Arc<AtomicUsize>,
 }
+
+#[derive(Debug)]
+struct Worker {
+    tx: SyncSender<UiaCommand>,
+    turn: u64,
+}
+
+struct Alive(Arc<AtomicUsize>);
+
+impl Drop for Alive {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+const MAX_WORKERS: usize = 6;
 
 impl UiaEngine {
     /// Spawns a dedicated `COINIT_MULTITHREADED` COM worker thread and waits
     /// for `CUIAutomation` initialization to finish.
     pub fn start() -> Result<Self, UiaError> {
+        let alive = Arc::new(AtomicUsize::new(0));
+        let tx = Self::start_worker(alive.clone())?;
+        Ok(Self { worker: Arc::new(std::sync::Mutex::new(Worker { tx, turn: 0 })), alive })
+    }
+
+    fn worker(&self) -> (SyncSender<UiaCommand>, u64) {
+        let worker = self.worker.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        (worker.tx.clone(), worker.turn)
+    }
+
+    fn replace_worker(&self, turn: u64) {
+        let mut worker = self.worker.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if worker.turn != turn || self.alive.load(Ordering::Acquire) >= MAX_WORKERS {
+            return;
+        }
+        if let Ok(tx) = Self::start_worker(self.alive.clone()) {
+            *worker = Worker { tx, turn: turn + 1 };
+        }
+    }
+
+    fn start_worker(alive: Arc<AtomicUsize>) -> Result<SyncSender<UiaCommand>, UiaError> {
         let (tx, rx) = mpsc::sync_channel::<UiaCommand>(COMMAND_QUEUE_BOUND);
         let (init_tx, init_rx) = mpsc::channel::<Result<(), UiaError>>();
 
@@ -1940,6 +2007,8 @@ impl UiaEngine {
                         return;
                     }
                 };
+                alive.fetch_add(1, Ordering::AcqRel);
+                let _alive = Alive(alive);
                 let _ = init_tx.send(Ok(()));
                 while let Ok(cmd) = rx.recv() {
                     dispatch_command(&mut state, cmd);
@@ -1948,7 +2017,7 @@ impl UiaEngine {
             .map_err(|e| UiaError::Com(format!("failed to spawn UIA worker thread: {e}")))?;
 
         match init_rx.recv_timeout(Duration::from_millis(DEFAULT_OP_TIMEOUT_MS)) {
-            Ok(Ok(())) => Ok(Self { tx }),
+            Ok(Ok(())) => Ok(tx),
             Ok(Err(err)) => Err(err),
             Err(mpsc::RecvTimeoutError::Timeout) => Err(UiaError::Timeout(DEFAULT_OP_TIMEOUT_MS)),
             Err(mpsc::RecvTimeoutError::Disconnected) => Err(UiaError::Disconnected),
@@ -1959,17 +2028,33 @@ impl UiaEngine {
         &self,
         build: impl FnOnce(oneshot::Sender<Result<T, UiaError>>) -> UiaCommand,
     ) -> Result<T, UiaError> {
+        self.run(build, DEFAULT_OP_TIMEOUT_MS).await
+    }
+
+    async fn run<T>(
+        &self,
+        build: impl FnOnce(oneshot::Sender<Result<T, UiaError>>) -> UiaCommand,
+        wait_ms: u64,
+    ) -> Result<T, UiaError> {
         let (reply_tx, reply_rx) = oneshot::channel();
-        self.tx
-            .try_send(build(reply_tx))
-            .map_err(|err| match err {
-                mpsc::TrySendError::Full(_) => UiaError::Timeout(DEFAULT_OP_TIMEOUT_MS),
+        let (tx, turn) = self.worker();
+        if let Err(err) = tx.try_send(build(reply_tx)) {
+            self.replace_worker(turn);
+            return Err(match err {
+                mpsc::TrySendError::Full(_) => UiaError::Timeout(wait_ms),
                 mpsc::TrySendError::Disconnected(_) => UiaError::Disconnected,
-            })?;
-        match tokio::time::timeout(Duration::from_millis(DEFAULT_OP_TIMEOUT_MS), reply_rx).await {
+            });
+        }
+        match tokio::time::timeout(Duration::from_millis(wait_ms), reply_rx).await {
             Ok(Ok(res)) => res,
-            Ok(Err(_)) => Err(UiaError::Disconnected),
-            Err(_) => Err(UiaError::Timeout(DEFAULT_OP_TIMEOUT_MS)),
+            Ok(Err(_)) => {
+                self.replace_worker(turn);
+                Err(UiaError::Disconnected)
+            }
+            Err(_) => {
+                self.replace_worker(turn);
+                Err(UiaError::Timeout(wait_ms))
+            }
         }
     }
 

@@ -115,6 +115,7 @@ pub struct UiLook {
     pub focus: String,
     pub surfaces: Vec<LookSurface>,
     pub windows: Vec<TopWindow>,
+    pub busy: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -348,6 +349,7 @@ mod tests {
             focus: "f".into(),
             surfaces: vec![LookSurface { hwnd: 1, title: "App".into(), enabled: true, nodes, complete: true }],
             windows: vec![TopWindow { hwnd: 1, pid: 10, title: "App".into() }],
+            busy: false,
         }
     }
 

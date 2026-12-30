@@ -1,5 +1,8 @@
 //! Non-Windows stub implementation of `nikki-uia`.
 
+use crate::locate::Purpose;
+use crate::look::{UiLook, WindowFacts};
+use crate::scene_types::{AppWindows, Press, Pressed, UiLive, UiMatch, UiScene};
 use crate::types::{
     PointHit, Rect, ScrollDirection, TargetVerification, UiNode, UiSnapshot, UiaActionResult, UiaError,
     WindowInfo,
@@ -15,12 +18,59 @@ pub fn enumerate_visible_windows() -> Vec<WindowInfo> {
     Vec::new()
 }
 
+pub fn root_owner(hwnd: isize) -> isize {
+    hwnd
+}
+
+pub fn window_facts(_hwnd: isize) -> Option<WindowFacts> {
+    None
+}
+
+pub fn app_windows(_hwnd: isize) -> Option<AppWindows> {
+    None
+}
+
 /// Non-Windows stub engine returning `Err(UiaError::NotSupported)` for all calls.
 #[derive(Clone, Debug)]
 pub struct UiaEngine;
 
 impl UiaEngine {
     pub fn start() -> Result<Self, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn scene(&self, _hwnds: Vec<isize>, _cap: usize) -> Result<UiScene, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn look(&self, _hwnds: Vec<isize>, _light: bool) -> Result<UiLook, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn locate(
+        &self,
+        _hwnds: Vec<isize>,
+        _text: &str,
+        _role: Option<&str>,
+        _purpose: Purpose,
+        _reveal: bool,
+    ) -> Result<UiMatch, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn live(&self, _element_id: &str, _with_text: bool) -> Result<Option<UiLive>, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn click_point(&self, _element_id: &str) -> Result<Option<(i32, i32)>, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn press(&self, _element_id: &str, _press: Press) -> Result<Pressed, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn holds_focus(&self, _element_id: &str) -> Result<bool, UiaError> {
         Err(UiaError::NotSupported)
     }
 

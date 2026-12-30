@@ -17,6 +17,8 @@ Operations implemented on `nikki-ctl` (protocol version 1):
   - `native_action` (guarded Win32 focus/click/move/scroll/drag/type/hotkey/manage/clipboard/screenshot/screen_info/launch)
   - staged `native_action` kinds: `browser` (tabs, history, zoom, navigate) and `find`, plus `system_key`
   - `find_browser`, `read_page`, `page_input` (the browser window the user has open)
+  - `scene`, `find_control`, `act` (an app with its own dialogs and menus: what is on
+    screen, the control a person means, and one checked action on it)
   - `pointer` (the user's own gesture and hand control; never offered to a task)
   - `stop_release_inputs` (cancel active ops & emergency-release held inputs)
   - `ping` / `shutdown` (sidecar lifecycle)
@@ -34,6 +36,8 @@ import asyncio
 import atexit
 import base64
 import collections
+import contextlib
+import contextvars
 import ctypes
 import json
 import logging
@@ -46,7 +50,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Optional
+from typing import Any, Iterator, Mapping, Optional
 
 from nikki.agent.agent_common import AgentError
 from nikki.agent.drivers.base import DRIVER_OPERATIONS, ComputerDriver, NotSupported, Observation
@@ -94,6 +98,9 @@ _ALLOWED_OPS = frozenset({
     "query_controls",
     "query_focused",
     "element_from_point",
+    "scene",
+    "find_control",
+    "act",
     "list_browser_tabs",
     "activate_browser_tab",
     "verify_target",
@@ -383,6 +390,20 @@ _RUN_STEPS_ALLOWED_KINDS = frozenset({
     "click", "move", "drag", "draw_strokes", "scroll", "type", "hotkey",
     "paste_text", "wait_ms", "wait_window_event", "focus", "manage",
 })
+DEFAULT_SCENE_NODES = 60
+MAX_SETTLE_MS = 6_000
+MAX_FIND_LEN = 160
+MAX_ACT_TEXT_LEN = 12_000
+MAX_SCROLL_STEPS = 20
+MAX_ACT_WAIT_MS = 6_000
+ACT_VERBS = frozenset({
+    "click", "double_click", "right_click", "hover", "open", "focus", "type", "toggle", "on", "off", "select",
+    "expand", "collapse", "choose", "set", "scroll", "drag",
+})
+FIND_PURPOSES = frozenset({"", "click", "type", "toggle", "select", "expand", "scroll"})
+_LOOK_TIMEOUT_S = 9.0
+_ACT_TIMEOUT_S = 9.8
+_watching: contextvars.ContextVar[bool] = contextvars.ContextVar("nikki_watched_input", default=False)
 MAX_PASTE_TEXT_BYTES = 64_000
 MAX_RUN_STEPS = 32
 MAX_WAIT_MS = 500
@@ -402,6 +423,15 @@ POINTER_EVENTS = frozenset({
 })
 SCREENSHOT_MODES = frozenset({"inline_jpeg", "full_png_file", "full_jpeg_file", "auto_file"})
 _SCREENSHOT_OPTIONAL_KEYS = frozenset({"mode", "out_dir", "max_edge", "quality", "region"})
+
+
+@contextlib.contextmanager
+def watched_input() -> Iterator[None]:
+    token = _watching.set(True)
+    try:
+        yield
+    finally:
+        _watching.reset(token)
 
 
 def _validate_modifiers(raw: Any) -> list[str]:
@@ -672,6 +702,71 @@ def _validate_native_action_object(action: Any, *, inside_run_steps: bool = Fals
     return out
 
 
+def _is_window_id(value: Any) -> bool:
+    return type(value) is int and 0 < value <= 2**63 - 1
+
+
+def _validate_scene_args(clean: dict[str, Any]) -> dict[str, Any]:
+    nodes, settle = clean.get("max_nodes", DEFAULT_SCENE_NODES), clean.get("settle_ms", 0)
+    if set(clean) - {"hwnd", "max_nodes", "settle_ms"} or not _is_non_negative_int(clean.get("hwnd", 0)):
+        raise AgentError("invalid_args", "scene takes a window, a node count and a settle time.")
+    if type(nodes) is not int or not 1 <= nodes <= MAX_NODES_CAP or type(settle) is not int or not 0 <= settle <= MAX_SETTLE_MS:
+        raise AgentError("invalid_args", "The scene request is out of range.")
+    return {"hwnd": clean.get("hwnd", 0), "max_nodes": nodes, "settle_ms": settle}
+
+
+def _validate_find_args(clean: dict[str, Any]) -> dict[str, Any]:
+    text, role = clean.get("text"), clean.get("role")
+    if set(clean) - {"hwnd", "text", "role", "purpose", "reveal"} or not _is_non_negative_int(clean.get("hwnd", 0)):
+        raise AgentError("invalid_args", "find_control takes a window and the words for one control.")
+    if not isinstance(text, str) or not text.strip() or len(text) > MAX_FIND_LEN or "\0" in text:
+        raise AgentError("invalid_args", f"Name the control in 1 to {MAX_FIND_LEN} characters.")
+    if role is not None and not (isinstance(role, str) and role.isascii() and role.isalnum() and len(role) <= MAX_EXPECTED_ROLE_LEN):
+        raise AgentError("invalid_args", "Unsupported control role.")
+    if clean.get("purpose", "") not in FIND_PURPOSES or type(clean.get("reveal", False)) is not bool:
+        raise AgentError("invalid_args", "Unsupported way to look for a control.")
+    out = {"hwnd": clean.get("hwnd", 0), "text": text, "purpose": clean.get("purpose", ""), "reveal": clean.get("reveal", False)}
+    return {**out, "role": role} if role else out
+
+
+def _validate_act_args(clean: dict[str, Any]) -> dict[str, Any]:
+    needed = {"hwnd", "pid", "element_id", "verb", "expected_role", "expected_name", "expected_rect"}
+    optional = {"text", "mode", "submit", "direction", "steps", "to", "real_input", "wait_ms"}
+    if not needed <= set(clean) or set(clean) - needed - optional:
+        raise AgentError("invalid_args", "Invalid control action fields.")
+    verb, text = clean["verb"], clean.get("text", "")
+    if not _is_window_id(clean["hwnd"]) or type(clean["pid"]) is not int or not 0 < clean["pid"] <= 2**32 - 1:
+        raise AgentError("stale_target", "The control's window is unknown.")
+    if verb not in ACT_VERBS:
+        raise AgentError("invalid_args", "Unsupported control action.")
+    if not all(isinstance(clean[k], str) for k in ("element_id", "expected_role", "expected_name")):
+        raise AgentError("invalid_args", "Invalid control identity.")
+    if not clean["element_id"] or len(clean["element_id"]) > MAX_ELEMENT_ID_LEN or not clean["expected_role"] or len(clean["expected_name"]) > MAX_EXPECTED_NAME_LEN:
+        raise AgentError("invalid_args", "Invalid control identity.")
+    rect = clean["expected_rect"]
+    if not isinstance(rect, (list, tuple)) or len(rect) != 4 or any(type(v) is not int or not _I32_MIN <= v <= _I32_MAX for v in rect):
+        raise AgentError("invalid_args", "Invalid control position.")
+    if not isinstance(text, str) or "\0" in text or len(text) > MAX_ACT_TEXT_LEN:
+        raise AgentError("invalid_args", f"Text for a control is limited to {MAX_ACT_TEXT_LEN} characters.")
+    if clean.get("mode", "replace") not in ("replace", "append", "insert"):
+        raise AgentError("invalid_args", "Unsupported way to enter text.")
+    if any(type(clean[k]) is not bool for k in ("submit", "real_input") if k in clean):
+        raise AgentError("invalid_args", "submit and real_input must be true or false.")
+    if (verb == "scroll") != (clean.get("direction") in _ALLOWED_SCROLL_DIRECTIONS):
+        raise AgentError("invalid_args", "Scrolling needs up, down, left or right.")
+    if "steps" in clean and (type(clean["steps"]) is not int or not 1 <= clean["steps"] <= MAX_SCROLL_STEPS):
+        raise AgentError("invalid_args", f"steps must be 1 to {MAX_SCROLL_STEPS}.")
+    to = clean.get("to")
+    if (verb == "drag") != (to is not None):
+        raise AgentError("invalid_args", "Only a drag needs somewhere to drop.")
+    if to is not None and (not isinstance(to, (list, tuple)) or len(to) != 2 or any(type(v) is not int or abs(v) > 100_000 for v in to)):
+        raise AgentError("invalid_args", "Invalid place to drop.")
+    if "wait_ms" in clean and (type(clean["wait_ms"]) is not int or not 0 <= clean["wait_ms"] <= MAX_ACT_WAIT_MS):
+        raise AgentError("invalid_args", "wait_ms is out of range.")
+    out = {**clean, "expected_rect": list(rect)}
+    return {**out, "to": list(to)} if to is not None else out
+
+
 def _validate_args(op: str, args: Mapping[str, Any]) -> dict[str, Any]:
     if op not in _ALLOWED_OPS:
         raise AgentError("invalid_request", f"Unsupported sidecar operation: {op!r}.")
@@ -682,7 +777,9 @@ def _validate_args(op: str, args: Mapping[str, Any]) -> dict[str, Any]:
     if op == "native_action":
         if "activate" in clean and type(clean["activate"]) is not bool:
             raise AgentError("invalid_args", "activate must be a boolean.")
-        if set(clean) - {"activate"} != {"hwnd", "pid", "action"}:
+        if "evidence" in clean and type(clean["evidence"]) is not bool:
+            raise AgentError("invalid_args", "evidence must be a boolean.")
+        if set(clean) - {"activate", "evidence"} != {"hwnd", "pid", "action"}:
             raise AgentError("invalid_args", "Native actions require hwnd, pid and action.")
         action = _validate_native_action_object(clean["action"], inside_run_steps=False)
         kind = action["kind"]
@@ -698,6 +795,15 @@ def _validate_args(op: str, args: Mapping[str, Any]) -> dict[str, Any]:
                 "Target window handle and process identity must both be provided or both be zero.",
             )
         return {**clean, "action": action}
+
+    if op == "scene":
+        return _validate_scene_args(clean)
+
+    if op == "find_control":
+        return _validate_find_args(clean)
+
+    if op == "act":
+        return _validate_act_args(clean)
 
     if op == "find_browser":
         browser = clean.get("browser", "")
@@ -1406,6 +1512,7 @@ class RustControlDriver(ComputerDriver):
     ) -> None:
         self._client = client or RustControlClient(exe_path, default_timeout_s=default_timeout_s)
         self._scene: Optional[tuple[int, int, str, float]] = None
+        self._features: tuple[int, frozenset[str]] = (-1, frozenset())
 
     @property
     def client(self) -> RustControlClient:
@@ -1419,6 +1526,41 @@ class RustControlDriver(ComputerDriver):
 
     def ping(self, timeout_s: Optional[float] = None) -> dict[str, Any]:
         return self._client.call("ping", {}, timeout_s=timeout_s)
+
+    def supports(self, feature: str) -> bool:
+        client = self._client
+        declared = getattr(client, "features", None)
+        if isinstance(declared, (set, frozenset, tuple, list)):
+            return feature in declared
+        if not isinstance(client, RustControlClient):
+            return False
+        if not client.is_running or self._features[0] != client.restart_epoch:
+            try:
+                found = client.call("ping", {}).get("features")
+            except AgentError:
+                return False
+            self._features = (client.restart_epoch, frozenset(str(f) for f in found or ()))
+        return feature in self._features[1]
+
+    def scene(self, hwnd: int = 0, *, max_nodes: int = DEFAULT_SCENE_NODES, settle_ms: int = 0) -> dict[str, Any]:
+        return self._client.call(
+            "scene", {"hwnd": int(hwnd), "max_nodes": int(max_nodes), "settle_ms": int(settle_ms)}, timeout_s=_LOOK_TIMEOUT_S,
+        )
+
+    def find_control(
+        self, hwnd: int, text: str, *, role: Optional[str] = None, purpose: str = "", reveal: bool = True,
+    ) -> dict[str, Any]:
+        args = {"hwnd": int(hwnd), "text": text, "purpose": purpose, "reveal": bool(reveal)}
+        return self._client.call("find_control", {**args, "role": role} if role else args, timeout_s=_LOOK_TIMEOUT_S)
+
+    def act(self, target: Mapping[str, Any], verb: str, **options: Any) -> dict[str, Any]:
+        args = {
+            "hwnd": target.get("hwnd"), "pid": target.get("pid"), "element_id": str(target.get("element_id") or ""),
+            "verb": verb, "expected_role": str(target.get("role") or ""), "expected_name": str(target.get("name") or ""),
+            "expected_rect": list(target.get("rect") or ()),
+        }
+        given = {key: value for key, value in options.items() if value is not None}
+        return self._client.call("act", {**args, **given}, timeout_s=_ACT_TIMEOUT_S)
 
     def _resolve_hwnd(self, window: str) -> int:
         raw = str(window or "").strip()
@@ -1701,8 +1843,13 @@ class RustControlDriver(ComputerDriver):
     ) -> dict:
         action = {"kind": kind, **fields}
         activate = {"activate": True} if kind in _ACTIVATED_KINDS or fields.get("action") == "close" else {}
+        watched = kind in _ACTIVATED_KINDS and _watching.get() and self.supports("evidence")
+        if watched:
+            activate["evidence"] = True
         if ipc_timeout_s is not None:
             call_options = {"timeout_s": float(ipc_timeout_s)}
+        elif watched:
+            call_options = {"timeout_s": _ACT_TIMEOUT_S}
         elif kind in _STAGED_KINDS:
             call_options = {"timeout_s": _STAGED_TIMEOUT_S}
         else:

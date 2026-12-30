@@ -660,3 +660,14 @@ managed it once in 4, so web tasks on-device need e4b. The design is in
 - **Updated docs.** Refreshed `README.md` release links (`v5.0.1`), reference
   tables (`scripts/update_readme_reference.py`), and `.env.example`
   (`NIKKI_ERROR_PRINTS`).
+
+## 2026-12-30: v5.0.2, native UIA scene/reach & README refresh
+
+- **Native engine updates.** Added scene/reach/action modules in
+  `native/crates/nikki-uia` and `native/nikki-ctl` (`scene_types.rs`,
+  `windows/reach.rs`, `windows/scene.rs`, `act.rs`) and corresponding updates
+  in `nikki/agent/drivers/rust_ctl.py`.
+- **README refresh.** Updated platform badges, added a "What's New in v5.0 /
+  v5.0.2" summary, updated packaging notes (`nikki_slim.spec`,
+  `installer_slim.iss`, `--slim`), and updated the project layout tree
+  (`agent/`, `api/`, `mind/`, `native/`, `packaging/`).

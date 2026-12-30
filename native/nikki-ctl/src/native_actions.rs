@@ -29,7 +29,7 @@ pub const MAX_BATCH_WAIT_MS: u64 = 6_000;
 const DEFAULT_EVENT_WAIT_MS: u64 = 1_500;
 pub const MAX_POINTER_MODIFIERS: usize = 3;
 pub const MAX_PASTE_TEXT_BYTES: usize = 64_000;
-pub const PASTE_SETTLE_MS: u64 = 25;
+pub const PASTE_SETTLE_MS: u64 = 220;
 
 const fn default_true() -> bool {
     true
@@ -301,7 +301,20 @@ pub(crate) fn is_allowed_run_step(action: &NativeAction) -> bool {
 
 pub(crate) type KeyboardGuard<'a> = Option<&'a dyn Fn() -> Result<()>>;
 
-fn is_keyboard_action(action: &NativeAction) -> bool {
+pub(crate) fn is_input(action: &NativeAction) -> bool {
+    is_keyboard_action(action)
+        || matches!(
+            action,
+            NativeAction::Click { .. }
+                | NativeAction::Move { .. }
+                | NativeAction::Scroll { .. }
+                | NativeAction::Drag { .. }
+                | NativeAction::DrawStrokes { .. }
+                | NativeAction::RunSteps { .. }
+        )
+}
+
+pub(crate) fn is_keyboard_action(action: &NativeAction) -> bool {
     matches!(
         action,
         NativeAction::Type { .. } | NativeAction::Hotkey { .. } | NativeAction::PasteText { .. }
@@ -556,7 +569,7 @@ const SHELL_OR_CREDENTIAL_CLASSES: &[&str] = &[
     "Credential Dialog Xaml Host",
 ];
 
-fn is_shell_or_credential_class(class_name: &str) -> bool {
+pub(crate) fn is_shell_or_credential_class(class_name: &str) -> bool {
     SHELL_OR_CREDENTIAL_CLASSES
         .iter()
         .any(|cls| cls.eq_ignore_ascii_case(class_name.trim()))
@@ -621,12 +634,17 @@ fn check_point_in_hwnd(req: &NativeRequest, x: i32, y: i32) -> Result<()> {
         } else {
             String::new()
         };
+        let may_use_popup = matches!(
+            req.action,
+            NativeAction::Click { .. } | NativeAction::Move { .. } | NativeAction::Scroll { .. }
+        );
+        let own_popup = may_use_popup && crate::act::is_own_popup(hit_root_hwnd, req.hwnd, req.pid);
         validate_strict_point_target(&PointTargetSnapshot {
             authorized_hwnd: req.hwnd,
             authorized_pid: req.pid,
             authorized_is_valid: crate::is_valid_window(req.hwnd),
             foreground_hwnd: foreground_hwnd(),
-            hit_root_hwnd,
+            hit_root_hwnd: if own_popup { req.hwnd } else { hit_root_hwnd },
             hit_root_pid,
             hit_class_name: &class_name,
         })
@@ -1173,7 +1191,7 @@ fn send_mouse_abs(x: i32, y: i32) -> Result<()> {
     Ok(())
 }
 
-fn clipboard_sequence_number() -> u32 {
+pub(crate) fn clipboard_sequence_number() -> u32 {
     desktop::clipboard_sequence_number()
 }
 
@@ -2395,9 +2413,11 @@ fn dispatch_run_steps(
             stopped_reason = Some(reason);
             break;
         }
+        let own_dialog = if is_input(step) { crate::act::own_dialog_in_front(req.hwnd, req.pid) } else { None };
+        let (hwnd, pid) = own_dialog.unwrap_or((req.hwnd, req.pid));
         let step_req = NativeRequest {
-            hwnd: req.hwnd,
-            pid: req.pid,
+            hwnd,
+            pid,
             activate: false,
             action: step.clone(),
         };

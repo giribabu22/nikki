@@ -259,6 +259,10 @@ pub enum Operation {
         settle_ms: u64,
     },
     NativeAction(crate::native_actions::NativeRequest),
+    Watched(crate::native_actions::NativeRequest),
+    Scene(crate::act::SceneRequest),
+    FindControl(crate::act::FindRequest),
+    Act(crate::act::ActRequest),
     Pointer { event: String, x: i32, y: i32 },
     FindBrowser { browser: String },
     ReadPage { hwnd: isize, max_nodes: usize },
@@ -1032,6 +1036,18 @@ fn reject_unknown_keys(
     Ok(())
 }
 
+fn parse_strict<T: serde::de::DeserializeOwned>(
+    args: &serde_json::Map<String, Value>,
+    id: &str,
+    what: &str,
+    check: impl FnOnce(&T) -> Result<(), &'static str>,
+) -> Result<T, ProtocolError> {
+    let invalid = |message: String| ProtocolError { id: Some(id.to_string()), code: "invalid_args", message };
+    let request: T = serde_json::from_value(Value::Object(args.clone())).map_err(|_| invalid(format!("Invalid {what} schema.")))?;
+    check(&request).map_err(|message| invalid(message.to_string()))?;
+    Ok(request)
+}
+
 pub fn parse_request_line(line: &str) -> Result<ValidRequest, ProtocolError> {
     if line.len() > MAX_LINE_BYTES {
         return Err(ProtocolError {
@@ -1419,11 +1435,26 @@ pub fn parse_request_line(line: &str) -> Result<ValidRequest, ProtocolError> {
                 settle_ms,
             }
         }
+        "scene" => Operation::Scene(parse_strict(args, &id, "scene", crate::act::SceneRequest::validate)?),
+        "find_control" => Operation::FindControl(parse_strict(args, &id, "find_control", crate::act::FindRequest::validate)?),
+        "act" => Operation::Act(parse_strict(args, &id, "act", crate::act::ActRequest::validate)?),
         "native_action" => {
-            let request: crate::native_actions::NativeRequest = serde_json::from_value(Value::Object(args.clone()))
+            let mut args = args.clone();
+            let watched = match args.remove("evidence") {
+                None | Some(Value::Bool(false)) => false,
+                Some(Value::Bool(true)) => true,
+                Some(_) => {
+                    return Err(ProtocolError { id: Some(id), code: "invalid_args", message: "Invalid native action schema.".into() });
+                }
+            };
+            let request: crate::native_actions::NativeRequest = serde_json::from_value(Value::Object(args))
                 .map_err(|_| ProtocolError { id: Some(id.clone()), code: "invalid_args", message: "Invalid native action schema.".into() })?;
             request.validate().map_err(|e| ProtocolError { id: Some(id.clone()), code: "invalid_args", message: e.to_string() })?;
-            Operation::NativeAction(request)
+            if watched && crate::native_actions::is_input(&request.action) {
+                Operation::Watched(request)
+            } else {
+                Operation::NativeAction(request)
+            }
         }
         "find_browser" => {
             let raw: RawFindBrowser = serde_json::from_value(Value::Object(args.clone()))
@@ -1501,6 +1532,37 @@ mod tests {
         assert!(parse_request_line(&line("page_input", r#"{"element_id":"e1","event":"click"}"#)).is_err());
         assert!(parse_request_line(&line("page_input", &full.replace("click", "eval"))).is_err());
         assert!(parse_request_line(&line("page_input", &full.replace("\"event\"", "\"text\":\"x\",\"event\""))).is_err());
+    }
+
+    #[test]
+    fn universal_control_requests_are_strict() {
+        let line = |op: &str, args: &str| format!(r#"{{"id":"p","op":"{op}","args":{args}}}"#);
+        assert!(matches!(parse_request_line(&line("scene", r#"{"hwnd":5,"settle_ms":800}"#)).unwrap().op, Operation::Scene(_)));
+        assert!(matches!(parse_request_line(&line("find_control", r#"{"hwnd":5,"text":"Save"}"#)).unwrap().op, Operation::FindControl(_)));
+        let act = r#"{"hwnd":5,"pid":6,"element_id":"e1","verb":"click","expected_role":"btn","expected_name":"Save","expected_rect":[1,2,3,4]}"#;
+        assert!(matches!(parse_request_line(&line("act", act)).unwrap().op, Operation::Act(_)));
+        for (op, args) in [
+            ("scene", r#"{"hwnd":-1}"#),
+            ("scene", r#"{"max_nodes":9000}"#),
+            ("find_control", r#"{"hwnd":5,"text":""}"#),
+            ("find_control", r#"{"hwnd":5,"text":"Save","purpose":"run"}"#),
+            ("act", r#"{"hwnd":5,"pid":6}"#),
+        ] {
+            assert_eq!(parse_request_line(&line(op, args)).unwrap_err().code, "invalid_args", "{op} {args}");
+        }
+        assert!(parse_request_line(&line("act", &act.replace("\"click\"", "\"powershell\""))).is_err());
+    }
+
+    #[test]
+    fn evidence_is_asked_for_explicitly() {
+        let line = |args: &str| format!(r#"{{"id":"p","op":"native_action","args":{args}}}"#);
+        let plain = r#"{"hwnd":5,"pid":6,"action":{"kind":"hotkey","keys":"ctrl+s"}}"#;
+        assert!(matches!(parse_request_line(&line(plain)).unwrap().op, Operation::NativeAction(_)));
+        let watched = plain.replacen('{', r#"{"evidence":true,"#, 1);
+        assert!(matches!(parse_request_line(&line(&watched)).unwrap().op, Operation::Watched(_)));
+        assert!(parse_request_line(&line(&watched.replace("true", "1"))).is_err());
+        let read = r#"{"hwnd":5,"pid":6,"evidence":true,"action":{"kind":"clipboard_read"}}"#;
+        assert!(matches!(parse_request_line(&line(read)).unwrap().op, Operation::NativeAction(_)));
     }
 
     #[test]

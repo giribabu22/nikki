@@ -428,6 +428,134 @@ class WorkflowStore:
             )
             return cur.rowcount > 0
 
+    def save_procedure(
+        self,
+        procedure: Any,
+        *,
+        trigger: str = "",
+        tags: Sequence[str] = (),
+        enabled: bool = True,
+    ) -> dict[str, Any]:
+        """Persist a user-reviewed `WorkflowProcedure` in the existing `workflows` table (zero migration)."""
+        from dataclasses import asdict
+        from nikki.agent.workflow_procedures import WorkflowProcedure
+
+        if not isinstance(procedure, WorkflowProcedure):
+            raise TypeError(f"Expected WorkflowProcedure, got {type(procedure).__name__}")
+        if not procedure.user_reviewed:
+            raise ValueError("Only user-reviewed procedures can be persisted.")
+        if not procedure.steps:
+            raise ValueError("Procedure must contain at least one step.")
+        if contains_secret(procedure.name) or contains_secret(procedure.expected_result):
+            raise ValueError("Procedure metadata contains secret-like data.")
+
+        step_rows: list[dict[str, Any]] = []
+        for s in procedure.steps:
+            if args_contain_secret(s.args) or contains_secret(s.expected_label):
+                raise ValueError(f"Step '{s.id}' contains secret-like data.")
+            if str(s.risk_class or "").lower() in {"forbidden", "destructive"}:
+                raise ValueError(f"Step '{s.id}' has blocked risk class '{s.risk_class}'.")
+            step_rows.append({
+                "id": s.id,
+                "brief": f"{s.tool}: {s.expected_label or s.expected_app or procedure.app}",
+                "adapter": "windows",
+                "exec": asdict(s),
+            })
+
+        all_tags = list(dict.fromkeys(["procedure_v2", f"app:{procedure.app}", *(str(t).strip() for t in tags if str(t).strip())]))
+        steps_json = json.dumps(step_rows, ensure_ascii=False)
+        tags_json = json.dumps(all_tags, ensure_ascii=False)
+        now = self._now()
+        with self.db.transaction() as conn:
+            existing = conn.execute(
+                "SELECT id FROM workflows WHERE name = ? OR id = ?",
+                (procedure.name, procedure.id),
+            ).fetchone()
+            if existing is not None:
+                wf_id = existing["id"]
+                conn.execute(
+                    "UPDATE workflows SET name = ?, goal_template = ?, steps_json = ?, "
+                    "trigger_phrase = ?, tags_json = ?, enabled = ?, updated_at = ? WHERE id = ?",
+                    (procedure.name, procedure.expected_result or procedure.name, steps_json,
+                     (trigger or procedure.name).strip(), tags_json, 1 if enabled else 0, now, wf_id),
+                )
+            else:
+                wf_id = procedure.id
+                conn.execute(
+                    "INSERT INTO workflows "
+                    "(id, name, goal_template, steps_json, trigger_phrase, tags_json, enabled, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (wf_id, procedure.name, procedure.expected_result or procedure.name, steps_json,
+                     (trigger or procedure.name).strip(), tags_json, 1 if enabled else 0, now, now),
+                )
+        res = self.get_workflow(wf_id)
+        assert res is not None
+        return res
+
+    def get_procedure(self, identifier: str) -> Optional[Any]:
+        """Load and reconstruct a persisted `WorkflowProcedure`, or None if absent/legacy."""
+        from nikki.agent.workflow_procedures import ExecutableStep, WorkflowProcedure, _coerce_bbox
+
+        row = self.db.one(
+            "SELECT * FROM workflows WHERE id = ? OR name = ? LIMIT 1",
+            (identifier, identifier),
+        )
+        if row is None:
+            return None
+        tags = json.loads(row["tags_json"]) if row.get("tags_json") else []
+        if "procedure_v2" not in tags:
+            return None
+        raw_steps = json.loads(row["steps_json"]) if row.get("steps_json") else []
+        exec_steps: list[ExecutableStep] = []
+        app = ""
+        for t in tags:
+            if isinstance(t, str) and t.startswith("app:"):
+                app = t[4:]
+                break
+        for item in raw_steps:
+            payload = item.get("exec") if isinstance(item, Mapping) else None
+            if not isinstance(payload, Mapping):
+                continue
+            step_app = str(payload.get("expected_app") or app)
+            app = app or step_app
+            exec_steps.append(
+                ExecutableStep(
+                    id=str(payload["id"]),
+                    tool=str(payload["tool"]),
+                    args=dict(payload.get("args") or {}),
+                    expected_app=step_app,
+                    expected_role=str(payload.get("expected_role") or ""),
+                    expected_label=str(payload.get("expected_label") or ""),
+                    expected_bbox=_coerce_bbox(payload.get("expected_bbox")),
+                    preconditions=tuple(payload.get("preconditions") or ()),
+                    postconditions=tuple(payload.get("postconditions") or ()),
+                    risk_class=str(payload.get("risk_class") or "input"),
+                    requires_approval=bool(payload.get("requires_approval", False)),
+                )
+            )
+        if not exec_steps:
+            return None
+        return WorkflowProcedure(
+            id=str(row["id"]),
+            name=str(row["name"]),
+            app=app,
+            context_version="",
+            steps=tuple(exec_steps),
+            preconditions=(f"app:{app}",) if app else (),
+            expected_result=str(row["goal_template"] or ""),
+            user_reviewed=True,
+        )
+
+    def list_procedures(self, *, enabled_only: bool = False, limit: int = 100) -> list[Any]:
+        rows = self.list_workflows(enabled_only=enabled_only, limit=limit)
+        out: list[Any] = []
+        for wf in rows:
+            if "procedure_v2" in (wf.get("tags") or ()):
+                proc = self.get_procedure(wf["id"])
+                if proc is not None:
+                    out.append(proc)
+        return out
+
 
 _shared: Optional[WorkflowStore] = None
 _shared_lock = threading.Lock()

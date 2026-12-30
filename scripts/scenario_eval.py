@@ -446,6 +446,6 @@ if __name__ == "__main__":
     from nikki.core import permissions
 
     assert "nikki-scenario-data-" in str(permissions.PERMISSIONS_FILE)
-    for name in ("browser_agent", "network_lookup"):
+    for name in ("browser_agent", "network_lookup", "win_control", "personal_info"):
         permissions.set_permission(name, True)
     raise SystemExit(main())

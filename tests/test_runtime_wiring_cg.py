@@ -101,3 +101,24 @@ def test_cg_wiring_streaming_stt_mirrors_voice_interrupts():
         assert interrupted == ["pause"]
     finally:
         live_session._shared_session = None
+
+
+def test_cg_wiring_task_chip_handles_live_session_changed_event():
+    class DummyLabel:
+        def __init__(self):
+            self.text = ""
+
+        def setText(self, val):
+            self.text = val
+
+    chip = ui_task_chip.TaskChip.__new__(ui_task_chip.TaskChip)
+    chip._feed_active = True
+    chip._feed_text = ""
+    chip._label = DummyLabel()
+    chip._on_bus_event(
+        "live_session_changed",
+        {"session_state": "EXECUTING", "last_narration": "Updated: roof set to red."},
+    )
+    assert chip._live_session_state == "EXECUTING"
+    assert chip._live_session_narration == "Updated: roof set to red."
+    assert chip._label.text == "Updated: roof set to red."

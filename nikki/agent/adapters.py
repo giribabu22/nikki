@@ -1707,5 +1707,78 @@ class WindowsAdapter:
         })
         return out
 
+    def run_office_skill(self, tool: str, args: Mapping[str, Any]) -> ToolOutcome:
+        """Execute a pure-stdlib Office/Explorer skill handler inside allowed file roots."""
+        from nikki.agent import files
+        from nikki.agent.agent_common import AgentError
+        from nikki.agent.skills import office_skills
+
+        try:
+            if tool == "excel_build_tsv":
+                tsv = office_skills.build_excel_tsv(
+                    args.get("rows") or (),
+                    allow_formulas=bool(args.get("allow_formulas", False)),
+                )
+                return ToolOutcome(True, tsv, {"tsv": tsv, "verified": True})
+            if tool == "explorer_plan_drop":
+                plan = office_skills.plan_explorer_drop(
+                    str(args.get("source_path") or ""),
+                    str(args.get("target_folder") or ""),
+                    source_bbox=tuple(args.get("source_bbox") or ()),
+                    target_bbox=tuple(args.get("target_bbox") or ()),
+                )
+                return ToolOutcome(
+                    True,
+                    f"Planned drop from {plan.source_path} to {plan.target_folder} (approval required).",
+                    {
+                        "source_path": plan.source_path,
+                        "target_folder": plan.target_folder,
+                        "drag_from": list(plan.drag_from),
+                        "drag_to": list(plan.drag_to),
+                        "requires_approval": plan.requires_approval,
+                        "verified": True,
+                    },
+                )
+            if tool in ("excel_build_xlsx", "word_build_docx", "powerpoint_build_pptx"):
+                raw_path = str(args.get("path") or "").strip()
+                if not raw_path:
+                    return ToolOutcome(False, f"{tool} requires a destination path.", {}, "invalid_args")
+                target = files._resolve_editable(raw_path, must_exist=False)
+                if target.exists() and not bool(args.get("overwrite", False)):
+                    return ToolOutcome(False, f"File already exists: {target.name}. Pass overwrite=True to replace.", {}, "exists")
+                if tool == "excel_build_xlsx":
+                    blob = office_skills.build_xlsx_bytes(
+                        args.get("rows") or (),
+                        sheet_name=str(args.get("sheet_name") or "Sheet1"),
+                        allow_formulas=bool(args.get("allow_formulas", False)),
+                    )
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(blob)
+                    check = office_skills.verify_xlsx_bytes(target.read_bytes())
+                elif tool == "word_build_docx":
+                    blob = office_skills.build_docx_bytes(
+                        title=str(args.get("title") or ""),
+                        paragraphs=args.get("paragraphs") or (),
+                        table_rows=args.get("table_rows") or (),
+                    )
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(blob)
+                    check = office_skills.verify_docx_bytes(target.read_bytes())
+                else:
+                    blob = office_skills.build_pptx_bytes(args.get("slides") or ())
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(blob)
+                    check = office_skills.verify_pptx_bytes(target.read_bytes())
+                return ToolOutcome(
+                    bool(check.get("verified")),
+                    f"Wrote and verified {target.name} ({len(blob)} bytes).",
+                    {"path": str(target), "file": target.name, "bytes": len(blob), **check},
+                    None if check.get("verified") else "verify_failed",
+                )
+            return ToolOutcome(False, f"Unsupported office skill tool: {tool}.", {}, "unknown_tool")
+        except (AgentError, ValueError, TypeError, OSError) as exc:
+            code = getattr(exc, "code", None) or "failed"
+            return ToolOutcome(False, str(exc), {"verified": False}, code)
+
     def context(self) -> dict:
         return {}

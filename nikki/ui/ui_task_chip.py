@@ -265,6 +265,7 @@ class TaskChip(QFrame):
             "hud_pin_changed",
             "hud_show_requested",
             "session_context_changed",
+            "live_session_changed",
         )
         for ev_name in events:
             def _cb(_n=ev_name, **payload) -> None:
@@ -542,6 +543,16 @@ class TaskChip(QFrame):
                     self._place()
                     self.show()
                 return
+        elif name == "live_session_changed":
+            s_state = str(payload.get("session_state") or "").strip()
+            narration = str(payload.get("last_narration") or "").strip()
+            self._live_session_state = s_state
+            self._live_session_narration = narration
+            if narration and self._feed_active:
+                self._feed_text = narration
+                if hasattr(self, "_label"):
+                    self._label.setText(narration[:80])
+            return
         elif name == "mouse_override":
             paused = bool(payload.get("paused", False))
             self._override_timer.stop()

@@ -1701,7 +1701,7 @@ class Paint:
     def window(self, data):
         win = data.get("active_window") or {}
         if not _is_mspaint_process(win.get("process", "")) or not win.get("pid") or not win.get("hwnd"):
-            raise Pending("Paint is not in front.")
+            raise Pending("Paint is not in front.", reason="not_foreground")
         if self.main and self.main[0] != win["pid"]:
             raise Blocked("The Paint process changed.")
         if not data.get("uia"):

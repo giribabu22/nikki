@@ -19,6 +19,8 @@ from typing import Any, Optional
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
+if __name__ == "__main__":
+    os.environ["NIKKI_DATA_DIR"] = tempfile.mkdtemp(prefix="nikki-scenario-data-")
 
 from nikki.agent import files
 from nikki.agent.adapters import WindowsAdapter
@@ -441,4 +443,9 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    from nikki.core import permissions
+
+    assert "nikki-scenario-data-" in str(permissions.PERMISSIONS_FILE)
+    for name in ("browser_agent", "network_lookup"):
+        permissions.set_permission(name, True)
     raise SystemExit(main())

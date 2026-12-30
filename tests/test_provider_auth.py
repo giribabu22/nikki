@@ -143,7 +143,7 @@ def test_settings_row_header_pill_and_logout_confirmation(monkeypatch):
 
         # Header brain pill shows exact active provider + model
         win._apply_model_statuses({"ollama": False, "local_brain": False, "llm": True})
-        assert "OpenAI: gpt-4o-mini" in win._header_brain_pill.text()
+        assert "OpenAI: gpt-4o-mini" in win._header_brain_pill.toolTip()
 
         # Logout requires explicit Yes confirmation
         calls = []

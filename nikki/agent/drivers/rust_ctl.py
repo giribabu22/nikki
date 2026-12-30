@@ -2549,7 +2549,7 @@ class RustControlDriver(ComputerDriver):
         if not front or int(front.hwnd) != int(hwnd) or int(resolved) != int(hwnd):
             raise Pending("The approved window changed.")
         identity = None
-        for x, y in points:
+        for x, y in dict.fromkeys(points):
             lx, ly = dpi.native_to_logical(x, y)
             point = apps.click_target(window, lx, ly)
             current = (point["hwnd"], point["runtime_id"], point["rect"])

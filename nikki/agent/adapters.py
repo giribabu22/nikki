@@ -390,6 +390,10 @@ class BrowserAdapter:
         return None
 
 
+def _pointer_extras(args: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: args[key] for key in ("modifiers", "restore_cursor") if args.get(key) is not None}
+
+
 class WindowsAdapter:
     name = "windows"
     point_tools = frozenset({"mouse_click", "mouse_double_click", "mouse_right_click", "mouse_triple_click"})
@@ -1155,8 +1159,7 @@ class WindowsAdapter:
                         button=button,
                         clicks=clicks,
                         window=str(args.get("window") or ""),
-                        modifiers=args.get("modifiers"),
-                        restore_cursor=args.get("restore_cursor"),
+                        **_pointer_extras(args),
                         expected_hwnd=expected_hwnd,
                         expected_pid=expected_pid,
                     )
@@ -1227,8 +1230,7 @@ class WindowsAdapter:
                                 button="right",
                                 clicks=1,
                                 window=window,
-                                modifiers=args.get("modifiers"),
-                                restore_cursor=args.get("restore_cursor"),
+                                **_pointer_extras(args),
                                 expected_hwnd=expected_hwnd,
                                 expected_pid=expected_pid,
                             )
@@ -1239,8 +1241,7 @@ class WindowsAdapter:
                                 button="left",
                                 clicks=3,
                                 window=window,
-                                modifiers=args.get("modifiers"),
-                                restore_cursor=args.get("restore_cursor"),
+                                **_pointer_extras(args),
                                 expected_hwnd=expected_hwnd,
                                 expected_pid=expected_pid,
                             )
@@ -1265,8 +1266,7 @@ class WindowsAdapter:
                         button=btn,
                         clicks=clicks,
                         window=win,
-                        modifiers=args.get("modifiers"),
-                        restore_cursor=args.get("restore_cursor"),
+                        **_pointer_extras(args),
                         expected_hwnd=expected_hwnd,
                         expected_pid=expected_pid,
                     )
@@ -1353,8 +1353,7 @@ class WindowsAdapter:
                         args.get("y2"),
                         window=win,
                         button=args.get("button"),
-                        modifiers=args.get("modifiers"),
-                        restore_cursor=args.get("restore_cursor"),
+                        **_pointer_extras(args),
                         expected_hwnd=expected_hwnd,
                         expected_pid=expected_pid,
                     )

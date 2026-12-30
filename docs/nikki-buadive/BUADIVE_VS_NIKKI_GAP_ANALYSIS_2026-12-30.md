@@ -222,7 +222,7 @@ Five runs each, Paint in the background, PC at about 65% CPU from other work. Ab
 
 ### 5.6 Live benchmark
 
-**Pending.** A Calculator and scratch-canvas benchmark is prepared. It takes the mouse and focus, so it only runs once the PC has been idle for two minutes.
+**Not run.** A Calculator and scratch-canvas benchmark was prepared, but it needs the mouse and focus, and the PC stayed in use for the whole 25-minute wait. There are therefore no side-by-side live numbers in this report.
 
 ### 5.7 CPU and memory (measured)
 
@@ -384,6 +384,18 @@ For BUA Dive, live evidence is only this PC's trace and session log.
 The smallest set that closes most of the gap is **P0**. All of it reuses existing modules.
 
 ### P0: critical
+
+**Status, later on 2026-12-30.** Sections 1 to 9 describe the code before this work.
+
+| Item | State | What is in the code now |
+| --- | --- | --- |
+| P0-1 Timings | Done as task totals | Observation, input, model and check times and counts are saved with each task's plan. They are not stored per action. |
+| P0-2 One Rust observation | Done | The Python snapshot runs only if the Rust capture fails, and for the Save As dialog. |
+| P0-3 `draw_strokes` | Done | All missing strokes go out in one approved action, then one check. The pre-draw check visits each distinct point once. |
+| P0-4 Direct route | Done, one bug fixed | The first version also took requests such as "open Notepad, press enter" and dropped the second half. Now only a whole request naming one known app is taken. |
+| P0-5 Overlays | Done | Offered only when the user asks to be shown something, in every domain. |
+
+**Not yet proven:** the acceptance runs (house verified 10 of 10, launches 20 of 20) need the mouse on a live desktop and have not been run. No speed gain should be claimed until they are.
 
 **P0-1. Save timings**
 - Files: `agent/nuace.py`, `agent/task_runner.py`, `agent/store.py`

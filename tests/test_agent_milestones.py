@@ -225,15 +225,29 @@ def test_runner_stops_an_agent_that_only_draws_on_screen(tmp_path, monkeypatch):
     r, store = _overlay_runner(tmp_path, Script(*[call("overlay_text", text=f"hint {i}") for i in range(10)]))
     r.add_listener(MilestoneSpeaker(said.append))
     try:
-        r.start("check the task manager")
+        r.start("show me where the task manager is")
         assert r.join(10)
     finally:
         store.close()
     view = r.view()
     assert view["status"] == "failed"
-    assert len([s for s in view["steps"] if s["tool"] == "overlay_text"]) == 2
+    assert len([s for s in view["steps"] if s["tool"] == "overlay_text"]) == 6
     assert said[:2] == ["hint 0", "hint 1"]
     assert "drawing on the screen" in said[-1]
+
+
+def test_runner_draws_nothing_when_no_guidance_was_asked_for(tmp_path, monkeypatch):
+    monkeypatch.setenv("NIKKI_OVERLAY_ENABLED", "true")
+    shown = []
+    r, store = _overlay_runner(tmp_path, Script(call("overlay_text", text="hint"), finish("Checked.")))
+    r.adapters["overlay"]._bus_publisher = lambda *a, **k: shown.append(a)
+    try:
+        r.start("check the task manager")
+        assert r.join(10)
+    finally:
+        store.close()
+    assert not [event for event in shown if event[0] == "coaching_overlay_show"]
+    assert not [s for s in r.view()["steps"] if s["tool"] == "overlay_text"]
 
 
 def test_finish_line_does_not_read_citations_or_the_source_list_aloud():

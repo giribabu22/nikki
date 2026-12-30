@@ -1232,3 +1232,21 @@ def test_identical_failed_tool_call_is_blocked_before_third_attempt(env):
     assert runner.join(5)
     assert runner.view()["status"] == "failed"
     assert len([t for t, _ in desk.calls if t == "app_click"]) <= 2
+
+
+@pytest.mark.parametrize("goal,offered", [
+    ("open Notepad and type hello", False),
+    ("find a cheap flight on the web", False),
+    ("rename the files in Downloads", False),
+    ("show me where the save button is", True),
+    ("how do I change the font in Word", True),
+])
+@pytest.mark.parametrize("domain", ["apps", "web", "general", "files"])
+def test_overlays_are_offered_only_when_guidance_was_asked_for(monkeypatch, goal, offered, domain):
+    from types import SimpleNamespace
+
+    from nikki.agent import task_runner
+
+    monkeypatch.setattr(task_runner, "_overlay_enabled", lambda: True)
+    runner = SimpleNamespace(adapters={"overlay": object()}, goal=goal)
+    assert task_runner.TaskRunner._should_offer_overlay(runner, domain) is offered

@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image, ImageDraw
@@ -699,3 +700,58 @@ def test_task_runner_parse_message_bounded_batch_and_native_task_shortcut(monkey
         assert control._try_native_task(None, "open notepad and type hello", None) is None
     finally:
         REGISTRY.register(orig_intent)
+
+
+@pytest.mark.parametrize("goal,expected", [
+    ("Open Notepad", "open Notepad"),
+    ("please launch the paint app for me", "open paint"),
+    ("can you start calculator", "open calculator"),
+    ("quit notepad", "close notepad"),
+    ("switch to paint", "switch to paint"),
+    ("snap notepad to the left", "snap notepad to the left"),
+    ("open notepad, press enter", None),
+    ("open notepad; press enter", None),
+    ("open notepad press enter", None),
+    ("open notepad and type hello", None),
+    ("open calculator, compute 12 + 34", None),
+    ("open calculator 12+34", None),
+    ("open paint in full screen", None),
+    ("open notepad on the second monitor", None),
+    ("close all windows except notepad", None),
+    ("minimize everything", None),
+    ("snap notepad", None),
+    ("open zzqx", None),
+])
+def test_direct_route_takes_only_whole_single_app_requests(monkeypatch, goal, expected):
+    from nikki.agent import control
+    from nikki.automation import app_launcher
+    from nikki.perception import win32_windows
+
+    known = {"notepad", "paint", "calculator"}
+    monkeypatch.setattr(app_launcher, "resolve", lambda name: name if name.lower() in known else None)
+    monkeypatch.setattr(win32_windows, "find_windows", lambda name: [])
+    assert control._whole_native_request(goal) == expected
+
+
+def test_drawing_check_visits_each_distinct_point_once(monkeypatch):
+    from nikki.agent import apps, window_guard
+    from nikki.agent.drivers.rust_ctl import RustControlDriver
+    from nikki.agent.nuace import Pending
+    from nikki.perception import dpi
+
+    driver = RustControlDriver.__new__(RustControlDriver)
+    monkeypatch.setattr(driver, "_resolve_hwnd", lambda window: 200, raising=False)
+    monkeypatch.setattr(window_guard, "foreground_window", lambda: SimpleNamespace(hwnd=200, pid=100))
+    monkeypatch.setattr(dpi, "native_to_logical", lambda x, y: (x, y))
+    visited = []
+
+    def hit(window, x, y):
+        visited.append((x, y))
+        kind = "Button" if (x, y) == (9, 9) else "Pane"
+        return {"hwnd": 200, "runtime_id": (1,), "rect": (0, 0, 50, 50), "control_type": kind}
+
+    monkeypatch.setattr(apps, "click_target", hit)
+    driver.check_target("Untitled - Paint", 200, ((1, 1), (5, 5), (5, 5), (1, 1), (7, 7)))
+    assert visited == [(1, 1), (5, 5), (7, 7)]
+    with pytest.raises(Pending):
+        driver.check_target("Untitled - Paint", 200, ((1, 1), (5, 5), (1, 1), (9, 9)))

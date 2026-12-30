@@ -126,9 +126,10 @@ def test_overlay_adapter_included_across_domains_and_cleared_on_finish(skydive_e
     ov._bus_publisher = runner._publish_bus
 
     monkeypatch.setenv("NIKKI_OVERLAY_ENABLED", "true")
-    for domain in ("web", "files", "apps", "dev", "hybrid", "general"):
-        active = runner._active_adapters(domain)
-        assert ov in active, domain
+    for goal, offered in (("show me where to click", True), ("open notepad and type hello", False)):
+        runner.goal = goal
+        for domain in ("web", "files", "apps", "dev", "hybrid", "general"):
+            assert (ov in runner._active_adapters(domain)) is offered, (goal, domain)
 
     runner.start("show me where to click on shop.example.test")
     assert runner.join(5)

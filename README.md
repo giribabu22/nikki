@@ -1081,7 +1081,7 @@ docs/            design notes, plans, audits, changelog
 ```
 
 <!-- BEGIN:modules -->
-<details><summary><b>nikki/agent/</b> (34 modules)</summary>
+<details><summary><b>nikki/agent/</b> (35 modules)</summary>
 
 | Module | What it does |
 |---|---|
@@ -1093,6 +1093,7 @@ docs/            design notes, plans, audits, changelog
 | [`computer_use_agent.py`](nikki/agent/computer_use_agent.py) | Nikki Computer-Use Agent — Fast, local-model-first autonomous desktop assistant. |
 | [`control.py`](nikki/agent/control.py) | The one place voice intents and the planner start, pause, resume, stop and ask about agent tasks. |
 | [`danger.py`](nikki/agent/danger.py) | Which page elements are consequential to click. |
+| [`dialog_guard.py`](nikki/agent/dialog_guard.py) | Universal UIA modal/dialog detector (zero app-specific strings). |
 | [`everyday.py`](nikki/agent/everyday.py) |  |
 | [`files.py`](nikki/agent/files.py) | Safe file operations for Nikki's agent |
 | [`gateway.py`](nikki/agent/gateway.py) | The one per-action pipeline for agent actions |

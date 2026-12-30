@@ -416,6 +416,32 @@ _FAST_NATIVE_TASK_INTENTS = frozenset({
 })
 
 
+_WHOLE_NATIVE_REQUEST_RE = re.compile(
+    r"(?:please\s+|(?:can|could)\s+you\s+(?:please\s+)?)?"
+    r"(?P<verb>open|launch|start|close|quit|exit|focus(?:\s+on)?|switch\s+to|minimi[sz]e|maximi[sz]e|restore|snap)\s+"
+    r"(?:up\s+)?(?:the\s+|my\s+)?(?P<name>[^,;:&+/\\]+?)(?:\s+(?:app|application|window))?"
+    r"(?P<side>\s+to\s+the\s+(?:left|right)(?:\s+side)?)?(?:\s+(?:please|now|for\s+me))*",
+    re.IGNORECASE,
+)
+
+
+def _whole_native_request(goal: str) -> Optional[str]:
+    found = _WHOLE_NATIVE_REQUEST_RE.fullmatch(goal.strip(" .?!"))
+    if found is None:
+        return None
+    from nikki.automation import app_launcher
+    from nikki.perception import win32_windows
+
+    verb, name = " ".join(found["verb"].lower().split()), found["name"].strip()
+    if (verb == "snap") != bool(found["side"]):
+        return None
+    if verb in ("open", "launch", "start"):
+        return f"open {name}" if app_launcher.resolve(name) else None
+    if not (win32_windows.find_windows(name) or app_launcher.resolve(name)):
+        return None
+    return f"{'close' if verb in ('quit', 'exit') else verb} {name}{found['side'] or ''}"
+
+
 def _try_native_task(state: Any, goal: str, kind: Optional[str]) -> Optional[tuple[bool, str]]:
     """P0.3: Route single-step deterministic desktop requests through `native_dispatch` instead of the LLM loop.
 
@@ -430,7 +456,10 @@ def _try_native_task(state: Any, goal: str, kind: Optional[str]) -> Optional[tup
     from nikki.automation import native_dispatch
     from nikki.core.intents import REGISTRY
 
-    matched = REGISTRY.match(goal.lower().strip())
+    request = _whole_native_request(goal)
+    if request is None:
+        return None
+    matched = REGISTRY.match(request.lower())
     if matched is None:
         return None
     intent, match_info = matched[0], matched[1]
@@ -446,7 +475,7 @@ def _try_native_task(state: Any, goal: str, kind: Optional[str]) -> Optional[tup
         return None
     if not drivers.get_driver().available:
         return None
-    res = intent.handler(state, goal, match_info=match_info, source="text")
+    res = intent.handler(state, request, match_info=match_info, source="text")
     if res is None:
         return None
     if getattr(res, "intent", "") == "CONFIRM_REQUIRED":

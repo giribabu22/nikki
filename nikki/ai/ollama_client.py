@@ -3,6 +3,7 @@ can call tools, and letting go of the ones Nikki used. Nikki never installs or
 starts Ollama and never downloads a model into it."""
 from __future__ import annotations
 
+import errno
 import os
 import threading
 import time
@@ -15,6 +16,48 @@ from nikki.core import resources
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_API_URL = "http://127.0.0.1:11434/v1"
 _RECHECK_S = 60.0
+_STARTUP_GRACE_S = 30.0
+_startup_deadline = time.monotonic() + _STARTUP_GRACE_S
+_ready_seen = False
+
+
+def mark_ready() -> None:
+    """Record that Ollama responded successfully, ending startup warmup grace."""
+    global _ready_seen
+    _ready_seen = True
+
+
+def in_startup_grace() -> bool:
+    """True while Ollama has not yet responded and the startup readiness deadline remains."""
+    return not _ready_seen and time.monotonic() < _startup_deadline
+
+
+def is_transient_conn_error(exc: BaseException) -> bool:
+    """True for connection-refused or connect-timeout errors expected during Ollama startup."""
+    if isinstance(
+        exc,
+        (requests.exceptions.ConnectionError, requests.exceptions.ConnectTimeout, ConnectionRefusedError),
+    ):
+        return True
+    if isinstance(exc, OSError) and (
+        getattr(exc, "errno", None) == errno.ECONNREFUSED
+        or getattr(exc, "winerror", None) == 10061
+    ):
+        return True
+    return False
+
+
+def report_conn_issue(where: str, exc: BaseException) -> None:
+    """Log transient Ollama connection errors quietly at INFO until startup grace expires."""
+    from nikki.core import app_log
+
+    if is_transient_conn_error(exc) and in_startup_grace():
+        try:
+            app_log.get("ollama").info("%s: Ollama not ready during startup (%s)", where, exc)
+        except Exception:
+            pass
+        return
+    app_log.report_error(where, exc)
 
 
 def is_running(base_url: str = DEFAULT_OLLAMA_URL) -> bool:
@@ -25,17 +68,17 @@ def is_running(base_url: str = DEFAULT_OLLAMA_URL) -> bool:
     try:
         r = requests.get(f"{clean}/api/version", timeout=1.8)
         if r.status_code == 200:
+            mark_ready()
             return True
     except Exception as _nikki_exc:
-        from nikki.core.app_log import report_error as _nikki_report_error
-        _nikki_report_error("ai.ollama_client:29", _nikki_exc)
+        report_conn_issue("ai.ollama_client:29", _nikki_exc)
     try:
         r = requests.get(f"{clean}/api/tags", timeout=1.8)
         if r.status_code == 200:
+            mark_ready()
             return True
     except Exception as _nikki_exc:
-        from nikki.core.app_log import report_error as _nikki_report_error
-        _nikki_report_error("ai.ollama_client:35", _nikki_exc)
+        report_conn_issue("ai.ollama_client:35", _nikki_exc)
     return False
 
 
@@ -47,6 +90,7 @@ def list_models_detailed(base_url: str = DEFAULT_OLLAMA_URL) -> list[dict]:
     try:
         r = requests.get(f"{clean}/api/tags", timeout=2.5)
         if r.status_code == 200:
+            mark_ready()
             data = r.json()
             results = []
             for m in data.get("models", []):
@@ -65,8 +109,7 @@ def list_models_detailed(base_url: str = DEFAULT_OLLAMA_URL) -> list[dict]:
                 })
             return results
     except Exception as _nikki_exc:
-        from nikki.core.app_log import report_error as _nikki_report_error
-        _nikki_report_error("ai.ollama_client:65", _nikki_exc)
+        report_conn_issue("ai.ollama_client:65", _nikki_exc)
     return []
 
 
@@ -121,10 +164,12 @@ def unload_model(
             json={"model": model, "keep_alive": 0},
             timeout=timeout,
         )
-        return 200 <= r.status_code < 300
+        if 200 <= r.status_code < 300:
+            mark_ready()
+            return True
+        return False
     except Exception as _nikki_exc:
-        from nikki.core.app_log import report_error as _nikki_report_error
-        _nikki_report_error("ai.ollama_client:120", _nikki_exc)
+        report_conn_issue("ai.ollama_client:120", _nikki_exc)
         return False
 
 
@@ -147,10 +192,13 @@ def unload_used_models(*, budget_s: float = 3.0) -> list[str]:
     deadline = time.monotonic() + budget_s
     try:
         r = requests.get(f"{DEFAULT_OLLAMA_URL}/api/ps", timeout=min(1.0, budget_s))
-        loaded = [str(m.get("name") or "") for m in r.json().get("models", [])] if r.status_code == 200 else []
+        if r.status_code == 200:
+            mark_ready()
+            loaded = [str(m.get("name") or "") for m in r.json().get("models", [])]
+        else:
+            loaded = []
     except Exception as _nikki_exc:
-        from nikki.core.app_log import report_error as _nikki_report_error
-        _nikki_report_error("ai.ollama_client:144", _nikki_exc)
+        report_conn_issue("ai.ollama_client:144", _nikki_exc)
         return []
     done = []
     for name in loaded:

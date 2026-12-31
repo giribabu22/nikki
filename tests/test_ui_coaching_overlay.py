@@ -181,3 +181,37 @@ def test_overlay_respects_disabled_env_on_startup(monkeypatch):
         assert not overlay.isVisible()
     finally:
         overlay.close()
+
+
+def test_virtual_desktop_geometry_uses_primary_screen_and_screens_fallback(monkeypatch):
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QGuiApplication
+
+    from nikki.ui import ui_coaching_overlay as mod
+
+    class _FakeScreen:
+        def __init__(self, geom: QRect, vgeom: QRect | None = None):
+            self._geom = geom
+            self._vgeom = vgeom if vgeom is not None else geom
+
+        def virtualGeometry(self) -> QRect:
+            return self._vgeom
+
+        def geometry(self) -> QRect:
+            return self._geom
+
+    monkeypatch.setattr(
+        QGuiApplication,
+        "primaryScreen",
+        staticmethod(lambda: _FakeScreen(QRect(0, 0, 1920, 1080), QRect(-1920, 0, 3840, 1080))),
+    )
+    assert mod._virtual_desktop_geometry() == QRect(-1920, 0, 3840, 1080)
+
+    monkeypatch.setattr(QGuiApplication, "primaryScreen", staticmethod(lambda: None))
+    monkeypatch.setattr(
+        QGuiApplication,
+        "screens",
+        staticmethod(lambda: [None, _FakeScreen(QRect(0, 0, 1280, 720)), _FakeScreen(QRect(1280, 0, 1920, 1080))]),
+    )
+    assert mod._virtual_desktop_geometry() == QRect(0, 0, 3200, 1080)
+

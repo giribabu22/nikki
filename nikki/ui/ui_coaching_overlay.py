@@ -115,12 +115,27 @@ def _parse_raw_color(value: Any) -> QColor:
 
 def _virtual_desktop_geometry() -> QRect:
     try:
-        geo = QGuiApplication.virtualGeometry()
-        if geo is not None and not geo.isNull() and geo.width() > 0 and geo.height() > 0:
-            return geo
+        primary = QGuiApplication.primaryScreen()
+        if primary is not None:
+            geo = primary.virtualGeometry()
+            if geo is not None and not geo.isNull() and geo.width() > 0 and geo.height() > 0:
+                return geo
     except Exception as _nikki_exc:
         from nikki.core.app_log import report_error as _nikki_report_error
         _nikki_report_error("ui.ui_coaching_overlay:119", _nikki_exc)
+    try:
+        screens = QGuiApplication.screens() or []
+        combined = QRect()
+        for screen in screens:
+            if screen is not None:
+                geo = screen.geometry()
+                if geo is not None and not geo.isNull():
+                    combined = combined.united(geo)
+        if not combined.isNull() and combined.width() > 0 and combined.height() > 0:
+            return combined
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ui.ui_coaching_overlay:127", _nikki_exc)
     try:
         screen = QApplication.primaryScreen()
         if screen is not None:
@@ -129,7 +144,7 @@ def _virtual_desktop_geometry() -> QRect:
                 return geo
     except Exception as _nikki_exc:
         from nikki.core.app_log import report_error as _nikki_report_error
-        _nikki_report_error("ui.ui_coaching_overlay:127", _nikki_exc)
+        _nikki_report_error("ui.ui_coaching_overlay:134", _nikki_exc)
     return QRect(0, 0, 1920, 1080)
 
 

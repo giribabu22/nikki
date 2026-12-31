@@ -13,6 +13,7 @@ from nikki.agent import app_surface
 from nikki.agent.agent_common import AgentError
 from nikki.agent.overlay_tools import OVERLAY_SCHEMAS
 from nikki.agent.schemas import AgentAction, ToolOutcome
+from nikki.core.app_log import step_log, step_log_enabled
 
 FINISH_TOOL = "finish"
 
@@ -705,16 +706,16 @@ class WindowsAdapter:
             node = lookup(window, control)
             source = "scene_control" if node is not None else "miss"
         if isinstance(node, dict):
-            print(
-                f"[Nikki STEP] adapters._control_node: source={source} window={window!r} "
-                f"control={control!r} id={node.get('id')} role={node.get('role')} rect={node.get('rect')}",
-                flush=True,
-            )
+            if step_log_enabled():
+                step_log(
+                    f"adapters._control_node: source={source} window={window!r} "
+                    f"control={control!r} id={node.get('id')} role={node.get('role')} rect={node.get('rect')}"
+                )
             return node
-        print(
-            f"[Nikki STEP] adapters._control_node: source={source} window={window!r} control={control!r} -> None",
-            flush=True,
-        )
+        if step_log_enabled():
+            step_log(
+                f"adapters._control_node: source={source} window={window!r} control={control!r} -> None"
+            )
         return None
 
     @staticmethod
@@ -918,11 +919,11 @@ class WindowsAdapter:
         if callable(rebind):
             rebound = rebind(target)
             if rebound and rebound != old_id:
-                print(
-                    f"[Nikki STEP] adapters._act_on_control: rebound id {old_id!r} -> {rebound!r} "
-                    f"name={target.get('name')!r} role={target.get('role')!r} rect={target.get('rect')}",
-                    flush=True,
-                )
+                if step_log_enabled():
+                    step_log(
+                        f"adapters._act_on_control: rebound id {old_id!r} -> {rebound!r} "
+                        f"name={target.get('name')!r} role={target.get('role')!r} rect={target.get('rect')}"
+                    )
                 target["element_id"] = rebound
         verb, options = app_surface.plan_act(action.tool, args, target)
         if verb == "drag" and len(options["to"]) != 2:
@@ -932,19 +933,19 @@ class WindowsAdapter:
         try:
             result = driver.act(target, verb, **options)
         except AgentError as exc:
-            print(
-                f"[Nikki STEP] adapters._act_on_control: error code={exc.code!r} id={target.get('element_id')!r} "
-                f"name={target.get('name')!r} msg={exc.message!r}",
-                flush=True,
-            )
+            if step_log_enabled():
+                step_log(
+                    f"adapters._act_on_control: error code={exc.code!r} id={target.get('element_id')!r} "
+                    f"name={target.get('name')!r} msg={exc.message!r}"
+                )
             if exc.code == "sidecar_crashed":
                 raise
             return ToolOutcome(False, app_surface.problem_words(exc.code, exc.message, target), {}, exc.code)
-        print(
-            f"[Nikki STEP] adapters._act_on_control: ok id={target.get('element_id')!r} verb={verb!r} "
-            f"name={target.get('name')!r} verified={result.get('verified')} changed={result.get('changed')}",
-            flush=True,
-        )
+        if step_log_enabled():
+            step_log(
+                f"adapters._act_on_control: ok id={target.get('element_id')!r} verb={verb!r} "
+                f"name={target.get('name')!r} verified={result.get('verified')} changed={result.get('changed')}"
+            )
         return app_surface.outcome_of(result, verb, target, options, args)
 
     @staticmethod
@@ -1371,16 +1372,16 @@ class WindowsAdapter:
                     if node is not None and node.get("id"):
                         data = driver.invoke_control(**self._element_verify_kwargs(node))
                         msg = str(data.get("message") or "").strip() or f"Clicked {ctrl} in {win}."
-                        print(
-                            f"[Nikki STEP] adapters.app_click: ok=True window={win!r} control={ctrl!r} "
-                            f"id={node.get('id')} msg={msg!r}",
-                            flush=True,
-                        )
+                        if step_log_enabled():
+                            step_log(
+                                f"adapters.app_click: ok=True window={win!r} control={ctrl!r} "
+                                f"id={node.get('id')} msg={msg!r}"
+                            )
                         return ToolOutcome(True, msg, data)
-                    print(
-                        f"[Nikki STEP] adapters.app_click: ok=False code=target_not_cached window={win!r} control={ctrl!r}",
-                        flush=True,
-                    )
+                    if step_log_enabled():
+                        step_log(
+                            f"adapters.app_click: ok=False code=target_not_cached window={win!r} control={ctrl!r}"
+                        )
                     return ToolOutcome(
                         False,
                         "Target control is not in the current snapshot cache; observe the window first.",

@@ -54,6 +54,7 @@ from typing import Any, Iterator, Mapping, Optional
 
 from nikki.agent.agent_common import AgentError
 from nikki.agent.drivers.base import DRIVER_OPERATIONS, ComputerDriver, NotSupported, Observation
+from nikki.core.app_log import step_log, step_log_enabled
 from nikki.core.child_env import child_env
 from nikki.core.redact import redact_text
 
@@ -2776,13 +2777,13 @@ class RustControlDriver(ComputerDriver):
                 epoch,
                 [dict(n) for n in rust_nodes if isinstance(n, Mapping)],
             )
-            print(
-                f"[Nikki STEP] rust_ctl.adaptive_scene: mode={'observe_and_capture' if combined_ok else 'observe_fallback'} "
-                f"hwnd={foreground.hwnd} pid={foreground.pid} title={foreground.title!r} "
-                f"nodes={len(elements)} shot={bool(shot_path)} uia_ms={round(t_uia_ms, 1)} cap_ms={round(t_cap_ms, 1)} "
-                f"cached_ids={len(self._scene_nodes[5])}",
-                flush=True,
-            )
+            if step_log_enabled():
+                step_log(
+                    f"rust_ctl.adaptive_scene: mode={'observe_and_capture' if combined_ok else 'observe_fallback'} "
+                    f"hwnd={foreground.hwnd} pid={foreground.pid} title={foreground.title!r} "
+                    f"nodes={len(elements)} shot={bool(shot_path)} uia_ms={round(t_uia_ms, 1)} cap_ms={round(t_cap_ms, 1)} "
+                    f"cached_ids={len(self._scene_nodes[5])}"
+                )
             return data
 
         data = apps.app_snapshot("")
@@ -2816,12 +2817,12 @@ class RustControlDriver(ComputerDriver):
         data["rust_verified"] = True
         self._scene = (int(foreground.hwnd), int(foreground.pid), str(foreground.title), time.monotonic())
         self._scene_nodes = None
-        print(
-            f"[Nikki STEP] rust_ctl.adaptive_scene: mode=python_fallback hwnd={foreground.hwnd} "
-            f"pid={foreground.pid} title={foreground.title!r} elements={len(data.get('elements') or ())} "
-            f"uia_ms={round(t_uia_ms, 1)}",
-            flush=True,
-        )
+        if step_log_enabled():
+            step_log(
+                f"rust_ctl.adaptive_scene: mode=python_fallback hwnd={foreground.hwnd} "
+                f"pid={foreground.pid} title={foreground.title!r} elements={len(data.get('elements') or ())} "
+                f"uia_ms={round(t_uia_ms, 1)}"
+            )
         if foreground.class_name == "#32770" and foreground.title == "Save As":
             result = ui_automation.read_control(foreground, "File name:")
             if result.ok and not result.data.get("truncated"):
@@ -2834,26 +2835,26 @@ class RustControlDriver(ComputerDriver):
 
         scene, wanted = self._scene, str(control or "").strip()
         if scene is None or not wanted or str(window or "").strip() != scene[2]:
-            print(
-                f"[Nikki STEP] rust_ctl.scene_control: miss_window window={window!r} wanted={wanted!r} "
-                f"scene_title={scene[2] if scene else None!r}",
-                flush=True,
-            )
+            if step_log_enabled():
+                step_log(
+                    f"rust_ctl.scene_control: miss_window window={window!r} wanted={wanted!r} "
+                    f"scene_title={scene[2] if scene else None!r}"
+                )
             return None
         age = time.monotonic() - scene[3]
         if age > _SCENE_FRESH_S:
-            print(
-                f"[Nikki STEP] rust_ctl.scene_control: stale_scene wanted={wanted!r} age_s={age:.2f}",
-                flush=True,
-            )
+            if step_log_enabled():
+                step_log(
+                    f"rust_ctl.scene_control: stale_scene wanted={wanted!r} age_s={age:.2f}"
+                )
             return None
         front = window_guard.foreground_window()
         if not front or (int(front.hwnd), int(front.pid)) != scene[:2]:
-            print(
-                f"[Nikki STEP] rust_ctl.scene_control: foreground_changed wanted={wanted!r} "
-                f"expected={scene[:2]} actual={(front.hwnd, front.pid) if front else None}",
-                flush=True,
-            )
+            if step_log_enabled():
+                step_log(
+                    f"rust_ctl.scene_control: foreground_changed wanted={wanted!r} "
+                    f"expected={scene[:2]} actual={(front.hwnd, front.pid) if front else None}"
+                )
             return None
 
         def _pick(raw_nodes: Any, source: str) -> Optional[dict[str, Any]]:
@@ -2869,22 +2870,22 @@ class RustControlDriver(ComputerDriver):
             matches = direct or usable
             if len(matches) == 1:
                 chosen = dict(matches[0])
-                print(
-                    f"[Nikki STEP] rust_ctl.scene_control: hit source={source} wanted={wanted!r} "
-                    f"id={chosen.get('id')} role={chosen.get('role')} state={chosen.get('state')} rect={chosen.get('rect')}",
-                    flush=True,
-                )
+                if step_log_enabled():
+                    step_log(
+                        f"rust_ctl.scene_control: hit source={source} wanted={wanted!r} "
+                        f"id={chosen.get('id')} role={chosen.get('role')} state={chosen.get('state')} rect={chosen.get('rect')}"
+                    )
                 return chosen
-            exact_all = [
-                (n.get("id"), n.get("role"), n.get("is_enabled"), n.get("state"), n.get("rect"))
-                for n in raw_nodes or ()
-                if isinstance(n, Mapping) and not n.get("is_protected") and n.get("name") == wanted
-            ]
-            print(
-                f"[Nikki STEP] rust_ctl.scene_control: miss source={source} wanted={wanted!r} "
-                f"matches={len(matches)} exact_all={exact_all[:6]}",
-                flush=True,
-            )
+            if step_log_enabled():
+                exact_all = [
+                    (n.get("id"), n.get("role"), n.get("is_enabled"), n.get("state"), n.get("rect"))
+                    for n in raw_nodes or ()
+                    if isinstance(n, Mapping) and not n.get("is_protected") and n.get("name") == wanted
+                ]
+                step_log(
+                    f"rust_ctl.scene_control: miss source={source} wanted={wanted!r} "
+                    f"matches={len(matches)} exact_all={exact_all[:6]}"
+                )
             return None
 
         # Prefer the exact snapshot nodes already fetched by adaptive_scene() so we do

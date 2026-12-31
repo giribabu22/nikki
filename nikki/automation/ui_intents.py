@@ -333,8 +333,22 @@ def _handle_type(state, text, source="voice", match_info=None, **_kw):
             res = ui_automation.UIResult(False, blocked[1], False, {"error": blocked[0]})
             return res, res.message, {"control": "", "chars": len(parsed["text"]), "replace": parsed["replace"]}
         try:
-            out = drv.type_into(str(win.hwnd), parsed["target"] or "", parsed["text"], replace=parsed["replace"])
-            ctrl_name = str(out.get("control") or parsed["target"] or "")
+            target_ctrl = str(parsed["target"] or "").strip()
+            if not target_ctrl and callable(getattr(drv, "query_focused", None)):
+                focused = drv.query_focused() or {}
+                f_node = focused.get("control") or focused.get("node") or focused
+                if isinstance(f_node, dict) and not f_node.get("is_protected"):
+                    target_ctrl = str(f_node.get("id") or f_node.get("name") or "").strip()
+            if not target_ctrl:
+                res = ui_automation.UIResult(
+                    False,
+                    f"I couldn't tell which field to type into in {ui_policy.app_label(win)}. Name the field or click it first.",
+                    False,
+                    {"error": "target_not_found"},
+                )
+                return res, res.message, {"control": "", "chars": len(parsed["text"]), "replace": parsed["replace"]}
+            out = drv.type_into(str(win.hwnd), target_ctrl, parsed["text"], replace=parsed["replace"])
+            ctrl_name = str(out.get("control") or target_ctrl or "")
             verified = out.get("verified") is True
             res = ui_automation.UIResult(
                 True, f"Typed into {ctrl_name or ui_policy.app_label(win)}." if verified

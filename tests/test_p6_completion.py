@@ -361,9 +361,10 @@ def test_d1_policy_uses_the_hosted_app_and_never_the_frame_host(monkeypatch):
     monkeypatch.delenv("NIKKI_UI_APPS")
     assert ui_policy.check(_win("calculatorapp.exe")) is None
     assert ui_policy.check(_win("applicationframehost.exe"))[0] == "not_allowed"
+    assert ui_policy.check(_win("mspaint.exe")) is None
+    monkeypatch.setenv("NIKKI_UI_APPS", "notepad")
     code, message = ui_policy.check(_win("mspaint.exe"))
     assert code == "not_allowed" and "mspaint" in message
-    monkeypatch.setenv("NIKKI_UI_APPS", "notepad")
     code, message = ui_policy.check(_win("calculatorapp.exe"))
     assert code == "not_allowed" and "Calculator" in message and "calculatorapp" in message
     granted["win_control"] = False

@@ -159,6 +159,13 @@ def _work_area() -> tuple[int, int, int, int]:
 
 def _clipboard_text() -> Optional[str]:
     try:
+        from nikki.agent import drivers
+
+        if drivers.native_selected():
+            drv = drivers.get_driver()
+            if callable(getattr(drv, "clipboard_read", None)):
+                res = drv.clipboard_read() or {}
+                return str(res.get("text") or "")
         import pyperclip
 
         return str(pyperclip.paste() or "")

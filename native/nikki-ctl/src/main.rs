@@ -795,7 +795,21 @@ async fn execute_uia_op(
             .saturating_add(500)
             .min(MAX_TIMEOUT_MS),
         Operation::Act(_) | Operation::Watched(_) if !req.timeout_explicit => act::DEFAULT_ACT_TIMEOUT_MS,
-        Operation::Scene(_) | Operation::FindControl(_) if !req.timeout_explicit => MAX_TIMEOUT_MS,
+        Operation::Scene(_) | Operation::FindControl(_) | Operation::ReadPage { .. } | Operation::ObserveAndCapture { .. } if !req.timeout_explicit => MAX_TIMEOUT_MS,
+        Operation::NativeAction(native_req)
+            if !req.timeout_explicit
+                && matches!(
+                    native_req.action,
+                    native_actions::NativeAction::RunSteps { .. }
+                        | native_actions::NativeAction::WaitWindowEvent { .. }
+                        | native_actions::NativeAction::SystemKey { .. }
+                        | native_actions::NativeAction::OcrWindow { .. }
+                        | native_actions::NativeAction::FindTextOnWindow { .. }
+                        | native_actions::NativeAction::Launch { .. }
+                ) =>
+        {
+            MAX_TIMEOUT_MS
+        }
         _ => req.timeout_ms,
     };
     let timeout = Duration::from_millis(effective_timeout_ms);
@@ -849,6 +863,95 @@ async fn execute_uia_op(
                 state.set_last_observed_window(Some((snap.window.hwnd, snap_pid)));
                 let safe = sanitize_snapshot(&snap, snap_pid, max_nodes);
                 Ok(serde_json::to_value(safe)?)
+            }
+            Operation::ObserveAndCapture {
+                hwnd,
+                max_nodes,
+                mode,
+                out_dir,
+                max_edge,
+                quality,
+                region,
+            } => {
+                state.set_last_observed_window(None);
+                let (target_info, _target_pid) = resolve_target_window(&state, hwnd).await?;
+                let snap = if hwnd == 0 {
+                    state.uia.snapshot_foreground(max_nodes).await?
+                } else {
+                    state.uia.snapshot_window(target_info.hwnd, max_nodes).await?
+                };
+                if !is_valid_window(snap.window.hwnd) {
+                    return Err(anyhow::anyhow!(
+                        "no_foreground_window:No active foreground window is available."
+                    ));
+                }
+                let snap_hwnd = snap.window.hwnd;
+                let snap_pid = hwnd_pid(snap_hwnd);
+                if let Some(reason) = is_blocked_window(&snap.window, snap_pid, &state.exclude_pids) {
+                    return Err(anyhow::anyhow!("blocked_window:{reason}"));
+                }
+                let pre_has_secret = state.uia.has_secret_control(snap_hwnd).await;
+                if let Err(msg) = evaluate_screenshot_guard(true, pre_has_secret.map_err(|_| "uia_error"), None) {
+                    return Err(anyhow::anyhow!("{msg}"));
+                }
+                let opts = window_capture::ScreenshotOptions {
+                    mode,
+                    out_dir,
+                    max_edge,
+                    quality,
+                    region,
+                };
+                let (operation_guard, cap_res) = tokio::task::spawn_blocking(move || {
+                    let guard = operation_guard;
+                    let cap = window_capture::capture_with_options(snap_hwnd, &opts);
+                    let monitors = native_actions::screen_info()
+                        .get("monitors")
+                        .cloned()
+                        .unwrap_or_else(|| json!([]));
+                    (guard, cap.map(|c| (c, monitors)))
+                })
+                .await?;
+                let (mut capture, monitors) = cap_res?;
+                let remove_orphan = |cap_val: &Value| {
+                    if let Some(p) = cap_val.get("path").and_then(|v| v.as_str()) {
+                        let _ = std::fs::remove_file(p);
+                    }
+                };
+                let (after_win, after_pid) = match resolve_target_window(&state, snap_hwnd).await {
+                    Ok(pair) => pair,
+                    Err(err) => {
+                        remove_orphan(&capture);
+                        return Err(err);
+                    }
+                };
+                if after_pid != snap_pid
+                    || after_win.title != snap.window.title
+                    || after_win.process_name != snap.window.process_name
+                {
+                    remove_orphan(&capture);
+                    return Err(anyhow::anyhow!("stale_target:Window changed during observation."));
+                }
+                let post_has_secret = state.uia.has_secret_control(snap_hwnd).await;
+                if let Err(msg) = evaluate_screenshot_guard(
+                    true,
+                    Ok(false),
+                    Some(post_has_secret.map_err(|_| "uia_error")),
+                ) {
+                    remove_orphan(&capture);
+                    return Err(anyhow::anyhow!("{msg}"));
+                }
+                if let Some(obj) = capture.as_object_mut() {
+                    obj.insert("guard_mode".to_string(), json!("unbounded_secret_scan"));
+                }
+                state.set_last_observed_window(Some((snap_hwnd, snap_pid)));
+                let safe = sanitize_snapshot(&snap, snap_pid, max_nodes);
+                let mut out = serde_json::to_value(safe)?;
+                if let Some(obj) = out.as_object_mut() {
+                    obj.insert("screenshot".to_string(), capture);
+                    obj.insert("monitors".to_string(), monitors);
+                }
+                drop(operation_guard);
+                Ok(out)
             }
             Operation::QueryControls {
                 hwnd,
@@ -1279,6 +1382,12 @@ async fn execute_uia_op(
                 state.set_last_observed_window(None);
                 let (target_info, target_pid) = resolve_target_window(&state, hwnd).await?;
                 ensure_browser_window(&target_info)?;
+                let has_secret = state.uia.has_secret_control(target_info.hwnd).await;
+                if !matches!(has_secret, Ok(false)) {
+                    return Err(anyhow::anyhow!(
+                        "protected_field:Browser page contains or may contain a protected credential field."
+                    ));
+                }
                 let _ = state
                     .tabs
                     .list_browser_tabs(target_info.hwnd, target_info.process_name.clone(), target_info.class_name.clone())
@@ -1292,7 +1401,8 @@ async fn execute_uia_op(
                     return Err(anyhow::anyhow!("blocked_window:blocked_private_window"));
                 }
                 state.set_last_observed_window(Some((target_info.hwnd, target_pid)));
-                let url: String = page.url.chars().take(2_000).collect();
+                let raw_url = page.url.split(&['?', '#'][..]).next().unwrap_or("");
+                let url: String = raw_url.chars().take(2_000).collect();
                 Ok(json!({
                     "window": sanitize_window(&target_info, target_pid),
                     "url": url,
@@ -1507,18 +1617,20 @@ async fn execute_uia_op(
                 let guard_state = state.clone();
                 let guard_pid = request.pid;
                 let runtime = tokio::runtime::Handle::current();
-                let mut result = tokio::task::spawn_blocking(move || {
-                    let _operation_guard = operation_guard;
+                let (operation_guard, exec_res) = tokio::task::spawn_blocking(move || {
+                    let guard = operation_guard;
                     let keyboard_guard = || runtime.block_on(ensure_keyboard_target(&guard_state, target_hwnd, guard_pid, 3));
-                    native_actions::execute_with_context_and_guards(
+                    let res = native_actions::execute_with_context_and_guards(
                         request,
                         &cancel_flag,
                         expected_clipboard_owner,
                         &exclude_pids,
                         paste_secret_verified,
                         Some(&keyboard_guard),
-                    )
-                }).await??;
+                    );
+                    (guard, res)
+                }).await?;
+                let mut result = exec_res?;
                 if let Some(expected_text) = type_verify_text {
                     let needle = expected_text.trim().to_lowercase();
                     if !needle.is_empty()
@@ -1536,6 +1648,7 @@ async fn execute_uia_op(
                 if let (Some(evidence), Some(action)) = (evidence, watched_action) {
                     act::finish_evidence(&state, evidence, &action, &mut result).await;
                 }
+                drop(operation_guard);
                 if private_result {
                     let remove_orphan_file = |res: &Value| {
                         if is_screenshot
@@ -1776,16 +1889,42 @@ fn main() -> Result<()> {
                         "pong": true,
                         "version": env!("CARGO_PKG_VERSION"),
                         "protocol_version": PROTOCOL_VERSION,
-                        "features": ["scene", "find_control", "act", "evidence"],
+                        "features": ["scene", "find_control", "act", "evidence", "observe_and_capture"],
                         "held_keys": held_keys,
                         "held_buttons": held_buttons,
                     }),
                 ));
             }
             Operation::Pointer { event, x, y } => {
-                let resp = match native_actions::pointer(&event, x, y) {
-                    Ok(at) => ResponseEnvelope::ok(req.id, at),
-                    Err(e) => map_op_error(req.id, format!("{e}")),
+                let is_release = matches!(event.as_str(), "position" | "up" | "ctrl_up");
+                let blocked_fg = if is_release {
+                    None
+                } else if state.shutting_down.load(Ordering::Acquire) {
+                    Some("cancelled")
+                } else {
+                    #[cfg(windows)]
+                    {
+                        let fg = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+                        if fg.0.is_null() {
+                            None
+                        } else {
+                            let info = nikki_uia::window_info_from_hwnd(fg.0 as isize, true);
+                            let pid = hwnd_pid(fg.0 as isize);
+                            protocol::is_blocked_window(&info, pid, &state.exclude_pids)
+                        }
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        None
+                    }
+                };
+                let resp = if let Some(reason) = blocked_fg {
+                    map_op_error(req.id, format!("blocked_window:{reason}"))
+                } else {
+                    match native_actions::pointer(&event, x, y) {
+                        Ok(at) => ResponseEnvelope::ok(req.id, at),
+                        Err(e) => map_op_error(req.id, format!("{e}")),
+                    }
                 };
                 state.write_response(&resp);
             }

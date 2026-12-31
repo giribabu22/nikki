@@ -248,6 +248,20 @@ def lock_screen() -> None:
 def take_screenshot() -> bool:
     pictures_dir = Path.home() / "Pictures" / "Nikki Screenshots"
     pictures_dir.mkdir(parents=True, exist_ok=True)
+    driver = _native_driver()
+    if driver is not None and callable(getattr(driver, "screenshot", None)):
+        try:
+            res = driver.screenshot("", mode="full_png_file", out_dir=str(pictures_dir), max_edge=4096)
+            if isinstance(res, dict) and res.get("path"):
+                tts.say("Screenshot saved.")
+                return True
+        except Exception as exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("interaction.system_control:take_screenshot", exc)
+            tts.say("Sorry, I couldn't take a screenshot of that window right now.")
+            return False
+        tts.say("Sorry, I couldn't take a screenshot just now.")
+        return False
     path = pictures_dir / f"screenshot_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
     try:
         pyautogui.screenshot(str(path))
@@ -604,11 +618,20 @@ def media_previous() -> bool:
 
 
 def read_clipboard() -> None:
-    try:
-        text = (pyperclip.paste() or "").strip()
-    except pyperclip.PyperclipException:
-        tts.say("Sorry, I can't access the clipboard on this system.")
-        return
+    driver = _native_driver()
+    if driver is not None and callable(getattr(driver, "clipboard_read", None)):
+        try:
+            res = driver.clipboard_read() or {}
+            text = str(res.get("text") or "").strip()
+        except Exception:
+            tts.say("Sorry, I can't access the clipboard for that window right now.")
+            return
+    else:
+        try:
+            text = (pyperclip.paste() or "").strip()
+        except pyperclip.PyperclipException:
+            tts.say("Sorry, I can't access the clipboard on this system.")
+            return
     if not text:
         tts.say("Your clipboard is empty.")
     elif len(text) > 300:
@@ -622,6 +645,15 @@ def copy_to_clipboard(text: str) -> None:
     if not text:
         tts.say("There's nothing to copy.")
         return
+    driver = _native_driver()
+    if driver is not None and callable(getattr(driver, "clipboard_write", None)):
+        try:
+            driver.clipboard_write(text)
+            tts.say("Copied.")
+            return
+        except Exception:
+            tts.say("Sorry, I can't access the clipboard on this system.")
+            return
     try:
         pyperclip.copy(text)
     except pyperclip.PyperclipException:

@@ -16,7 +16,7 @@ from typing import Any, Mapping, Optional
 from nikki.agent import net_guard
 from nikki.agent.approvals import mask_value
 from nikki.agent.danger import danger_reasons, is_clickable
-from nikki.agent.policy_file import AgentPolicy
+from nikki.agent.policy_file import AgentPolicy, DEFAULT_LAUNCH_APPS
 from nikki.agent.policy_file import load as load_policy
 from nikki.agent.schemas import COMMITTING, ActionClass, AgentAction, PolicyDecision
 
@@ -400,10 +400,12 @@ _SECRET_VALUE_RE = re.compile(
     r"|\bAIza[0-9A-Za-z_-]{20,}\b)",
     re.IGNORECASE,
 )
+from nikki.core.default_browser import PRIVATE_BROWSER_STEMS
+
 _SENSITIVE_CHROME_STEMS = frozenset({
     "consent", "logonui", "credentialuibroker", "lockapp", "taskmgr", "regedit",
-    "mmc", "secpol", "gpedit", "nikki", "chrome", "msedge", "firefox", "brave", "opera", "vivaldi",
-})
+    "mmc", "secpol", "gpedit", "nikki",
+}) | PRIVATE_BROWSER_STEMS
 _SENSITIVE_CHROME_CLASSES = frozenset({"Shell_TrayWnd", "Progman", "WorkerW", "Credential Dialog Xaml Host"})
 _SENSITIVE_TITLE_RE = re.compile(
     r"\b(user account control|windows security|credential|sign.?in|lock screen|"
@@ -675,7 +677,7 @@ def _run_steps_decision(action: AgentAction, element: Optional[Mapping[str, Any]
     if wait_ms > _MAX_BATCH_WAIT_MS:
         return _never(f"run_steps may wait at most {_MAX_BATCH_WAIT_MS} ms in total.", "invalid_args")
 
-    target_desc = str(args.get("window") or "that window").strip() or "that window"
+    target_desc = _app_words(args.get("window"), element, "that window")
     if needs_committing:
         return _ask(
             ActionClass.CONSEQUENTIAL,
@@ -730,7 +732,8 @@ def _mouse_decision(action: AgentAction, element: Optional[Mapping[str, Any]], p
             return _never(f"Unsupported mouse button '{btn}'.", "invalid_coords")
     if action.tool == "app_scroll" and not str(args.get("window") or "").strip():
         return _never("App scroll requires a named window.", "no_window")
-    if action.tool in ("mouse_scroll", "app_scroll"):
+    named_way = action.tool == "app_scroll" and str(args.get("direction") or "").lower() in ("up", "down", "left", "right")
+    if action.tool in ("mouse_scroll", "app_scroll") and not named_way:
         delta = args.get("delta")
         if delta is None or isinstance(delta, bool):
             return _never("Mouse scroll requires a numeric delta.", "invalid_coords")
@@ -765,7 +768,7 @@ def _mouse_decision(action: AgentAction, element: Optional[Mapping[str, Any]], p
 
     strict = policy.desktop_needs_approval if policy is not None else True
     label = action.tool.replace("_", " ")
-    target_desc = str(args.get("window") or "screen").strip() or "screen"
+    target_desc = _app_words(args.get("window"), element, "screen")
     if element and element.get("tag") == "desktop_control" and danger_reasons(dict(element)):
         return _ask(ActionClass.CONSEQUENTIAL, f"Confirm {label} on a sensitive control in {target_desc}?", "risky_control")
     if strict:
@@ -911,15 +914,96 @@ def _shell(action: AgentAction, policy: Optional[AgentPolicy] = None) -> PolicyD
 
 
 def _files(action: AgentAction, policy: Optional[AgentPolicy] = None) -> PolicyDecision:
-    if action.tool in ("move_file", "find_files", "copy_file", "move_any", "rename_file", "recycle_file", "write_file", "edit_file"):
+    if action.tool in (
+        "move_file", "find_files", "copy_file", "move_any", "rename_file", "recycle_file",
+        "write_file", "edit_file",
+        "excel_build_tsv", "excel_build_xlsx", "word_build_docx", "powerpoint_build_pptx",
+    ):
         return _windows(action, policy)
     return _never(f"'{action.tool}' isn't a file tool.", "unknown_tool")
+
+
+_SECRET_FIELD_RE = re.compile(
+    r"\b(?:pass ?words?|pass ?code|pass ?phrase|pin|cvv|cvc|otp|one[- ]?time (?:code|password)|security code|"
+    r"card number|secret(?: key)?|api key|private key|recovery (?:key|code|phrase)|seed phrase)\b",
+    re.IGNORECASE,
+)
+_SEARCH_FIELD_RE = re.compile(r"\b(?:search|find|filter|look for)\b", re.IGNORECASE)
+
+
+def _app_words(raw: Any, element: Optional[Mapping[str, Any]], fallback: str) -> str:
+    text = str(raw or "").strip()
+    if text.isdecimal() and element:
+        from nikki.agent.app_surface import app_name
+
+        return app_name(element)
+    return text or fallback
+
+
+def _is_real_control(element: Optional[Mapping[str, Any]]) -> bool:
+    return bool(element) and element.get("tag") == "desktop_control" and "surface_kind" in element
+
+
+def _shell_window(element: Mapping[str, Any]) -> bool:
+    from nikki.agent.app_surface import SHELL_STEMS
+
+    return str(element.get("process") or "").strip().lower().removesuffix(".exe") in SHELL_STEMS
+
+
+def _control_decision(action: AgentAction, element: Mapping[str, Any], policy: Optional[AgentPolicy]) -> Optional[PolicyDecision]:
+    from nikki.agent import app_surface
+    from nikki.automation import ui_policy
+
+    args, tool = action.args or {}, action.tool
+    app, label = app_surface.app_name(element), app_surface.label_of(element)
+    named = f"{element.get('name') or ''} {element.get('near') or ''}"
+    if element.get("is_protected") and tool != "app_scroll":
+        return _never("That's a private field, so I leave it to you.", "protected_field")
+    entry = tool == "app_type" or (tool == "app_set" and element.get("role") in ("edit", "doc", "combo", "spin"))
+    if entry:
+        text = str(args.get("text") if tool == "app_type" else args.get("value") or "")
+        if _SECRET_FIELD_RE.search(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", f"{named} {element.get('automation_id') or ''}")):
+            return _never("I never type into password, card or code fields. That one is yours.", "secret_field")
+        if looks_like_card_number(text) or _SECRET_VALUE_RE.search(text):
+            return _never("That text looks like a card number or a secret; you type those yourself.", "secret_value")
+        if _shell_window(element):
+            return _ask(ActionClass.CONSEQUENTIAL, f"Type '{mask_value(text, named)}' into {app}? It can run as a command.",
+                        "app_type_shell")
+        if args.get("submit") and not _SEARCH_FIELD_RE.search(f"{named} {element.get('automation_id') or ''}"):
+            return _ask(ActionClass.CONSEQUENTIAL, f"Type '{mask_value(text, named)}' into {label} in {app} and press Enter?",
+                        "app_type_submit")
+        return None
+    if tool == "app_drag":
+        if str(element.get("process") or "") == "explorer" or danger_reasons(
+                {"name": element.get("drop_name"), "role": "button"}) or ui_policy.is_destructive(str(element.get("drop_name") or "")):
+            return _ask(ActionClass.CONSEQUENTIAL,
+                        f"Drag {label} onto '{str(element.get('drop_name') or 'there')[:60]}' in {app}?", "app_drag_risky")
+        return None
+    if tool == "app_click" and str(args.get("how") or "") in ("hover", "right"):
+        return None
+    if tool in ("app_click", "app_set") and element.get("role") in app_surface.COMMAND_ROLES:
+        words = str(element.get("name") or "")
+        if ui_policy.is_destructive(words) or danger_reasons({"name": words, "role": "button"}):
+            return _ask(ActionClass.CONSEQUENTIAL, f"Click {label} in {app}?", "app_click_risky")
+    if tool == "app_click" and element.get("role") == "item" and str(args.get("how") or "") in ("double", "open") and (
+            _RUNS_CODE_RE.search(str(element.get("name") or ""))):
+        return _ask(ActionClass.CONSEQUENTIAL, f"Run {label}?", "app_open_program")
+    return None
+
+
+_RUNS_CODE_RE = re.compile(r"\.(?:exe|msi|msix|bat|cmd|ps1|vbs|js|jse|wsf|scr|com|reg|lnk|jar|hta|cpl)\b", re.IGNORECASE)
 
 
 def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element: Optional[Mapping[str, Any]] = None) -> PolicyDecision:
     folders = policy.allowed_folders if policy is not None else None
     if action.tool in ("write_file", "edit_file"):
         return _file_write_decision(action.tool, action.args or {}, policy)
+    if action.tool == "excel_build_tsv":
+        return _allow(ActionClass.INPUT, "Build formula-safe Excel TSV data.", "excel_build_tsv")
+    if action.tool in ("excel_build_xlsx", "word_build_docx", "powerpoint_build_pptx"):
+        return _file_write_decision("write_file", action.args or {}, policy)
+    if action.tool == "explorer_plan_drop":
+        return _ask(ActionClass.CONSEQUENTIAL, "Plan File Explorer drag-and-drop move?", "explorer_plan_drop")
     if action.tool == "shell_exec":
         return _shell(action, policy)
     if action.tool == "package_install":
@@ -973,7 +1057,7 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
         return _allow(ActionClass.READ, "Inspecting open windows." if action.tool == "list_windows" else "Inspecting window contents.", action.tool)
     if action.tool == "window_manage":
         args = action.args or {}
-        app = str(args.get("app") or "that app")
+        app = _app_words(args.get("app"), element, "that app")
         act = str(args.get("action") or "").lower()
         if act not in ("focus", "minimize", "maximize", "restore", "snap"):
             return _never(f"'{act}' isn't a window action I know.", "unknown_tool")
@@ -983,24 +1067,41 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
         return _allow(ActionClass.NAVIGATE, f"Managing {app} ({act}).", "window_manage")
     if action.tool == "app_hotkey":
         args = action.args or {}
-        app = str(args.get("window") or "that app")
+        app = _app_words(args.get("window"), element, "that app")
         raw_keys = args.get("keys")
         keys_str = "+".join(str(k) for k in raw_keys) if isinstance(raw_keys, list) else str(raw_keys or "")
         return _ask(ActionClass.CONSEQUENTIAL, f"Press shortcut '{keys_str}' in {app}?", "app_hotkey")
     if action.tool == "app_send_keys":
         args = action.args or {}
-        app = str(args.get("window") or "that app")
+        app = _app_words(args.get("window"), element, "that app")
         raw_text = str(args.get("text") or "")
         if looks_like_card_number(raw_text):
             return _never("That text looks like a card number; you type those yourself.", "secret_value")
         text = mask_value(raw_text, app)
         return _ask(ActionClass.INPUT, f"Send keys '{text}' to {app}?", "app_send_keys")
-    if action.tool in ("app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type"):
+    if action.tool in ("app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type", "app_set", "app_drag"):
         from nikki.automation import ui_policy
 
         args = action.args or {}
         strict = policy.desktop_needs_approval if policy is not None else True
-        app = str(args.get("app") or args.get("window") or "that app")
+        app = _app_words(args.get("app") or args.get("window"), element, "that app")
+        real = _is_real_control(element)
+        if real:
+            tighter = _control_decision(action, element, policy)
+            if tighter is not None:
+                return tighter
+            args = {**args, "control": str(element.get("name") or element.get("near") or "that control")[:80]}
+        elif action.tool in ("app_set", "app_drag"):
+            return _never("I couldn't see that control.", "no_element")
+        if action.tool == "app_drag":
+            if strict:
+                return _ask(ActionClass.INPUT, f"Drag '{args['control']}' in {app}?", "app_drag_strict")
+            return _allow(ActionClass.INPUT, f"Dragging '{args['control']}'.", "app_drag")
+        if action.tool == "app_set":
+            value = mask_value(args.get("value"), args["control"])
+            if strict or (policy is not None and policy.fill_needs_approval):
+                return _ask(ActionClass.INPUT, f"Set '{args['control']}' in {app} to '{value}'?", "app_set_strict")
+            return _allow(ActionClass.INPUT, f"Setting '{args['control']}'.", "app_set")
         if action.tool == "app_open" and _is_sensitive_launch_app(app):
             return _never(
                 f"{app} is a protected system, shell, or credential tool, so I won't open it.",
@@ -1015,7 +1116,12 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
                 "app_open_dev_admin",
                 "high",
             )
-        if action.tool == "app_open" and policy is not None and not policy.may_launch(app):
+        if (
+            action.tool == "app_open"
+            and policy is not None
+            and tuple(policy.launch_apps) != DEFAULT_LAUNCH_APPS
+            and not policy.may_launch(app)
+        ):
             return _never(
                 f"{app} isn't on the list of apps I may open. You can add it in Hub, Tasks, Safety.",
                 "app_not_allowed",
@@ -1039,14 +1145,17 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
                     "protected_field",
                 )
             ctrl = str(args.get("control") or "that control")
+            if real and str((action.args or {}).get("how") or "") in ("hover", "right") and not strict:
+                return _allow(ActionClass.INPUT, f"Pointing at '{ctrl}'.", "app_click")
             if "desired_state" in args:
                 state = args["desired_state"]
-                if state not in ("checked", "unchecked", "selected", "expanded", "collapsed") or ui_policy.is_destructive(ctrl):
+                if state not in ("checked", "unchecked", "selected", "expanded", "collapsed") or (
+                        ui_policy.is_destructive(ctrl) and not (real and element.get("role") not in ("btn", "link", "menu", "ctrl"))):
                     return _never("I can't set that control state.", "invalid_state")
                 if strict or (policy is not None and policy.click_needs_approval):
                     return _ask(ActionClass.INPUT, f"Set '{ctrl}' in {app} to {state}?", "app_control_state")
                 return _allow(ActionClass.INPUT, f"Setting '{ctrl}' to {state}.", "app_control_state")
-            if ui_policy.is_destructive(ctrl):
+            if ui_policy.is_destructive(ctrl) or ui_policy.is_destructive(str((action.args or {}).get("control") or "")):
                 return _ask(ActionClass.CONSEQUENTIAL, f"Click '{ctrl}' in {app}?", "app_click_risky")
             if strict:
                 return _ask(ActionClass.INPUT, f"Click '{ctrl}' in {app}?", "app_click_strict")

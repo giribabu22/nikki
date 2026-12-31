@@ -17,6 +17,7 @@ from nikki.interaction import system_control
 
 def test_read_clipboard_empty(monkeypatch):
     said = []
+    monkeypatch.setattr(system_control, "_native_driver", lambda: None)
     monkeypatch.setattr(system_control.pyperclip, "paste", lambda: "")
     monkeypatch.setattr(system_control.tts, "say", said.append)
     system_control.read_clipboard()
@@ -25,6 +26,7 @@ def test_read_clipboard_empty(monkeypatch):
 
 def test_read_clipboard_short_text(monkeypatch):
     said = []
+    monkeypatch.setattr(system_control, "_native_driver", lambda: None)
     monkeypatch.setattr(system_control.pyperclip, "paste", lambda: "hello world")
     monkeypatch.setattr(system_control.tts, "say", said.append)
     system_control.read_clipboard()
@@ -33,6 +35,7 @@ def test_read_clipboard_short_text(monkeypatch):
 
 def test_read_clipboard_long_text_truncated(monkeypatch):
     said = []
+    monkeypatch.setattr(system_control, "_native_driver", lambda: None)
     monkeypatch.setattr(system_control.pyperclip, "paste", lambda: "x" * 500)
     monkeypatch.setattr(system_control.tts, "say", said.append)
     system_control.read_clipboard()
@@ -42,10 +45,29 @@ def test_read_clipboard_long_text_truncated(monkeypatch):
 def test_copy_to_clipboard(monkeypatch):
     said = []
     copied = []
+    monkeypatch.setattr(system_control, "_native_driver", lambda: None)
     monkeypatch.setattr(system_control.pyperclip, "copy", copied.append)
     monkeypatch.setattr(system_control.tts, "say", said.append)
     system_control.copy_to_clipboard("some text")
     assert copied == ["some text"]
+    assert any("Copied" in s for s in said)
+
+
+def test_clipboard_prefers_native_rust_driver(monkeypatch):
+    said = []
+    written = []
+    drv = SimpleNamespace(
+        clipboard_read=lambda: {"text": "from rust"},
+        clipboard_write=lambda t: written.append(t) or {"verified": True},
+    )
+    monkeypatch.setattr(system_control, "_native_driver", lambda: drv)
+    monkeypatch.setattr(system_control.pyperclip, "paste", lambda: (_ for _ in ()).throw(AssertionError("pyperclip used")))
+    monkeypatch.setattr(system_control.pyperclip, "copy", lambda _t: (_ for _ in ()).throw(AssertionError("pyperclip used")))
+    monkeypatch.setattr(system_control.tts, "say", said.append)
+    system_control.read_clipboard()
+    system_control.copy_to_clipboard("to rust")
+    assert any("from rust" in s for s in said)
+    assert written == ["to rust"]
     assert any("Copied" in s for s in said)
 
 

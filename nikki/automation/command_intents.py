@@ -1546,18 +1546,13 @@ def register_all_intents(cmd_mod: Any) -> None:
         from nikki.automation import window_controller
 
         if target in ("window", "this window", "current window", "the window", "active window"):
-            try:
-                import win32gui
-                hwnd = win32gui.GetForegroundWindow()
-                if hwnd and win32_windows.close_window(hwnd):
-                    tts.say("Closed the window.")
-                    cmd_mod._action_done(state, "close_window", "window")
-                    return ActionResult(intent="WINDOW_CLOSE", detail="window", is_action=True, ok=True)
-            except Exception as _nikki_exc:
-                from nikki.core.app_log import report_error as _nikki_report_error
-                _nikki_report_error("automation.command_intents:1555", _nikki_exc)
-            tts.say("I couldn't close the current window.")
-            return ActionResult(intent="WINDOW_CLOSE", ok=False)
+            ok, msg = window_controller.close_target("window")
+            if ok:
+                tts.say(msg)
+                cmd_mod._action_done(state, "close_window", "window")
+                return ActionResult(intent="WINDOW_CLOSE", detail="window", is_action=True, ok=True, speech=msg)
+            tts.say(msg)
+            return ActionResult(intent="WINDOW_CLOSE", detail="window", is_action=True, ok=False, speech=msg)
         ok, msg = window_controller.close_target(target)
         if ok:
             _track_app_session(target, closed=True)
@@ -1575,18 +1570,13 @@ def register_all_intents(cmd_mod: Any) -> None:
         from nikki.automation import window_controller
 
         if target in ("window", "this window", "current window", "the window", "active window"):
-            try:
-                import win32gui
-                hwnd = win32gui.GetForegroundWindow()
-                if hwnd and win32_windows.minimize_window(hwnd):
-                    tts.say("Minimized the window.")
-                    cmd_mod._action_done(state, "minimize_window", "window")
-                    return ActionResult(intent="WINDOW_MINIMIZE", detail="window", is_action=True, ok=True)
-            except Exception as _nikki_exc:
-                from nikki.core.app_log import report_error as _nikki_report_error
-                _nikki_report_error("automation.command_intents:1583", _nikki_exc)
-            tts.say("I couldn't minimize the current window.")
-            return ActionResult(intent="WINDOW_MINIMIZE", ok=False)
+            ok, msg = window_controller.minimize_target("window")
+            if ok:
+                tts.say(msg)
+                cmd_mod._action_done(state, "minimize_window", "window")
+                return ActionResult(intent="WINDOW_MINIMIZE", detail="window", is_action=True, ok=True, speech=msg)
+            tts.say(msg)
+            return ActionResult(intent="WINDOW_MINIMIZE", detail="window", is_action=True, ok=False, speech=msg)
         ok, msg = window_controller.minimize_target(target)
         if ok:
             tts.say(msg)
@@ -1641,6 +1631,16 @@ def register_all_intents(cmd_mod: Any) -> None:
             session, status = tracker.resolve_window(label)
 
         if session is not None and status in ("alive", "rebound") and session.hwnd:
+            from nikki.agent import window_guard
+
+            guard_status = window_guard.classify_window(
+                {"title": session.title or "", "process": session.process or session.display_name},
+                block_private=True,
+            )
+            if guard_status.blocked:
+                msg = guard_status.reason or f"I can't control {session.display_name}."
+                tts.say(msg)
+                return ActionResult(intent="OPEN_AND_CONTINUE", detail=session.display_name, ok=False, speech=msg)
             if drivers.native_selected():
                 ok = window_controller.focus_handle(session.hwnd)
             else:
@@ -1657,6 +1657,12 @@ def register_all_intents(cmd_mod: Any) -> None:
                 return ActionResult(intent="OPEN_AND_CONTINUE", detail=session.display_name, is_action=True, ok=True, speech=msg)
 
         # App is closed or not open yet — open cleanly via the selected backend.
+        from nikki.agent import policy as agent_policy
+
+        if agent_policy._is_sensitive_launch_app(label):
+            msg = f"{label} is a protected system, shell, or credential tool, so I won't open it."
+            tts.say(msg)
+            return ActionResult(intent="OPEN_AND_CONTINUE", detail=label, ok=False, speech=msg)
         opened = False
         if drivers.native_selected():
             try:
@@ -1787,18 +1793,13 @@ def register_all_intents(cmd_mod: Any) -> None:
         from nikki.automation import window_controller
 
         if target in ("window", "this window", "current window", "the window", "active window", ""):
-            try:
-                import win32gui
-                hwnd = win32gui.GetForegroundWindow()
-                if hwnd and win32_windows.maximize_window(hwnd):
-                    tts.say("Maximized the window.")
-                    cmd_mod._action_done(state, "maximize_window", "window")
-                    return ActionResult(intent="WINDOW_MAXIMIZE", detail="window", is_action=True, ok=True)
-            except Exception as _nikki_exc:
-                from nikki.core.app_log import report_error as _nikki_report_error
-                _nikki_report_error("automation.command_intents:1794", _nikki_exc)
-            tts.say("I couldn't maximize the current window.")
-            return ActionResult(intent="WINDOW_MAXIMIZE", ok=False)
+            ok, msg = window_controller.maximize_target("window")
+            if ok:
+                tts.say(msg)
+                cmd_mod._action_done(state, "maximize_window", "window")
+                return ActionResult(intent="WINDOW_MAXIMIZE", detail="window", is_action=True, ok=True, speech=msg)
+            tts.say(msg)
+            return ActionResult(intent="WINDOW_MAXIMIZE", detail="window", is_action=True, ok=False, speech=msg)
         ok, msg = window_controller.maximize_target(target)
         if ok:
             wins = win32_windows.find_windows(target)

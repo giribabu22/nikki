@@ -318,7 +318,8 @@ def test_approval_preference_tightens_but_never_loosens(store, monkeypatch):
     found = preferences.for_state(state, "book a table on the restaurant site", action=True)
     policy = preferences.tighten_policy(AgentPolicy(), found.approval_targets())
     assert policy.click_needs_approval is True
-    assert policy.desktop_needs_approval is True
+    assert policy.desktop_needs_approval is False
+    assert preferences.tighten_policy(AgentPolicy(), {"desktop"}).desktop_needs_approval is True
     commands.handle("Don't ask me before clicking", None, state)
     assert "safety setting" in said[-1]
     strict = AgentPolicy(fill_needs_approval=True, click_needs_approval=True, desktop_needs_approval=True)

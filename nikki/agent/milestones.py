@@ -48,6 +48,8 @@ def chip_text(view: Optional[dict], progress: str = "") -> str:
         return "Getting started…"
     if status == "verifying":
         return "Checking the result…"
+    if status == "cancelled" and view.get("verdict") == "asked":
+        return "Waiting for your answer"
     if status in ("completed", "failed", "cancelled"):
         return {"completed": "Done", "failed": "Stopped", "cancelled": "Cancelled"}[status]
     if progress:

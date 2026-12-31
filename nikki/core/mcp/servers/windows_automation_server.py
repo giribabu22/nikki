@@ -313,12 +313,15 @@ def organize_downloads(dry_run: bool = True) -> str:
             + "\n\nTo perform the moves, confirm execution."
         )
 
+    from nikki.agent import files as agent_files
+
     moved_count = 0
     for src, dst in planned_moves:
         try:
             dst.parent.mkdir(parents=True, exist_ok=True)
             if not dst.exists():
                 shutil.move(str(src), str(dst))
+                agent_files._record_undo("move", source=str(src), destination=str(dst))
                 moved_count += 1
         except Exception as _nikki_exc:
             from nikki.core.app_log import report_error as _nikki_report_error

@@ -2128,6 +2128,34 @@ _RESUME_RE = re.compile(
 )
 
 
+def _work_in_open_app(state: NikkiState, spoken_text: str, text: str, source: str) -> bool:
+    from nikki.agent import app_work, control, followup
+
+    if app_work.current() is None or control.active_runner() is not None:
+        return False
+    if followup.declines(text):
+        app_work.answered()
+        _say(state, "Okay, I'll leave it.", reason="I dropped my question because you said no.")
+        return True
+
+    def taken(_said: str) -> bool:
+        matched = REGISTRY.match(text)
+        return matched is not None and matched[0].name not in _CHAT_INTENTS and matched[0].name != "AGENT_TASK"
+
+    goal = followup.goal_for(spoken_text, taken_elsewhere=taken)
+    if not goal:
+        return False
+    intent = REGISTRY.get("AGENT_TASK")
+    refusal = permission_refusal(intent, spoken_text, source) if intent is not None else None
+    if refusal is not None:
+        respond(state, refusal, source=source)
+        return True
+    ok, speech = control.start(state, goal, "apps")
+    _say(state, speech, reason=f"I took {speech_arbiter.quote_snippet(spoken_text)} as the next step in the app we're working in.")
+    _action_done(state, "agent_task", spoken_text, ok=ok)
+    return True
+
+
 def _continue_open_work(state: NikkiState, spoken_text: str, text: str, browser: Any, source: str) -> bool:
     from nikki.agent import control
     from nikki.ai import references
@@ -2648,6 +2676,9 @@ def handle(
         if res is not None:
             _action_done(state, res.intent.lower(), res.detail or spoken_text, ok=res.ok)
             return
+
+    if not streaming_clause and source != "reference" and _work_in_open_app(state, spoken_text, text, source):
+        return
 
     if not streaming_clause and source != "reference":
         followed = _follow_up_references(state, spoken_text, text, source)

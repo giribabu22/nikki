@@ -1156,6 +1156,9 @@ class CommandWorker:
             active = str(getattr(live, "task_id", "") or "") if live is not None and getattr(live, "active", False) else ""
             with lifecycle.operation("work_state_recovery", State.RECOVERING):
                 report = work_state.reconcile_startup(store, active_task_id=active)
+                from nikki.agent import session_tracker
+
+                session_tracker.shared().attach_store(store)
         except Exception:
             logging.getLogger(__name__).exception("work_state_startup_recovery_failed")
             return

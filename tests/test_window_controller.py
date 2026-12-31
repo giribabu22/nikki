@@ -144,3 +144,26 @@ def test_planner_multi_step_execution(mock_win, mock_terminal, monkeypatch):
     res4 = planner.execute_tool("switch_browser_tab", {"tab_name": "github"})
     assert res4.ok is True
     assert res4.intent == "DESKTOP_BROWSER_TAB"
+
+
+def test_active_window_intents_route_through_window_controller(monkeypatch):
+    from nikki.agent import drivers
+    from nikki.automation import command_intents
+    from nikki.core import permissions
+    from nikki.core.intents import REGISTRY
+    from nikki.core.state import NikkiState
+
+    state = NikkiState()
+    monkeypatch.setattr(drivers, "native_selected", lambda: False)
+    monkeypatch.setattr(command_intents.tts, "say", lambda *a, **k: None)
+    monkeypatch.setattr(permissions, "is_granted", lambda _perm: True)
+    routed = []
+    monkeypatch.setattr(window_controller, "close_target", lambda t: routed.append(("close", t)) or (True, "Closed the active window."))
+    monkeypatch.setattr(window_controller, "minimize_target", lambda t: routed.append(("minimize", t)) or (True, "Minimized the active window."))
+    monkeypatch.setattr(window_controller, "maximize_target", lambda t: routed.append(("maximize", t)) or (True, "Maximized the active window."))
+
+    r1 = REGISTRY.dispatch(state, "close this window", confirmed=True)
+    r2 = REGISTRY.dispatch(state, "minimize this window", confirmed=True)
+    r3 = REGISTRY.dispatch(state, "maximize this window", confirmed=True)
+    assert r1.ok and r2.ok and r3.ok
+    assert routed == [("close", "window"), ("minimize", "window"), ("maximize", "window")]

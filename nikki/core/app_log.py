@@ -34,6 +34,23 @@ def error_prints_enabled() -> bool:
     return os.getenv("NIKKI_ERROR_PRINTS", "true").strip().lower() not in _QUIET_VALUES
 
 
+def task_trace_enabled() -> bool:
+    """True unless NIKKI_TASK_TRACE is explicitly set to a falsy value."""
+    return os.getenv("NIKKI_TASK_TRACE", "true").strip().lower() not in _QUIET_VALUES
+
+
+def task_trace(tag: str, message: str) -> None:
+    """Print a redacted live task trace line to stderr (when enabled). Never raises."""
+    if not task_trace_enabled() or sys.stderr is None:
+        return
+    try:
+        clean_tag = str(tag or "TASK").strip()
+        clean_msg = redact_text(str(message or "")).replace("\r\n", "\n")
+        print(f"[Nikki TASK] {clean_tag}: {clean_msg}", file=sys.stderr, flush=True)
+    except Exception:
+        pass
+
+
 def report_error(
     where: str,
     exc: BaseException | str,

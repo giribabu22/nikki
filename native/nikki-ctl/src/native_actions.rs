@@ -28,7 +28,7 @@ pub const MAX_WAIT_MS: u64 = 500;
 pub const MAX_BATCH_WAIT_MS: u64 = 6_000;
 const DEFAULT_EVENT_WAIT_MS: u64 = 1_500;
 pub const MAX_POINTER_MODIFIERS: usize = 3;
-pub const MAX_PASTE_TEXT_BYTES: usize = 64_000;
+pub const MAX_PASTE_TEXT_BYTES: usize = 40_000;
 pub const PASTE_SETTLE_MS: u64 = 220;
 
 const fn default_true() -> bool {
@@ -1703,10 +1703,24 @@ fn parse_lnk_targets(bytes: &[u8]) -> Option<Vec<String>> {
         {
             out.push(s);
         }
+        let common_suffix_off = read_u32_le(bytes, info_start + 24)? as usize;
+        if common_suffix_off != 0
+            && let Some(s) = read_cstr_ascii(bytes, info_start.checked_add(common_suffix_off)?)
+            && !s.is_empty()
+        {
+            out.push(s);
+        }
         if info_hdr_size >= 36 {
             let local_base_u_off = read_u32_le(bytes, info_start + 28)? as usize;
             if local_base_u_off != 0
                 && let Some(s) = read_cstr_utf16(bytes, info_start.checked_add(local_base_u_off)?)
+                && !s.is_empty()
+            {
+                out.push(s);
+            }
+            let common_suffix_u_off = read_u32_le(bytes, info_start + 32)? as usize;
+            if common_suffix_u_off != 0
+                && let Some(s) = read_cstr_utf16(bytes, info_start.checked_add(common_suffix_u_off)?)
                 && !s.is_empty()
             {
                 out.push(s);
@@ -1749,6 +1763,33 @@ fn parse_lnk_targets(bytes: &[u8]) -> Option<Vec<String>> {
             }
         }
         pos = end;
+    }
+
+    // Parse trailing ExtraData blocks for EnvironmentVariableDataBlock (0xA0000001).
+    while pos.checked_add(4).is_some_and(|n| n <= bytes.len()) {
+        let block_size = match read_u32_le(bytes, pos) {
+            Some(sz) if sz >= 4 => sz as usize,
+            _ => break,
+        };
+        let Some(block_end) = pos.checked_add(block_size) else {
+            break;
+        };
+        if block_end > bytes.len() {
+            break;
+        }
+        if block_size >= 788 && read_u32_le(bytes, pos + 4) == Some(0xA000_0001) {
+            if let Some(s) = read_cstr_ascii(&bytes[..pos + 268], pos + 8)
+                && !s.is_empty()
+            {
+                out.push(s);
+            }
+            if let Some(s) = read_cstr_utf16(&bytes[..pos + 788], pos + 268)
+                && !s.is_empty()
+            {
+                out.push(s);
+            }
+        }
+        pos = block_end;
     }
 
     Some(out)
@@ -1879,7 +1920,12 @@ pub(crate) fn pointer(event: &str, x: i32, y: i32) -> Result<Value> {
     }
     match event {
         "position" => {}
-        "move" => send_mouse_abs(x, y)?,
+        "move" => {
+            if !(-32_768..=32_768).contains(&x) || !(-32_768..=32_768).contains(&y) {
+                bail!("invalid_args:Pointer move coordinates are out of range.");
+            }
+            send_mouse_abs(x, y)?;
+        }
         "down" => desktop::send_mouse_button_with_tracker(desktop::MouseButton::Left, true)?,
         "up" => desktop::send_mouse_button_with_tracker(desktop::MouseButton::Left, false)?,
         "click" => press(desktop::MouseButton::Left, 1)?,
@@ -1888,6 +1934,9 @@ pub(crate) fn pointer(event: &str, x: i32, y: i32) -> Result<Value> {
         "ctrl_down" => desktop::send_vk_with_tracker(0x11, false, false)?,
         "ctrl_up" => desktop::send_vk_with_tracker(0x11, false, true)?,
         "scroll" => {
+            if y == 0 || !(-1200..=1200).contains(&y) {
+                bail!("invalid_args:Pointer scroll delta must be non-zero and within -1200..=1200.");
+            }
             let input = INPUT {
                 r#type: INPUT_MOUSE,
                 Anonymous: INPUT_0 {
@@ -2108,6 +2157,7 @@ pub(crate) fn execute_with_context_and_guards(
             return Ok(state.report(false, verified));
         }
         NativeAction::OcrWindow { region, max_chars } => {
+            check(&req, cancelled, true)?;
             let result = crate::ocr::ocr_window(
                 req.hwnd,
                 *region,
@@ -2117,6 +2167,7 @@ pub(crate) fn execute_with_context_and_guards(
             return Ok(result);
         }
         NativeAction::FindTextOnWindow { query, region, max_matches } => {
+            check(&req, cancelled, true)?;
             let result = crate::ocr::find_text_on_window(
                 req.hwnd,
                 query,
@@ -2239,6 +2290,7 @@ pub(crate) fn execute_with_context_and_guards(
             }));
         }
         NativeAction::Screenshot { mode, out_dir, max_edge, quality, region } => {
+            check(&req, cancelled, true)?;
             let opts = crate::window_capture::ScreenshotOptions {
                 mode: mode.clone(),
                 out_dir: out_dir.clone(),
@@ -2247,7 +2299,12 @@ pub(crate) fn execute_with_context_and_guards(
                 region: *region,
             };
             let capture = crate::window_capture::capture_with_options(req.hwnd, &opts)?;
-            check(&req, cancelled, true)?;
+            if let Err(err) = check(&req, cancelled, true) {
+                if let Some(p) = capture.get("path").and_then(|v| v.as_str()) {
+                    let _ = std::fs::remove_file(p);
+                }
+                return Err(err);
+            }
             return Ok(capture);
         }
         NativeAction::ScreenInfo {} => {
@@ -2415,6 +2472,13 @@ fn dispatch_run_steps(
         }
         let own_dialog = if is_input(step) { crate::act::own_dialog_in_front(req.hwnd, req.pid) } else { None };
         let (hwnd, pid) = own_dialog.unwrap_or((req.hwnd, req.pid));
+        if matches!(step, NativeAction::PasteText { .. }) && own_dialog.is_some() {
+            let reason = "protected_field:Refusing paste_text inside an owned dialog switched to mid-batch.".to_string();
+            let _ = desktop::emergency_release_all_inputs();
+            results.push(json!({ "index": idx, "kind": kind, "ok": false, "error": reason }));
+            stopped_reason = Some(reason);
+            break;
+        }
         let step_req = NativeRequest {
             hwnd,
             pid,
@@ -2578,6 +2642,7 @@ fn monitor_entry_json(
         "is_primary": is_primary,
         "native_rect": native_rect,
         "work_rect": work_rect,
+        // Qt's per-monitor coordinate space keeps native origin (left, top) and scales (width, height).
         "logical_rect": [f64::from(left), f64::from(top), logical_w, logical_h],
         "dpi_x": dpi_x,
         "dpi_y": dpi_y,
@@ -2648,7 +2713,7 @@ fn enumerate_monitors() -> Vec<Value> {
 }
 
 #[cfg(windows)]
-fn screen_info() -> Value {
+pub(crate) fn screen_info() -> Value {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::WindowsAndMessaging::{
         GetCursorPos, GetSystemMetrics, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN,
@@ -2690,7 +2755,7 @@ fn screen_info() -> Value {
 }
 
 #[cfg(not(windows))]
-fn screen_info() -> Value {
+pub(crate) fn screen_info() -> Value {
     json!({
         "width": 0,
         "height": 0,
@@ -4296,5 +4361,35 @@ mod tests {
             }
         }
         assert!(keyboard_ready(&NativeAction::WaitMs { ms: 1 }, None).is_ok());
+    }
+
+    #[test]
+    fn parse_lnk_extracts_common_path_suffix_and_env_block() {
+        let mut buf = vec![0u8; 76];
+        buf[0..4].copy_from_slice(&0x4Cu32.to_le_bytes());
+        buf[20..24].copy_from_slice(&0x02u32.to_le_bytes()); // HasLinkInfo
+        let info_start = buf.len();
+        let base = b"C:\\Windows\\\0";
+        let suffix = b"System32\\powershell.exe\0";
+        let info_size = 28 + base.len() + suffix.len();
+        buf.extend_from_slice(&(info_size as u32).to_le_bytes());
+        buf.extend_from_slice(&28u32.to_le_bytes()); // hdr size
+        buf.extend_from_slice(&1u32.to_le_bytes()); // flags
+        buf.extend_from_slice(&0u32.to_le_bytes()); // vol id off
+        buf.extend_from_slice(&28u32.to_le_bytes()); // local base off
+        buf.extend_from_slice(&0u32.to_le_bytes()); // net rel off
+        buf.extend_from_slice(&((28 + base.len()) as u32).to_le_bytes()); // common suffix off
+        buf.extend_from_slice(base);
+        buf.extend_from_slice(suffix);
+        assert_eq!(buf.len() - info_start, info_size);
+        let env_start = buf.len();
+        buf.extend_from_slice(&788u32.to_le_bytes());
+        buf.extend_from_slice(&0xA000_0001u32.to_le_bytes());
+        buf.resize(env_start + 788, 0);
+        let target = b"%SystemRoot%\\regedit.exe\0";
+        buf[env_start + 8..env_start + 8 + target.len()].copy_from_slice(target);
+        let parsed = parse_lnk_targets(&buf).expect("valid lnk");
+        assert!(parsed.iter().any(|s| s.contains("powershell.exe")), "{parsed:?}");
+        assert!(parsed.iter().any(|s| s.contains("regedit.exe")), "{parsed:?}");
     }
 }

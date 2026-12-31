@@ -108,7 +108,7 @@ def _goal_domain(goal: str) -> str:
 
 
 def _check_permission(goal: str, kind: Optional[str] = None) -> tuple[bool, str, str]:
-    domain = "apps" if kind in ("nuace", "desktop") else "web" if kind == "research" else _goal_domain(goal)
+    domain = "apps" if kind in ("nuace", "desktop", "apps") else "web" if kind == "research" else _goal_domain(goal)
     if domain == "files":
         return (True, "", "") if _perm_granted(FILES_PERMISSION) else (False, FILES_PERMISSION, FILES_REFUSAL)
     if domain == "apps":
@@ -532,13 +532,25 @@ def start(state: Any, goal: str, kind: Optional[str] = None, urls: Optional[list
     goal = str(goal or "").strip(" .?!")
     if not goal:
         return False, "What should I do?"
-    if kind != "research" and paint_request(goal):
+    from nikki.agent import followup
+
+    if kind not in ("research", "apps") and paint_request(goal):
         kind = "nuace"
+    if kind == "nuace" and followup.ready():
+        from nikki.agent.nuace import Blocked
+        from nikki.agent.skills.paint import understand
+
+        try:
+            understand(goal)
+        except Blocked:
+            kind = "apps"
+    if kind is None and not urls and _goal_domain(goal) in ("general", "chat") and followup.names_open_app(goal):
+        kind = "apps"
     ok_perm, focus_perm, refusal = _check_permission(goal, kind)
     if not ok_perm:
         _open_hub(state, "permissions", focus_perm)
         return False, refusal
-    if kind not in ("research", "nuace") and not urls:
+    if kind not in ("research", "nuace", "apps") and not urls:
         native_result = _try_native_task(state, goal, kind)
         if native_result is not None:
             return native_result
@@ -560,14 +572,14 @@ def start(state: Any, goal: str, kind: Optional[str] = None, urls: Optional[list
     runner = _runner()
     if runner.active:
         return False, f"I'm already working on '{runner.goal}'. Say 'stop the task' first if you want me to switch."
-    domain = "apps" if kind in ("nuace", "desktop") else _goal_domain(goal)
+    domain = "apps" if kind in ("nuace", "desktop", "apps") else _goal_domain(goal)
     from nikki.agent import open_browser
 
     if (kind == "research" or domain == "web") and not open_browser.active():
         return False, "I can only do web tasks on Windows for now."
     if kind == "desktop":
         kind = "interactive"
-    if kind in ("research", "interactive", "nuace"):
+    if kind in ("research", "interactive", "nuace", "apps"):
         pass
     elif domain in ("files", "apps"):
         kind = "interactive"
@@ -586,6 +598,8 @@ def start(state: Any, goal: str, kind: Optional[str] = None, urls: Optional[list
     _publish(state, "screen_visibility_changed", live=True, source=vis_source, detail=vis_detail)
     if kind == "nuace":
         return True, "I'll check Paint and work on your request."
+    if kind == "apps":
+        return True, "On it."
     if kind == "research":
         return True, "On it. I'll look that up in your browser and tell you what I find."
     if domain == "files":

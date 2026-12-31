@@ -1,0 +1,3771 @@
+{
+  "version": 1,
+  "os": "Windows",
+  "version_os": "10.0.26300",
+  "driver": "rust",
+  "events": [
+    {
+      "observation": {
+        "application": "other",
+        "window_rect": null,
+        "displays": [],
+        "ui_tree": [],
+        "ocr_boxes": 0,
+        "detections": 0,
+        "is_modal": false,
+        "modal_kind": "none",
+        "screenshot_ref": null,
+        "image_size": null
+      },
+      "action": "app_open",
+      "subtask": "open",
+      "expected": "Paint launched",
+      "interpretation": null,
+      "dispatched": true,
+      "actual": {
+        "application": "other",
+        "window_rect": [
+          191,
+          107,
+          1727,
+          971
+        ],
+        "displays": [
+          {
+            "device": "\\\\.\\DISPLAY1",
+            "dpi_x": 120,
+            "dpi_y": 120,
+            "index": 0,
+            "is_primary": true,
+            "logical_rect": [
+              0.0,
+              0.0,
+              1536.0,
+              864.0
+            ],
+            "native_rect": [
+              0,
+              0,
+              1920,
+              1080
+            ],
+            "scale": 1.25,
+            "work_rect": [
+              0,
+              0,
+              1920,
+              1080
+            ]
+          }
+        ],
+        "ui_tree": [
+          {
+            "type": "Win",
+            "bounds": [
+              191,
+              107,
+              1727,
+              971
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Pane",
+            "bounds": [
+              200,
+              145,
+              1718,
+              962
+            ],
+            "enabled": true
+          },
+          {
+            "type": "MenuItem",
+            "bounds": [
+              205,
+              150,
+              257,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "MenuItem",
+            "bounds": [
+              267,
+              150,
+              322,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "MenuItem",
+            "bounds": [
+              332,
+              150,
+              394,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              410,
+              150,
+              450,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              466,
+              150,
+              506,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              522,
+              150,
+              562,
+              190
+            ],
+            "enabled": false
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              572,
+              150,
+              612,
+              190
+            ],
+            "enabled": false
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1588,
+              150,
+              1628,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1633,
+              150,
+              1673,
+              190
+            ],
+            "enabled": false
+          },
+          {
+            "type": "Ctrl",
+            "bounds": [
+              1641,
+              158,
+              1666,
+              183
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1673,
+              150,
+              1713,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Pane",
+            "bounds": [
+              200,
+              196,
+              1686,
+              332
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              200,
+              201,
+              293,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "RadioButton",
+            "bounds": [
+              221,
+              218,
+              271,
+              285
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              293,
+              201,
+              491,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              308,
+              257,
+              348,
+              297
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              358,
+              257,
+              425,
+              297
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              435,
+              232,
+              475,
+              272
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              491,
+              201,
+              662,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              506,
+              257,
+              546,
+              297
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              556,
+              257,
+              596,
+              297
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              606,
+              257,
+              646,
+              297
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              662,
+              201,
+              746,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "RadioButton",
+            "bounds": [
+              679,
+              218,
+              729,
+              285
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              746,
+              201,
+              1052,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "List",
+            "bounds": [
+              756,
+              202,
+              918,
+              302
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              762,
+              209,
+              790,
+              237
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              763,
+              210,
+              788,
+              235
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              790,
+              209,
+              818,
+              237
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              791,
+              210,
+              816,
+              235
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              818,
+              209,
+              846,
+              237
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              819,
+              210,
+              844,
+              235
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              846,
+              209,
+              874,
+              237
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              847,
+              210,
+              872,
+              234
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              874,
+              209,
+              902,
+              237
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              875,
+              210,
+              900,
+              234
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              762,
+              237,
+              790,
+              264
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              763,
+              238,
+              788,
+              263
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              790,
+              237,
+              818,
+              264
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              791,
+              238,
+              816,
+              263
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              818,
+              237,
+              846,
+              264
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              819,
+              238,
+              844,
+              263
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              846,
+              237,
+              874,
+              264
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              847,
+              238,
+              872,
+              263
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              874,
+              237,
+              902,
+              264
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              875,
+              238,
+              900,
+              263
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              762,
+              265,
+              790,
+              293
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              763,
+              266,
+              788,
+              291
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              790,
+              265,
+              818,
+              293
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              791,
+              266,
+              816,
+              291
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              818,
+              265,
+              846,
+              293
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              819,
+              266,
+              844,
+              291
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              846,
+              265,
+              874,
+              293
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              847,
+              266,
+              872,
+              291
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              874,
+              265,
+              902,
+              293
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              875,
+              266,
+              900,
+              291
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              923,
+              257,
+              990,
+              297
+            ],
+            "enabled": false
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              990,
+              222,
+              1036,
+              283
+            ],
+            "enabled": false
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              1064,
+              205,
+              1476,
+              322
+            ],
+            "enabled": true
+          },
+          {
+            "type": "RadioButton",
+            "bounds": [
+              1064,
+              253,
+              1109,
+              298
+            ],
+            "enabled": true
+          },
+          {
+            "type": "List",
+            "bounds": [
+              1117,
+              206,
+              1417,
+              297
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1117,
+              236,
+              1147,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1147,
+              236,
+              1177,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1177,
+              236,
+              1207,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1207,
+              236,
+              1237,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1237,
+              236,
+              1267,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1267,
+              236,
+              1297,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1297,
+              236,
+              1327,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1327,
+              236,
+              1357,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1357,
+              236,
+              1387,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1387,
+              236,
+              1417,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1427,
+              227,
+              1477,
+              277
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              1492,
+              201,
+              1573,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1512,
+              223,
+              1554,
+              280
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              1573,
+              201,
+              1654,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1589,
+              227,
+              1639,
+              277
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1686,
+              300,
+              1713,
+              326
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Pane",
+            "bounds": [
+              200,
+              333,
+              1718,
+              915
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              382,
+              365,
+              1534,
+              915
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Scrollbar",
+            "bounds": [
+              1703,
+              333,
+              1718,
+              915
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1703,
+              333,
+              1718,
+              348
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1703,
+              798,
+              1718,
+              899
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1703,
+              900,
+              1718,
+              915
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Slider",
+            "bounds": [
+              220,
+              450,
+              261,
+              832
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Slider",
+            "bounds": [
+              280,
+              448,
+              321,
+              832
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Text",
+            "bounds": [
+              570,
+              929,
+              685,
+              949
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1278,
+              923,
+              1325,
+              955
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ComboBox",
+            "bounds": [
+              1330,
+              916,
+              1455,
+              962
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1460,
+              926,
+              1500,
+              951
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Slider",
+            "bounds": [
+              1505,
+              919,
+              1668,
+              960
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1673,
+              926,
+              1713,
+              951
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Ctrl",
+            "bounds": [
+              220,
+              110,
+              1718,
+              145
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Menubar",
+            "bounds": [
+              200,
+              116,
+              228,
+              144
+            ],
+            "enabled": true
+          },
+          {
+            "type": "MenuItem",
+            "bounds": [
+              200,
+              116,
+              228,
+              144
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1540,
+              108,
+              1600,
+              145
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1600,
+              108,
+              1659,
+              145
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1659,
+              108,
+              1719,
+              145
+            ],
+            "enabled": true
+          }
+        ],
+        "ocr_boxes": 0,
+        "detections": 0,
+        "is_modal": false,
+        "modal_kind": "none",
+        "screenshot_ref": null,
+        "image_size": [
+          1280,
+          720
+        ]
+      },
+      "decision": "SUCCESS",
+      "verdict": "verified"
+    },
+    {
+      "observation": {
+        "application": "other",
+        "window_rect": [
+          191,
+          107,
+          1727,
+          971
+        ],
+        "displays": [
+          {
+            "device": "\\\\.\\DISPLAY1",
+            "dpi_x": 120,
+            "dpi_y": 120,
+            "index": 0,
+            "is_primary": true,
+            "logical_rect": [
+              0.0,
+              0.0,
+              1536.0,
+              864.0
+            ],
+            "native_rect": [
+              0,
+              0,
+              1920,
+              1080
+            ],
+            "scale": 1.25,
+            "work_rect": [
+              0,
+              0,
+              1920,
+              1080
+            ]
+          }
+        ],
+        "ui_tree": [
+          {
+            "type": "Win",
+            "bounds": [
+              191,
+              107,
+              1727,
+              971
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Pane",
+            "bounds": [
+              200,
+              145,
+              1718,
+              962
+            ],
+            "enabled": true
+          },
+          {
+            "type": "MenuItem",
+            "bounds": [
+              205,
+              150,
+              257,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "MenuItem",
+            "bounds": [
+              267,
+              150,
+              322,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "MenuItem",
+            "bounds": [
+              332,
+              150,
+              394,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              410,
+              150,
+              450,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              466,
+              150,
+              506,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              522,
+              150,
+              562,
+              190
+            ],
+            "enabled": false
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              572,
+              150,
+              612,
+              190
+            ],
+            "enabled": false
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1588,
+              150,
+              1628,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1633,
+              150,
+              1673,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1673,
+              150,
+              1713,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Pane",
+            "bounds": [
+              200,
+              196,
+              1686,
+              332
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              200,
+              201,
+              293,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "RadioButton",
+            "bounds": [
+              221,
+              218,
+              271,
+              285
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              293,
+              201,
+              491,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              308,
+              207,
+              348,
+              247
+            ],
+            "enabled": false
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              308,
+              257,
+              348,
+              297
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              358,
+              207,
+              425,
+              247
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              358,
+              257,
+              425,
+              297
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              435,
+              232,
+              475,
+              272
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              491,
+              201,
+              662,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              506,
+              207,
+              546,
+              247
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              556,
+              207,
+              596,
+              247
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              606,
+              207,
+              646,
+              247
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              506,
+              257,
+              546,
+              297
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              556,
+              257,
+              596,
+              297
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              606,
+              257,
+              646,
+              297
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              662,
+              201,
+              746,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "RadioButton",
+            "bounds": [
+              679,
+              218,
+              729,
+              285
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              746,
+              201,
+              1052,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "List",
+            "bounds": [
+              756,
+              202,
+              918,
+              302
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              762,
+              208,
+              790,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              763,
+              209,
+              788,
+              234
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              790,
+              208,
+              818,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              791,
+              209,
+              816,
+              234
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              818,
+              208,
+              846,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              819,
+              209,
+              844,
+              234
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              846,
+              208,
+              874,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              847,
+              209,
+              872,
+              234
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              874,
+              208,
+              902,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              875,
+              209,
+              900,
+              234
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              762,
+              236,
+              790,
+              264
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              763,
+              237,
+              788,
+              261
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              790,
+              236,
+              818,
+              264
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              791,
+              237,
+              816,
+              261
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              818,
+              236,
+              846,
+              264
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              819,
+              237,
+              844,
+              261
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              846,
+              236,
+              874,
+              264
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              847,
+              237,
+              872,
+              261
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              874,
+              236,
+              902,
+              264
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              875,
+              237,
+              900,
+              261
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              762,
+              264,
+              790,
+              292
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              763,
+              265,
+              788,
+              290
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              790,
+              264,
+              818,
+              292
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              791,
+              265,
+              816,
+              290
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              818,
+              264,
+              846,
+              292
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              819,
+              265,
+              844,
+              290
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              846,
+              264,
+              874,
+              292
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              847,
+              265,
+              872,
+              290
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              874,
+              264,
+              902,
+              292
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              875,
+              265,
+              900,
+              290
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              762,
+              292,
+              790,
+              301
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              763,
+              293,
+              788,
+              300
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              790,
+              292,
+              818,
+              301
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              791,
+              293,
+              816,
+              300
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              818,
+              292,
+              846,
+              301
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              819,
+              293,
+              844,
+              300
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              846,
+              292,
+              874,
+              301
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              847,
+              293,
+              872,
+              300
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              874,
+              292,
+              902,
+              301
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              875,
+              293,
+              900,
+              300
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              923,
+              207,
+              990,
+              247
+            ],
+            "enabled": false
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              923,
+              257,
+              990,
+              297
+            ],
+            "enabled": false
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              990,
+              222,
+              1036,
+              283
+            ],
+            "enabled": false
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              1064,
+              205,
+              1476,
+              322
+            ],
+            "enabled": true
+          },
+          {
+            "type": "RadioButton",
+            "bounds": [
+              1064,
+              205,
+              1109,
+              250
+            ],
+            "enabled": true
+          },
+          {
+            "type": "RadioButton",
+            "bounds": [
+              1064,
+              253,
+              1109,
+              298
+            ],
+            "enabled": true
+          },
+          {
+            "type": "List",
+            "bounds": [
+              1117,
+              206,
+              1417,
+              297
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1117,
+              206,
+              1147,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1147,
+              206,
+              1177,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1177,
+              206,
+              1207,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1207,
+              206,
+              1237,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1237,
+              206,
+              1267,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1267,
+              206,
+              1297,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1297,
+              206,
+              1327,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1327,
+              206,
+              1357,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1357,
+              206,
+              1387,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1387,
+              206,
+              1417,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1117,
+              236,
+              1147,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1147,
+              236,
+              1177,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1177,
+              236,
+              1207,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1207,
+              236,
+              1237,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1237,
+              236,
+              1267,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1267,
+              236,
+              1297,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1297,
+              236,
+              1327,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1327,
+              236,
+              1357,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1357,
+              236,
+              1387,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1387,
+              236,
+              1417,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1427,
+              227,
+              1477,
+              277
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              1492,
+              201,
+              1573,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1512,
+              223,
+              1554,
+              280
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              1573,
+              201,
+              1654,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1589,
+              227,
+              1639,
+              277
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1686,
+              300,
+              1713,
+              326
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Pane",
+            "bounds": [
+              200,
+              333,
+              1718,
+              915
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              382,
+              365,
+              1534,
+              915
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Scrollbar",
+            "bounds": [
+              1703,
+              333,
+              1718,
+              915
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1703,
+              333,
+              1718,
+              348
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1703,
+              798,
+              1718,
+              899
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1703,
+              900,
+              1718,
+              915
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Slider",
+            "bounds": [
+              220,
+              450,
+              261,
+              832
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Slider",
+            "bounds": [
+              280,
+              448,
+              321,
+              832
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Text",
+            "bounds": [
+              570,
+              929,
+              685,
+              949
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1278,
+              923,
+              1325,
+              955
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ComboBox",
+            "bounds": [
+              1330,
+              916,
+              1455,
+              962
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1460,
+              926,
+              1500,
+              951
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Slider",
+            "bounds": [
+              1505,
+              919,
+              1668,
+              960
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1673,
+              926,
+              1713,
+              951
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Ctrl",
+            "bounds": [
+              220,
+              110,
+              1718,
+              145
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Menubar",
+            "bounds": [
+              200,
+              116,
+              228,
+              144
+            ],
+            "enabled": true
+          },
+          {
+            "type": "MenuItem",
+            "bounds": [
+              200,
+              116,
+              228,
+              144
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1540,
+              108,
+              1600,
+              145
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1600,
+              108,
+              1659,
+              145
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1659,
+              108,
+              1719,
+              145
+            ],
+            "enabled": true
+          }
+        ],
+        "ocr_boxes": 0,
+        "detections": 0,
+        "is_modal": false,
+        "modal_kind": "none",
+        "screenshot_ref": null,
+        "image_size": [
+          1280,
+          720
+        ]
+      },
+      "action": "app_click",
+      "subtask": "draw",
+      "expected": "Oval selected",
+      "interpretation": null,
+      "dispatched": true,
+      "actual": {
+        "application": "other",
+        "window_rect": [
+          191,
+          107,
+          1727,
+          971
+        ],
+        "displays": [
+          {
+            "device": "\\\\.\\DISPLAY1",
+            "dpi_x": 120,
+            "dpi_y": 120,
+            "index": 0,
+            "is_primary": true,
+            "logical_rect": [
+              0.0,
+              0.0,
+              1536.0,
+              864.0
+            ],
+            "native_rect": [
+              0,
+              0,
+              1920,
+              1080
+            ],
+            "scale": 1.25,
+            "work_rect": [
+              0,
+              0,
+              1920,
+              1080
+            ]
+          }
+        ],
+        "ui_tree": [
+          {
+            "type": "Win",
+            "bounds": [
+              191,
+              107,
+              1727,
+              971
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Pane",
+            "bounds": [
+              799,
+              152,
+              865,
+              204
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Ctrl",
+            "bounds": [
+              804,
+              154,
+              860,
+              194
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Text",
+            "bounds": [
+              816,
+              163,
+              847,
+              183
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Pane",
+            "bounds": [
+              200,
+              145,
+              1718,
+              962
+            ],
+            "enabled": true
+          },
+          {
+            "type": "MenuItem",
+            "bounds": [
+              205,
+              150,
+              257,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "MenuItem",
+            "bounds": [
+              267,
+              150,
+              322,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "MenuItem",
+            "bounds": [
+              332,
+              150,
+              394,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              410,
+              150,
+              450,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              466,
+              150,
+              506,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              522,
+              150,
+              562,
+              190
+            ],
+            "enabled": false
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              572,
+              150,
+              612,
+              190
+            ],
+            "enabled": false
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1588,
+              150,
+              1628,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1633,
+              150,
+              1673,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1673,
+              150,
+              1713,
+              190
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Pane",
+            "bounds": [
+              200,
+              196,
+              1686,
+              332
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              200,
+              201,
+              293,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "RadioButton",
+            "bounds": [
+              221,
+              218,
+              271,
+              285
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              293,
+              201,
+              491,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              308,
+              207,
+              348,
+              247
+            ],
+            "enabled": false
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              308,
+              257,
+              348,
+              297
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              358,
+              207,
+              425,
+              247
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              358,
+              257,
+              425,
+              297
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              435,
+              232,
+              475,
+              272
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              491,
+              201,
+              662,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              506,
+              207,
+              546,
+              247
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              556,
+              207,
+              596,
+              247
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              606,
+              207,
+              646,
+              247
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              506,
+              257,
+              546,
+              297
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              556,
+              257,
+              596,
+              297
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              606,
+              257,
+              646,
+              297
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              662,
+              201,
+              746,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "RadioButton",
+            "bounds": [
+              679,
+              218,
+              729,
+              285
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              746,
+              201,
+              1052,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "List",
+            "bounds": [
+              756,
+              202,
+              918,
+              302
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              762,
+              208,
+              790,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              763,
+              209,
+              788,
+              234
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              790,
+              208,
+              818,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              791,
+              209,
+              816,
+              234
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              818,
+              208,
+              846,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              819,
+              209,
+              844,
+              234
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              846,
+              208,
+              874,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              847,
+              209,
+              872,
+              234
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              874,
+              208,
+              902,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              875,
+              209,
+              900,
+              234
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              762,
+              236,
+              790,
+              264
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              763,
+              237,
+              788,
+              261
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              790,
+              236,
+              818,
+              264
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              791,
+              237,
+              816,
+              261
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              818,
+              236,
+              846,
+              264
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              819,
+              237,
+              844,
+              261
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              846,
+              236,
+              874,
+              264
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              847,
+              237,
+              872,
+              261
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              874,
+              236,
+              902,
+              264
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              875,
+              237,
+              900,
+              261
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              762,
+              264,
+              790,
+              292
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              763,
+              265,
+              788,
+              290
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              790,
+              264,
+              818,
+              292
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              791,
+              265,
+              816,
+              290
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              818,
+              264,
+              846,
+              292
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              819,
+              265,
+              844,
+              290
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              846,
+              264,
+              874,
+              292
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              847,
+              265,
+              872,
+              290
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              874,
+              264,
+              902,
+              292
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              875,
+              265,
+              900,
+              290
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              762,
+              292,
+              790,
+              301
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              763,
+              293,
+              788,
+              300
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              790,
+              292,
+              818,
+              301
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              791,
+              293,
+              816,
+              300
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              818,
+              292,
+              846,
+              301
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              819,
+              293,
+              844,
+              300
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              846,
+              292,
+              874,
+              301
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              847,
+              293,
+              872,
+              300
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              874,
+              292,
+              902,
+              301
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              875,
+              293,
+              900,
+              300
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              923,
+              207,
+              990,
+              247
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              923,
+              257,
+              990,
+              297
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              990,
+              222,
+              1036,
+              283
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              1064,
+              205,
+              1476,
+              322
+            ],
+            "enabled": true
+          },
+          {
+            "type": "RadioButton",
+            "bounds": [
+              1064,
+              205,
+              1109,
+              250
+            ],
+            "enabled": true
+          },
+          {
+            "type": "RadioButton",
+            "bounds": [
+              1064,
+              253,
+              1109,
+              298
+            ],
+            "enabled": true
+          },
+          {
+            "type": "List",
+            "bounds": [
+              1117,
+              206,
+              1417,
+              297
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1117,
+              206,
+              1147,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1147,
+              206,
+              1177,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1177,
+              206,
+              1207,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1207,
+              206,
+              1237,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1237,
+              206,
+              1267,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1267,
+              206,
+              1297,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1297,
+              206,
+              1327,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1327,
+              206,
+              1357,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1357,
+              206,
+              1387,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1387,
+              206,
+              1417,
+              236
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1117,
+              236,
+              1147,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1147,
+              236,
+              1177,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1177,
+              236,
+              1207,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1207,
+              236,
+              1237,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1237,
+              236,
+              1267,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1267,
+              236,
+              1297,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1297,
+              236,
+              1327,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1327,
+              236,
+              1357,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1357,
+              236,
+              1387,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ListItem",
+            "bounds": [
+              1387,
+              236,
+              1417,
+              266
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1427,
+              227,
+              1477,
+              277
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              1492,
+              201,
+              1573,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1512,
+              223,
+              1554,
+              280
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              1573,
+              201,
+              1654,
+              327
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1589,
+              227,
+              1639,
+              277
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1686,
+              300,
+              1713,
+              326
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Pane",
+            "bounds": [
+              200,
+              333,
+              1718,
+              915
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Group",
+            "bounds": [
+              382,
+              365,
+              1534,
+              915
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Scrollbar",
+            "bounds": [
+              1703,
+              333,
+              1718,
+              915
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1703,
+              333,
+              1718,
+              348
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1703,
+              798,
+              1718,
+              899
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1703,
+              900,
+              1718,
+              915
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Text",
+            "bounds": [
+              570,
+              929,
+              685,
+              949
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1278,
+              923,
+              1325,
+              955
+            ],
+            "enabled": true
+          },
+          {
+            "type": "ComboBox",
+            "bounds": [
+              1330,
+              916,
+              1455,
+              962
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1460,
+              926,
+              1500,
+              951
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Slider",
+            "bounds": [
+              1505,
+              919,
+              1668,
+              960
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1673,
+              926,
+              1713,
+              951
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Ctrl",
+            "bounds": [
+              220,
+              110,
+              1718,
+              145
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Menubar",
+            "bounds": [
+              200,
+              116,
+              228,
+              144
+            ],
+            "enabled": true
+          },
+          {
+            "type": "MenuItem",
+            "bounds": [
+              200,
+              116,
+              228,
+              144
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1540,
+              108,
+              1600,
+              145
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1600,
+              108,
+              1659,
+              145
+            ],
+            "enabled": true
+          },
+          {
+            "type": "Button",
+            "bounds": [
+              1659,
+              108,
+              1719,
+              145
+            ],
+            "enabled": true
+          }
+        ],
+        "ocr_boxes": 0,
+        "detections": 0,
+        "is_modal": false,
+        "modal_kind": "none",
+        "screenshot_ref": null,
+        "image_size": [
+          1280,
+          720
+        ]
+      },
+      "verdict": "uncertain"
+    },
+    {
+      "decision": "UNEXPECTED_STATE",
+      "reason": "Paint's primary colour is not selected.",
+      "recovery": "observe again"
+    },
+    {
+      "decision": "UNEXPECTED_STATE",
+      "reason": "Paint's primary colour is not selected.",
+      "recovery": "observe again"
+    },
+    {
+      "decision": "UNEXPECTED_STATE",
+      "reason": "Paint's primary colour is not selected.",
+      "recovery": "observe again"
+    }
+  ],
+  "phases": [
+    "TASK_UNDERSTANDING",
+    "PLANNING",
+    "OBSERVING",
+    "REASONING",
+    "ACTION_SELECTION",
+    "POLICY_CHECK",
+    "EXECUTING",
+    "OBSERVING",
+    "VERIFYING",
+    "OBSERVING",
+    "REASONING",
+    "ACTION_SELECTION",
+    "POLICY_CHECK",
+    "EXECUTING",
+    "OBSERVING",
+    "VERIFYING",
+    "RECOVERING",
+    "OBSERVING",
+    "VERIFYING",
+    "RECOVERING",
+    "OBSERVING",
+    "VERIFYING",
+    "RECOVERING",
+    "OBSERVING",
+    "VERIFYING",
+    "RECOVERING",
+    "BLOCKED"
+  ],
+  "recoveries": 3,
+  "recovered": 0,
+  "observation_s": 2.655000000000655,
+  "inference_s": 0.0,
+  "incorrect_clicks": null,
+  "unnecessary_actions": null,
+  "perf": {
+    "obs_ms": 2655.0,
+    "capture_ms": 134.0,
+    "uia_ms": 1576.09,
+    "act_ms": 2251.0,
+    "llm_ms": 0.0,
+    "verify_ms": 0.0,
+    "n_obs": 9,
+    "n_shots": 7,
+    "n_llm_calls": 0
+  },
+  "task": "draw circle",
+  "graph": [
+    {
+      "id": "open",
+      "depends_on": [],
+      "requires": "At most one untitled Paint window",
+      "expected": "Active blank Paint window visible",
+      "estimate": 1
+    },
+    {
+      "id": "draw",
+      "depends_on": [
+        "open"
+      ],
+      "requires": "Blank canvas",
+      "expected": "Use Oval to draw circle",
+      "estimate": 3
+    }
+  ],
+  "outcome": "BLOCKED",
+  "verdict": "uncertain",
+  "actions": 2,
+  "success": 0,
+  "step_success_rate": 0.5,
+  "recovery_success_rate": 0.0,
+  "verified_steps": 1,
+  "elapsed_s": 6.140999999999622,
+  "cpu_s": 0.140625,
+  "rss_bytes": 66097152
+}

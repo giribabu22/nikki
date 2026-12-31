@@ -38,7 +38,7 @@ from nikki.agent import policy_file
 from nikki.agent import search as web_search
 from nikki.ui.ui_material import M
 
-VERDICT_BADGE = {"verified": "✅ checked", "uncertain": "❔ not confirmed", "failed": "❌ failed", None: ""}
+VERDICT_BADGE = {"verified": "✅ checked", "uncertain": "❔ not confirmed", "failed": "❌ failed", "asked": "💬 asked you", None: ""}
 STEP_MARK = {"verified": "✓", "uncertain": "?", "failed": "✗", None: "•"}
 STATUS_TEXT = {
     None: "Ready for a task",
@@ -569,10 +569,14 @@ class AgentTasksPage(QWidget):
         self.history_detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
         hist_layout.addWidget(self.history_detail)
         undo_row = QHBoxLayout()
+        self.resume_past_btn = QPushButton("▶ Resume selected task")
+        self.resume_past_btn.setEnabled(False)
+        self.resume_past_btn.clicked.connect(self._resume_selected_task)
         self.undo_file_btn = QPushButton("↩ Undo last file change")
         self.undo_file_btn.clicked.connect(self._undo_last_file)
         self.undo_label = QLabel("")
         self.undo_label.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        undo_row.addWidget(self.resume_past_btn)
         undo_row.addWidget(self.undo_file_btn)
         undo_row.addWidget(self.undo_label, 1)
         hist_layout.addLayout(undo_row)
@@ -819,8 +823,8 @@ class AgentTasksPage(QWidget):
         self.steer_edit.setVisible(advanced)
         self.steer_btn.setVisible(advanced)
         self.back_btn.setVisible(advanced)
-        self.pause_btn.setVisible(advanced)
-        self.resume_btn.setVisible(advanced)
+        self.pause_btn.setVisible(True)
+        self.resume_btn.setVisible(True)
         self.take_btn.setVisible(advanced)
         self.queue_label.setVisible(advanced)
         self.clear_queue_btn.setVisible(advanced)
@@ -874,8 +878,19 @@ class AgentTasksPage(QWidget):
         if not ok:
             runner = self._runner_getter()
             if runner is not None and getattr(runner, "active", False) and getattr(runner, "task_type", "") == "research":
-                if hasattr(runner, "_steer"):
-                    runner._steer.append(text[:200])
+                if callable(getattr(runner, "steer", None)):
+                    runner.steer(text[:200])
+                elif hasattr(runner, "_steer"):
+                    lock = getattr(runner, "_lock", None)
+                    if lock is not None:
+                        with lock:
+                            runner._steer.append(text[:200])
+                            if hasattr(runner, "_steer_redirect"):
+                                runner._steer_redirect.append(False)
+                    else:
+                        runner._steer.append(text[:200])
+                        if hasattr(runner, "_steer_redirect"):
+                            runner._steer_redirect.append(False)
                 notes = getattr(runner, "steer_notes", None)
                 if isinstance(notes, list):
                     notes.append(text[:200])
@@ -1269,8 +1284,29 @@ class AgentTasksPage(QWidget):
                     mark = "👍" if dec == "approved" else ("✋" if dec == "rejected" else "•")
                     lines.append(f"  {mark} {ap.get('summary') or ''} ({dec})")
             self.history_detail.setText("\n".join(lines))
+            self.resume_past_btn.setEnabled(str(r.get("status") or "") in ("interrupted", "recoverable"))
         else:
             self.history_detail.setText("")
+            self.resume_past_btn.setEnabled(False)
+
+    def _resume_selected_task(self) -> None:
+        row = self.history_list.currentRow()
+        if not (0 <= row < len(self._history_rows)):
+            return
+        task = self._history_rows[row]
+        task_id = str(task.get("id") or "")
+        if not task_id:
+            return
+        from PySide6.QtWidgets import QMessageBox
+
+        state = self._state()
+        ok, msg = self._control.resume_task(task_id, state, confirmed=False)
+        if not ok and "safe" in msg.lower():
+            answer = QMessageBox.question(self, "Resume interrupted task?", msg)
+            if answer == QMessageBox.Yes:
+                ok, msg = self._control.resume_task(task_id, state, confirmed=True)
+        self.action_label.setText(msg)
+        self.refresh()
 
     def load_policy(self) -> None:
         pol = policy_file.load(self._policy_path)

@@ -417,8 +417,8 @@ impl TabDiscoveryEngine {
             })?;
 
         ready_rx
-            .recv()
-            .map_err(|_| anyhow!("Tab discovery worker failed during startup"))??;
+            .recv_timeout(Duration::from_millis(2500))
+            .map_err(|_| anyhow!("Tab discovery worker failed or timed out during startup"))??;
         Ok(Self { tx })
     }
 
@@ -487,6 +487,10 @@ mod win {
         CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
         COINIT_MULTITHREADED,
     };
+    use windows::Win32::System::Ole::{
+        SafeArrayAccessData, SafeArrayDestroy, SafeArrayGetLBound, SafeArrayGetUBound,
+        SafeArrayUnaccessData,
+    };
     use windows::Win32::UI::Accessibility::{
         CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationCondition,
         IUIAutomationElement, IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern,
@@ -522,20 +526,28 @@ mod win {
     }
 
     fn runtime_id_of(elem: &IUIAutomationElement) -> Vec<i32> {
-        unsafe {
-            let Ok(sa) = elem.GetRuntimeId() else {
-                return Vec::new();
-            };
-            if sa.is_null() {
-                return Vec::new();
-            }
-            let raw_ptr = (*sa).pvData as *const i32;
-            let count = (*sa).rgsabound[0].cElements as usize;
-            if raw_ptr.is_null() || count == 0 || count > 32 {
-                return Vec::new();
-            }
-            std::slice::from_raw_parts(raw_ptr, count).to_vec()
+        let Ok(sa) = (unsafe { elem.GetRuntimeId() }) else {
+            return Vec::new();
+        };
+        if sa.is_null() {
+            return Vec::new();
         }
+        let mut out = Vec::new();
+        unsafe {
+            if let (Ok(lb), Ok(ub)) = (SafeArrayGetLBound(sa, 1), SafeArrayGetUBound(sa, 1))
+                && ub >= lb
+            {
+                let count = (ub - lb + 1).min(32) as usize;
+                let mut ptr: *mut std::ffi::c_void = std::ptr::null_mut();
+                if SafeArrayAccessData(sa, &mut ptr).is_ok() && !ptr.is_null() {
+                    let slice = std::slice::from_raw_parts(ptr as *const i32, count);
+                    out.extend_from_slice(slice);
+                    let _ = SafeArrayUnaccessData(sa);
+                }
+            }
+            let _ = SafeArrayDestroy(sa);
+        }
+        out
     }
 
     fn cached_bool(

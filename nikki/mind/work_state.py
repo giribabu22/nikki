@@ -498,6 +498,15 @@ def accept_unconfirmed(store: Any, task_id: str) -> Optional[WorkState]:
     ws = load(store, task_id)
     if ws is None or ws.status != "interrupted":
         return ws
+    if hasattr(store, "events") and hasattr(store, "review_event"):
+        from nikki.agent.store import DESKTOP_EFFECTS
+
+        for event in store.events(task_id) or ():
+            if (
+                str(event.get("tool_name") or "") in DESKTOP_EFFECTS
+                and str(event.get("status") or "") in UNCONFIRMED_EVENTS
+            ):
+                store.review_event(str(event.get("id") or ""), "user confirmed safe to resume")
     return transition(store, task_id, "recoverable", "you confirmed it is safe to go on")
 
 

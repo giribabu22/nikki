@@ -112,6 +112,7 @@ class AppSession:
     process: str = ""
     hwnd: int = 0
     pid: int = 0
+    process_created_at: float = 0.0
     title: str = ""
     last_task: str = ""
     last_action: str = ""
@@ -138,6 +139,7 @@ class AppSession:
             "process": self.process,
             "hwnd": self.hwnd,
             "pid": self.pid,
+            "process_created_at": self.process_created_at,
             "title": self.title,
             "last_task": self.last_task,
             "last_action": self.last_action,
@@ -148,6 +150,21 @@ class AppSession:
             "opened_at": self.opened_at,
             "updated_at": self.updated_at,
         }
+
+
+def _session_key(app_key: str, hwnd: int = 0) -> str:
+    return f"{app_key}:{int(hwnd)}" if int(hwnd or 0) > 0 else app_key
+
+
+def _process_created_at(pid: int) -> float:
+    if not pid or pid <= 0:
+        return 0.0
+    try:
+        import psutil
+
+        return float(psutil.Process(int(pid)).create_time())
+    except Exception:
+        return 0.0
 
 
 def _default_window_verifier(hwnd: int) -> Optional[dict[str, Any]]:
@@ -250,13 +267,84 @@ def parse_return_request(text: str) -> Optional[dict[str, str]]:
 class SessionTracker:
     """Thread-safe tracker of active/previous applications and task artifacts."""
 
-    def __init__(self, bus_publisher: Optional[Callable[..., Any]] = None) -> None:
+    def __init__(self, bus_publisher: Optional[Callable[..., Any]] = None, store: Any = None) -> None:
         self._lock = threading.RLock()
         self._sessions: dict[str, AppSession] = {}
         self._order: deque[str] = deque(maxlen=_MAX_SESSIONS)
         self._active_key: str = ""
         self._previous_key: str = ""
         self._bus_publisher = bus_publisher
+        self._store: Any = None
+        if store is not None:
+            self.attach_store(store)
+
+    def attach_store(self, store: Any) -> None:
+        """Persist app sessions to SQLite and hydrate surviving windows safely."""
+        with self._lock:
+            self._store = store
+            if not hasattr(store, "list_app_sessions"):
+                return
+            try:
+                rows = store.list_app_sessions(limit=_MAX_SESSIONS)
+            except Exception:
+                return
+            for row in reversed(rows):
+                skey = str(row.get("session_key") or "").strip()
+                app_key = str(row.get("app_key") or "").strip()
+                if not skey or not app_key or skey in self._sessions:
+                    continue
+                hwnd = int(row.get("hwnd") or 0)
+                pid = int(row.get("pid") or 0)
+                saved_ct = float(row.get("process_created_at") or 0.0)
+                status = str(row.get("status") or "background")
+                if status != "closed" and hwnd > 0 and pid > 0 and saved_ct > 0.0:
+                    live_ct = _process_created_at(pid)
+                    if not live_ct or abs(live_ct - saved_ct) > 2.0:
+                        status = "closed"
+                        hwnd = 0
+                        pid = 0
+                sess = AppSession(
+                    app_key=app_key,
+                    display_name=str(row.get("display_name") or app_key.capitalize()),
+                    process=str(row.get("process") or ""),
+                    hwnd=hwnd,
+                    pid=pid,
+                    process_created_at=saved_ct,
+                    title=str(row.get("title") or ""),
+                    last_task=str(row.get("last_task") or ""),
+                    last_action=str(row.get("last_action") or ""),
+                    document_hint=str(row.get("document_hint") or ""),
+                    status=status,
+                    artifacts=dict(row.get("artifacts") or {}),
+                    steps=list(row.get("steps") or ()),
+                    opened_at=float(row.get("opened_at") or 0.0),
+                    updated_at=float(row.get("updated_at") or 0.0),
+                )
+                self._sessions[skey] = sess
+                self._order.append(skey)
+                if status == "active":
+                    self._active_key = skey
+
+    def _persist(self, skey: str, session: AppSession) -> None:
+        store = self._store
+        if store is None or not hasattr(store, "upsert_app_session"):
+            return
+        try:
+            store.upsert_app_session(skey, session.to_dict())
+        except Exception:
+            pass
+
+    def _latest_key_for_app(self, app_key: str) -> str:
+        fallback = ""
+        for skey in reversed(self._order):
+            sess = self._sessions.get(skey)
+            if sess is None or sess.app_key != app_key:
+                continue
+            if sess.status != "closed":
+                return skey
+            if not fallback:
+                fallback = skey
+        return fallback
 
     def set_bus_publisher(self, publisher: Optional[Callable[..., Any]]) -> None:
         with self._lock:
@@ -285,19 +373,28 @@ class SessionTracker:
         document_hint: str = "",
         step: str = "",
     ) -> Optional[AppSession]:
-        key, label = normalize_app(app or process)
-        if not key:
+        app_key, label = normalize_app(app or process)
+        if not app_key:
             return None
+        hwnd_i = int(hwnd or 0)
+        pid_i = int(pid or 0)
+        key = _session_key(app_key, hwnd_i)
         now = time.time()
         with self._lock:
             existing = self._sessions.get(key)
+            if existing is None and hwnd_i == 0:
+                latest_k = self._latest_key_for_app(app_key)
+                if latest_k:
+                    key = latest_k
+                    existing = self._sessions.get(key)
             if existing is None:
                 session = AppSession(
-                    app_key=key,
+                    app_key=app_key,
                     display_name=label,
                     process=str(process or ""),
-                    hwnd=int(hwnd or 0),
-                    pid=int(pid or 0),
+                    hwnd=hwnd_i,
+                    pid=pid_i,
+                    process_created_at=_process_created_at(pid_i),
                     title=str(title or ""),
                     last_task=str(task or ""),
                     last_action=str(action or ""),
@@ -311,10 +408,13 @@ class SessionTracker:
                 session = existing
                 if process:
                     session.process = str(process)
-                if hwnd:
-                    session.hwnd = int(hwnd)
-                if pid:
-                    session.pid = int(pid)
+                if hwnd_i:
+                    session.hwnd = hwnd_i
+                if pid_i:
+                    session.pid = pid_i
+                    ct = _process_created_at(pid_i)
+                    if ct:
+                        session.process_created_at = ct
                 if title:
                     session.title = str(title)
                 if task:
@@ -332,6 +432,7 @@ class SessionTracker:
                 prev = self._sessions.get(self._active_key)
                 if prev is not None and prev.status == "active":
                     prev.status = "background"
+                    self._persist(self._active_key, prev)
                 self._previous_key = self._active_key
             self._active_key = key
 
@@ -344,22 +445,25 @@ class SessionTracker:
                     break
                 self._order.popleft()
                 self._sessions.pop(oldest, None)
+            self._persist(key, session)
             snap = AppSession(**{**session.__dict__, "artifacts": dict(session.artifacts), "steps": list(session.steps)})
         self._emit()
         return snap
 
-    def record_artifact(self, app: str, key: str, value: Any) -> None:
+    def record_artifact(self, app: str, key: str, value: Any, *, hwnd: int = 0) -> None:
         app_key, label = normalize_app(app)
         if not app_key or not key:
             return
         with self._lock:
-            session = self._sessions.get(app_key)
+            skey = _session_key(app_key, hwnd) if hwnd else (self._latest_key_for_app(app_key) or app_key)
+            session = self._sessions.get(skey)
             if session is None:
-                session = AppSession(app_key=app_key, display_name=label, status="background")
-                self._sessions[app_key] = session
-                self._order.append(app_key)
+                session = AppSession(app_key=app_key, display_name=label, hwnd=int(hwnd or 0), status="background")
+                self._sessions[skey] = session
+                self._order.append(skey)
             session.artifacts[str(key)] = value
             session.updated_at = time.time()
+            self._persist(skey, session)
         self._emit()
 
     def mark_closed(self, app: str, *, hwnd: int = 0) -> None:
@@ -368,7 +472,8 @@ class SessionTracker:
             return
         changed = False
         with self._lock:
-            session = self._sessions.get(app_key)
+            skey = _session_key(app_key, hwnd) if hwnd else self._latest_key_for_app(app_key)
+            session = self._sessions.get(skey) if skey else None
             if session is None:
                 return
             if hwnd and session.hwnd and int(hwnd) != session.hwnd:
@@ -377,22 +482,24 @@ class SessionTracker:
             session.hwnd = 0
             session.pid = 0
             session.updated_at = time.time()
-            if self._active_key == app_key:
-                self._active_key = self._previous_key if self._previous_key != app_key else ""
+            if self._active_key == skey:
+                self._active_key = self._previous_key if self._previous_key != skey else ""
                 prev = self._sessions.get(self._active_key)
                 if prev is not None and prev.status == "background":
                     prev.status = "active"
                 self._previous_key = ""
+            self._persist(skey, session)
             changed = True
         if changed:
             self._emit()
 
-    def get(self, app: str) -> Optional[AppSession]:
+    def get(self, app: str, *, hwnd: int = 0) -> Optional[AppSession]:
         app_key, _ = normalize_app(app)
         if not app_key:
             return None
         with self._lock:
-            s = self._sessions.get(app_key)
+            skey = _session_key(app_key, hwnd) if hwnd else self._latest_key_for_app(app_key)
+            s = self._sessions.get(skey) if skey else None
             if s is None:
                 return None
             return AppSession(**{**s.__dict__, "artifacts": dict(s.artifacts), "steps": list(s.steps)})
@@ -518,6 +625,9 @@ class SessionTracker:
                 doc_hint = str(payload["url"])[:120]
         else:
             app = str(payload.get("app") or payload.get("window") or "").strip()
+            if app.isdecimal():
+                live = _default_window_verifier(int(app)) or {}
+                app = str(live.get("process") or "")
             if " - " in app:
                 title = app
                 app = app.rsplit(" - ", 1)[-1].strip()

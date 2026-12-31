@@ -45,7 +45,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_LegacyIAccessiblePatternId, UIA_ListControlTypeId, UIA_ListItemControlTypeId,
     UIA_MenuBarControlTypeId, UIA_MenuControlTypeId, UIA_MenuItemControlTypeId,
     UIA_NamePropertyId, UIA_PaneControlTypeId, UIA_RadioButtonControlTypeId,
-    UIA_ScrollBarControlTypeId, UIA_ScrollPatternId, UIA_SelectionItemIsSelectedPropertyId,
+    UIA_RuntimeIdPropertyId, UIA_ScrollBarControlTypeId, UIA_ScrollPatternId, UIA_SelectionItemIsSelectedPropertyId,
     UIA_SelectionItemPatternId, UIA_SliderControlTypeId, UIA_TabControlTypeId,
     UIA_TabItemControlTypeId, UIA_TableControlTypeId, UIA_TextControlTypeId,
     UIA_TogglePatternId, UIA_ToggleToggleStatePropertyId, UIA_ToolBarControlTypeId,
@@ -1044,6 +1044,7 @@ fn build_cache_request(automation: &IUIAutomation) -> Result<IUIAutomationCacheR
             UIA_NamePropertyId,
             UIA_ControlTypePropertyId,
             UIA_AutomationIdPropertyId,
+            UIA_RuntimeIdPropertyId,
             UIA_BoundingRectanglePropertyId,
             UIA_IsEnabledPropertyId,
             UIA_IsOffscreenPropertyId,
@@ -1303,10 +1304,7 @@ fn cached_string(elem: &IUIAutomationElement, prop_id: windows::Win32::UI::Acces
         .map(|b| b.to_string())
 }
 
-fn read_runtime_id(elem: &IUIAutomationElement) -> Vec<i32> {
-    let Ok(sa) = (unsafe { elem.GetRuntimeId() }) else {
-        return Vec::new();
-    };
+fn read_safearray_i32(sa: *mut windows::Win32::System::Com::SAFEARRAY) -> Vec<i32> {
     if sa.is_null() {
         return Vec::new();
     }
@@ -1323,6 +1321,35 @@ fn read_runtime_id(elem: &IUIAutomationElement) -> Vec<i32> {
                 let _ = SafeArrayUnaccessData(sa);
             }
         }
+    }
+    out
+}
+
+fn read_runtime_id(elem: &IUIAutomationElement) -> Vec<i32> {
+    if let Ok(var) = unsafe { elem.GetCachedPropertyValue(UIA_RuntimeIdPropertyId) } {
+        let sa = unsafe {
+            let inner = &var.as_raw().Anonymous.Anonymous;
+            if inner.vt == (windows::Win32::System::Variant::VT_ARRAY.0 | windows::Win32::System::Variant::VT_I4.0) {
+                inner.Anonymous.parray as *mut windows::Win32::System::Com::SAFEARRAY
+            } else {
+                std::ptr::null_mut()
+            }
+        };
+        if !sa.is_null() {
+            let cached = read_safearray_i32(sa);
+            if !cached.is_empty() {
+                return cached;
+            }
+        }
+    }
+    let Ok(sa) = (unsafe { elem.GetRuntimeId() }) else {
+        return Vec::new();
+    };
+    if sa.is_null() {
+        return Vec::new();
+    }
+    let out = read_safearray_i32(sa);
+    unsafe {
         let _ = SafeArrayDestroy(sa);
     }
     out

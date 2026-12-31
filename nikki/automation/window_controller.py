@@ -122,19 +122,39 @@ def focus_target(target: str) -> Tuple[bool, str]:
         return False, f"I couldn't bring {target} to the front ({exc})."
 
 
+def _active_window_via_rust(action: str, verb_past: str, verb_inf: str) -> Tuple[bool, str]:
+    try:
+        import win32gui
+
+        hwnd = win32gui.GetForegroundWindow()
+    except Exception:
+        hwnd = 0
+    if not hwnd:
+        return False, f"I couldn't {verb_inf} the current window."
+    win = win32_windows.window_info(hwnd)
+    if win is None:
+        return False, f"I couldn't verify the active window to {verb_inf}."
+    blocked = _check_window_allowed(win)
+    if blocked:
+        return False, blocked
+    drv = _rust_driver()
+    try:
+        if action == "close":
+            drv.close_app(str(win.hwnd))
+        else:
+            drv.manage_window(str(win.hwnd), action)
+        return True, f"{verb_past} the active window."
+    except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error(f"automation.window_controller:{action}", exc)
+        return False, f"I couldn't {verb_inf} the current window ({exc})."
+
+
 def maximize_target(target: str = "") -> Tuple[bool, str]:
     """Maximize target application or the active foreground window."""
     target_clean = target.strip().lower()
     if not target_clean or target_clean in ("window", "this window", "current window", "the window", "active window"):
-        try:
-            import win32gui
-            hwnd = win32gui.GetForegroundWindow()
-            if hwnd and win32_windows.maximize_window(hwnd):
-                return True, "Maximized the active window."
-        except Exception as _nikki_exc:
-            from nikki.core.app_log import report_error as _nikki_report_error
-            _nikki_report_error("automation.window_controller:130", _nikki_exc)
-        return False, "I couldn't maximize the current window."
+        return _active_window_via_rust("maximize", "Maximized", "maximize")
 
     drv = _rust_driver()
     wins = win32_windows.find_windows(target_clean)
@@ -156,15 +176,7 @@ def minimize_target(target: str = "") -> Tuple[bool, str]:
     """Minimize target application or the active foreground window."""
     target_clean = target.strip().lower()
     if not target_clean or target_clean in ("window", "this window", "current window", "the window", "active window"):
-        try:
-            import win32gui
-            hwnd = win32gui.GetForegroundWindow()
-            if hwnd and win32_windows.minimize_window(hwnd):
-                return True, "Minimized the active window."
-        except Exception as _nikki_exc:
-            from nikki.core.app_log import report_error as _nikki_report_error
-            _nikki_report_error("automation.window_controller:157", _nikki_exc)
-        return False, "I couldn't minimize the current window."
+        return _active_window_via_rust("minimize", "Minimized", "minimize")
 
     drv = _rust_driver()
     wins = win32_windows.find_windows(target_clean)
@@ -208,15 +220,7 @@ def close_target(target: str = "") -> Tuple[bool, str]:
     """Close target application or the active foreground window."""
     target_clean = target.strip().lower()
     if not target_clean or target_clean in ("window", "this window", "current window", "the window", "active window"):
-        try:
-            import win32gui
-            hwnd = win32gui.GetForegroundWindow()
-            if hwnd and win32_windows.close_window(hwnd):
-                return True, "Closed the active window."
-        except Exception as _nikki_exc:
-            from nikki.core.app_log import report_error as _nikki_report_error
-            _nikki_report_error("automation.window_controller:204", _nikki_exc)
-        return False, "I couldn't close the current window."
+        return _active_window_via_rust("close", "Closed", "close")
 
     drv = _rust_driver()
     wins = win32_windows.find_windows(target_clean)

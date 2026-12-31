@@ -305,11 +305,11 @@ def test_the_v3_migration_keeps_existing_approvals_and_runs_once(tmp_path):
                         " expires_at, created_at) VALUES ('a1', 't1', 'x', 'h', 'Old', 'pending', ?, ?)",
                         (now + 60, now))
     first = AgentStore(database=db, key=b"k" * 32)
-    assert first.schema_version == SCHEMA_VERSION == 3
+    assert first.schema_version == SCHEMA_VERSION == 4
     row = first.get_approval("a1")
     assert row["summary"] == "Old" and row["decision"] == "pending" and row["tier"] is None
     second = AgentStore(database=db, key=b"k" * 32)
-    assert second.schema_version == 3 and second.get_approval("a1")["summary"] == "Old"
+    assert second.schema_version == 4 and second.get_approval("a1")["summary"] == "Old"
     cols = {r[1] for r in db.conn.execute("PRAGMA table_info(action_approvals)")}
     assert {"tier", "outcome", "outcome_at"} <= cols
     assert db.conn.execute("PRAGMA foreign_key_check").fetchall() == []

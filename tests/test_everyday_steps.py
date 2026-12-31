@@ -362,9 +362,17 @@ def test_verify_window_snap_checks_geometry_and_retries(monkeypatch, state, chec
 
 def test_verify_clipboard_write_checks_contents(monkeypatch, state, checks):
     import pyperclip
+    from nikki.agent import drivers
 
     clip = {"val": "old"}
-    monkeypatch.setattr(pyperclip, "paste", lambda: clip["val"])
+
+    class _FakeDriver:
+        def clipboard_read(self):
+            return {"text": clip["val"]}
+
+    monkeypatch.setattr(drivers, "native_selected", lambda: True)
+    monkeypatch.setattr(drivers, "get_driver", lambda: _FakeDriver())
+    monkeypatch.setattr(pyperclip, "paste", lambda: pytest.fail("should use native Rust clipboard_read on Windows"))
 
     # Clipboard updated to expected phrase -> ok
     def copy_ok(st, text, **k):
@@ -379,13 +387,19 @@ def test_verify_clipboard_write_checks_contents(monkeypatch, state, checks):
     assert res_fail.status == "failed"
     assert "clipboard" in res_fail.detail
 
-    # Unreadable clipboard -> unknown
-    def broken_paste():
-        raise pyperclip.PyperclipException("no clipboard")
+    # Unreadable clipboard via Rust driver -> unknown (must not fall back to pyperclip)
+    class _BrokenDriver:
+        def clipboard_read(self):
+            raise RuntimeError("blocked_window")
 
-    monkeypatch.setattr(pyperclip, "paste", broken_paste)
+    monkeypatch.setattr(drivers, "get_driver", lambda: _BrokenDriver())
     status_unk, _ = everyday.verify("CLIPBOARD_WRITE", {}, _result(detail="hello"), state)
     assert status_unk == "unknown"
+
+    # Non-Windows fallback still uses pyperclip
+    monkeypatch.setattr(drivers, "native_selected", lambda: False)
+    monkeypatch.setattr(pyperclip, "paste", lambda: "fallback text")
+    assert everyday._clipboard_text() == "fallback text"
 
 
 def test_verify_terminal_execute_checks_terminal_and_output(monkeypatch, state, checks):

@@ -9,6 +9,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
+from nikki.agent.app_surface import SAME_STATE
 from nikki.agent.schemas import DESKTOP_EFFECTS, ActionClass, AgentAction, TaskStatus, ToolOutcome, Verdict, Verification
 
 _SUCCESS_URL = re.compile(r"(thank|confirm|success|complete|receipt|order-received|submitted|/sent\b|/done\b)", re.IGNORECASE)
@@ -324,10 +325,12 @@ class Verifier:
             evidence = data.get("evidence")
             if action.tool == "app_click" and "desired_state" in action.args:
                 desired = action.args["desired_state"]
-                if (data.get("verified") is not True or not desired or data.get("state") != desired
-                        or data.get("desired_state") != desired):
+                wanted = SAME_STATE.get(str(desired))
+                if (data.get("verified") is not True or not wanted or SAME_STATE.get(str(data.get("state"))) != wanted
+                        or SAME_STATE.get(str(data.get("desired_state"))) != wanted):
                     return Verification(Verdict.UNCERTAIN, "The requested control state wasn't confirmed.")
-                if data.get("before") == desired and data.get("delivered") is False and data.get("changed") is False:
+                if (SAME_STATE.get(str(data.get("before"))) == wanted and data.get("delivered") is not True
+                        and data.get("changed") is False):
                     return Verification(Verdict.VERIFIED, f"Already {desired}. No input needed.")
             if data.get("delivered") is False or data.get("sent") is False:
                 return Verification(Verdict.FAILED, str(evidence or "Input was not delivered."))
@@ -465,6 +468,8 @@ class Verifier:
 
 
 def speech_for(status: str, verdict: Optional[str], reason: str = "") -> str:
+    if verdict == "asked":
+        return reason
     if status == TaskStatus.COMPLETED.value and verdict == Verdict.VERIFIED.value:
         return "That's done and I checked it."
     if status == TaskStatus.COMPLETED.value:

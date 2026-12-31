@@ -379,9 +379,10 @@ def test_f15_clipboard_policy_respects_desktop_needs_approval():
     assert dec_w_strict.allowed and dec_w_strict.needs_approval is True
     assert dec_w_strict.action_class == ActionClass.INPUT
 
-    # None policy fails closed to strict approval.
-    assert classify(AgentAction("windows", "clipboard_read", {}), policy=None).needs_approval is True
-    assert classify(AgentAction("windows", "clipboard_write", {"text": "hi"}), policy=None).needs_approval is True
+    # None policy follows load_policy(); explicit _windows(..., policy=None) fails closed.
+    from nikki.agent import policy as _pol
+    assert _pol._windows(AgentAction("windows", "clipboard_read", {}), None).needs_approval is True
+    assert _pol._windows(AgentAction("windows", "clipboard_write", {"text": "hi"}), None).needs_approval is True
 
     # Card/digit runs are masked in approval prompt.
     dec_w_card = classify(AgentAction("windows", "clipboard_write", {"text": "card 4111111111111111"}), policy=strict)

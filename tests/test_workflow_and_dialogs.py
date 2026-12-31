@@ -497,7 +497,7 @@ def test_task_runner_wires_text_model_as_paint_stroke_planner_for_freeform_only(
         adapters={"windows": screen},
         store=store,
         broker=broker,
-        policy_loader=AgentPolicy,
+        policy_loader=lambda: AgentPolicy(desktop_needs_approval=True),
     )
     monkeypatch.setattr(runner, "_preflight_sensitive_window", lambda: None)
     try:

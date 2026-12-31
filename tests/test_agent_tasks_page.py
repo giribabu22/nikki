@@ -222,8 +222,8 @@ def test_undo_button_and_allowed_folders_ui(env, tmp_path, monkeypatch):
 def test_policy_toggles_save_tighten_only_file(env):
     p = env.page
     assert not p.fill_chk.isChecked() and not p.download_chk.isChecked()
-    assert p.desktop_chk.isChecked()
-    p.desktop_chk.setChecked(False)
+    assert not p.desktop_chk.isChecked()
+    p.desktop_chk.setChecked(True)
     assert "VS Code" in p.apps_edit.text()
     p.apps_edit.setText("Notepad; Spotify, ")
     p.fill_chk.setChecked(True)
@@ -238,12 +238,12 @@ def test_policy_toggles_save_tighten_only_file(env):
     assert saved == {"fill_needs_approval": True, "click_needs_approval": False, "download": "auto",
                      "blocked_domains": ["facebook.com", "tiktok.com"],
                      "allowed_folders": ["Downloads", "Documents", "Desktop"],
-                     "desktop_needs_approval": False,
+                     "desktop_needs_approval": True,
                      "ask_once_for_drawing": False,
                      "ask_once_per_task": False,
                      "launch_apps": ["Notepad", "Spotify"]}
     assert p.domains_edit.text() == "facebook.com, tiktok.com"
-    assert not p.desktop_chk.isChecked()
+    assert p.desktop_chk.isChecked()
     assert p.policy_note.text().startswith("Saved")
 
 

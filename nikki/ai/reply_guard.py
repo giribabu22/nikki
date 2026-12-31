@@ -29,6 +29,12 @@ _CLAIMS = tuple(re.compile(p, re.IGNORECASE) for p in (
     r"|restarting|restoring|recovering|closing|minimi[sz]ing|maximi[sz]ing|muting|unmuting|scheduling"
     r"|pulling up|bringing up|bringing back|setting (?:a|an|the|your|up)|turning (?:on|off|up|down)"
     r"|switching (?:to|on|off)|making sure (?:your|the|that|it|chrome))\b",
+    r"\bi(?:'ve| have)?(?: just| now| already)? (?:colou?red|painted|drew|drawn|filled|erased|typed|clicked|pressed|pasted|deleted)"
+    r" (?:it|that|them|in|on|the|your|a|an)\b",
+    r"\bi(?:'m| am| can| will|'ll)(?: now| just)? (?:start(?:ing)? (?:to )?|begin(?:ning)? (?:to )?|getting (?:started )?(?:on )?)?"
+    r"(?:colou?ring|painting|drawing|filling|typing|erasing) (?:it|that|them|the|your|in)\b",
+    r"\bi(?:'m| am) getting (?:the|those|these|your) .{1,40}\bready\b",
+    r"\bthe (?:house|drawing|picture|roof|canvas|document|page) (?:is|looks|is looking)(?: \w+){0,3} now\b",
 ))
 
 _NARRATION = tuple(re.compile(p, re.IGNORECASE) for p in (

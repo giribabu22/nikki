@@ -713,3 +713,14 @@ def test_measured_latency_and_memory(store, capsys):
     with capsys.disabled():
         print(f"\nR7 perf: lookup {lookup_ms:.2f} ms, step update {update_ms:.2f} ms, "
               f"recovery of 12 tasks {recovery_ms:.1f} ms, peak {peak / 1024:.0f} KiB")
+
+
+def test_accept_unconfirmed_marks_desktop_events_reviewed(store):
+    task_id = store.create_task("click Save in Notepad", "apps", status="interrupted")
+    ev_exec = store.add_event(task_id, "windows", "app_click", {"window": "Notepad", "control": "Save"}, "input", status="executing")
+    ev_ver = store.add_event(task_id, "windows", "app_type", {"window": "Notepad", "control": "Edit", "text": "hi"}, "input", status="requires_verification")
+    ws = work_state.accept_unconfirmed(store, task_id)
+    assert ws is not None and ws.status == "recoverable"
+    statuses = {e["id"]: e["status"] for e in store.events(task_id)}
+    assert statuses[ev_exec] == "reviewed"
+    assert statuses[ev_ver] == "reviewed"

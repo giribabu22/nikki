@@ -470,6 +470,7 @@ def test_gateway_app_click_toctou_verify_control_target_outcomes(monkeypatch, tm
         "app_click",
         {"window": "Docs", "control": "Save"},
         preflight=lambda: SensitiveStatus(sensitive=False),
+        policy=AgentPolicy(desktop_needs_approval=True),
     )
     assert res_ok.step == Step.EXECUTED
     assert order == ["verify", "consume"]
@@ -489,6 +490,7 @@ def test_gateway_app_click_toctou_verify_control_target_outcomes(monkeypatch, tm
             "app_click",
             {"window": "Docs", "control": "Save"},
             preflight=lambda: SensitiveStatus(sensitive=False),
+            policy=AgentPolicy(desktop_needs_approval=True),
         )
         assert res_ch.step == Step.CHANGED
         assert res_ch.code == Outcome.CHANGED.value
@@ -502,10 +504,38 @@ def test_gateway_app_click_toctou_verify_control_target_outcomes(monkeypatch, tm
         "app_click",
         {"window": "Docs", "control": "Save"},
         preflight=lambda: SensitiveStatus(sensitive=False),
+        policy=AgentPolicy(desktop_needs_approval=True),
     )
     assert res_prot.step == Step.BLOCKED
     assert res_prot.code == Outcome.REVOKED.value
     assert "SuperSecretPasswordBox" not in res_prot.reason
+    assert drv.invoke_calls == []
+
+    # 4. desktop_needs_approval=False still runs TOCTOU verification before executing.
+    drv.verify_result = {"status": "stale", "reason": "Moved without approval prompt."}
+    drv.invoke_calls.clear()
+    res_no_appr_stale = _run(
+        host,
+        "app_click",
+        {"window": "Docs", "control": "Save"},
+        preflight=lambda: SensitiveStatus(sensitive=False),
+        policy=AgentPolicy(desktop_needs_approval=False),
+    )
+    assert res_no_appr_stale.step == Step.CHANGED
+    assert res_no_appr_stale.code == Outcome.CHANGED.value
+    assert drv.invoke_calls == []
+
+    drv.verify_result = {"status": "protected", "reason": "HiddenPasswordField"}
+    res_no_appr_prot = _run(
+        host,
+        "app_click",
+        {"window": "Docs", "control": "Save"},
+        preflight=lambda: SensitiveStatus(sensitive=False),
+        policy=AgentPolicy(desktop_needs_approval=False),
+    )
+    assert res_no_appr_prot.step == Step.BLOCKED
+    assert res_no_appr_prot.code == Outcome.REVOKED.value
+    assert "HiddenPasswordField" not in res_no_appr_prot.reason
     assert drv.invoke_calls == []
 
 
@@ -620,6 +650,7 @@ def test_gateway_app_type_rust_enforces_permissions_approvals_and_secret_safety(
         "app_type",
         {"window": "Docs", "control": "Search", "text": secret},
         preflight=lambda: SensitiveStatus(sensitive=False),
+        policy=AgentPolicy(desktop_needs_approval=True),
     )
     assert res_no.step in (Step.REJECTED, Step.REFUSED)
     assert drv.client.calls == []

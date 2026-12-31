@@ -494,6 +494,52 @@ def write_file(
     }
 
 
+def write_bytes_with_undo(
+    path: str,
+    data: bytes,
+    *,
+    overwrite: bool = False,
+    folders: Optional[Iterable[str]] = None,
+) -> dict:
+    """Write binary bytes atomically inside allowed folders and record an undo entry."""
+    import os
+    import tempfile
+
+    target = _resolve_editable(path, must_exist=False, folders=folders)
+    blob = bytes(data)
+    existed = target.exists()
+    undo_fields: dict[str, Any] = {"path": str(target), "existed": existed}
+    if existed:
+        if not overwrite:
+            raise AgentError("exists", f"File already exists: {target.name}. Pass overwrite=True to replace.")
+        prior_bytes = target.read_bytes()
+        undo_fields["prior_b64"] = base64.b64encode(prior_bytes).decode("ascii")
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".nikki_bin_", dir=str(target.parent))
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(blob)
+        os.replace(tmp_name, target)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+    undo_id = _record_undo("write", **undo_fields)
+    verified = target.is_file() and target.stat().st_size == len(blob)
+    return {
+        "path": str(target),
+        "file": target.name,
+        "created": not existed,
+        "overwritten": existed,
+        "bytes": len(blob),
+        "undo_id": undo_id,
+        "verified": verified,
+    }
+
+
 def edit_file(
     path: str,
     old_text: str,

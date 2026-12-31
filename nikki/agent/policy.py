@@ -918,6 +918,7 @@ def _files(action: AgentAction, policy: Optional[AgentPolicy] = None) -> PolicyD
         "move_file", "find_files", "copy_file", "move_any", "rename_file", "recycle_file",
         "write_file", "edit_file",
         "excel_build_tsv", "excel_build_xlsx", "word_build_docx", "powerpoint_build_pptx",
+        "office_recalc",
     ):
         return _windows(action, policy)
     return _never(f"'{action.tool}' isn't a file tool.", "unknown_tool")
@@ -1002,6 +1003,33 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
         return _allow(ActionClass.INPUT, "Build formula-safe Excel TSV data.", "excel_build_tsv")
     if action.tool in ("excel_build_xlsx", "word_build_docx", "powerpoint_build_pptx"):
         return _file_write_decision("write_file", action.args or {}, policy)
+    if action.tool == "excel_paste_live":
+        from nikki.agent.workflow_store import args_contain_secret
+
+        args = action.args or {}
+        if args_contain_secret(args):
+            return _never("That table looks like it contains a secret or card number; paste those yourself.", "secret_value")
+        win = str(args.get("window") or "spreadsheet").strip()
+        cell = str(args.get("target_cell") or "").strip()
+        where = f" at {cell}" if cell else ""
+        return _ask(ActionClass.CONSEQUENTIAL, f"Paste table rows into {win}{where} and verify readback?", "excel_paste_live")
+    if action.tool == "office_recalc":
+        args = action.args or {}
+        if not bool(args.get("save", True)):
+            return _allow(ActionClass.READ, "Recalculate spreadsheet formulas (read-only).", "office_recalc")
+        return _file_write_decision("edit_file", args, policy)
+    if action.tool == "office_edit_open":
+        from nikki.agent.workflow_store import args_contain_secret
+
+        args = action.args or {}
+        sub = str(args.get("action") or "").strip().lower()
+        app_label = str(args.get("app") or "Office").strip().title()
+        if sub in ("read_cells", "read_text", "read_slides"):
+            return _allow(ActionClass.READ, f"Read open {app_label} document.", "office_read_open")
+        if args_contain_secret(args):
+            return _never("That edit appears to contain a secret or card number; enter those yourself.", "secret_value")
+        save_note = " and save" if bool(args.get("save", False)) else ""
+        return _ask(ActionClass.CONSEQUENTIAL, f"Edit open {app_label} document ({sub}){save_note}?", "office_edit_open")
     if action.tool == "explorer_plan_drop":
         return _ask(ActionClass.CONSEQUENTIAL, "Plan File Explorer drag-and-drop move?", "explorer_plan_drop")
     if action.tool == "shell_exec":

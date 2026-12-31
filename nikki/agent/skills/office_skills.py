@@ -67,21 +67,205 @@ def build_excel_tsv(rows: Sequence[Sequence[Any]], *, allow_formulas: bool = Fal
     return buf.getvalue()
 
 
-def verify_excel_roundtrip(expected_rows: Sequence[Sequence[Any]], actual_tsv: str) -> dict[str, Any]:
-    """Compare read-back TSV against expected rows and report exact cell mismatches."""
-    parsed = list(csv.reader(io.StringIO(actual_tsv or ""), delimiter="\t"))
+def parse_cell_ref(ref: str) -> tuple[int, int]:
+    """Parse an A1-style cell reference (e.g. 'B3' or '$C$12') into 0-based (row, col)."""
+    m = re.fullmatch(r"\$?([A-Za-z]{1,3})\$?([1-9][0-9]*)", str(ref or "").strip())
+    if not m:
+        raise ValueError(f"Invalid spreadsheet cell reference: {ref!r}")
+    col_str, row_str = m.group(1).upper(), m.group(2)
+    col = 0
+    for ch in col_str:
+        col = col * 26 + (ord(ch) - 64)
+    return int(row_str) - 1, col - 1
+
+
+def normalize_range_ref(start_cell: str, rows: Sequence[Sequence[Any]]) -> tuple[str, str]:
+    """Compute inclusive (top_left, bottom_right) A1 range for a 2D row table."""
+    if not rows:
+        raise ValueError("Cannot compute cell range for empty rows.")
+    r0, c0 = parse_cell_ref(start_cell or "A1")
+    max_cols = max((len(r) for r in rows), default=1) or 1
+    end_row = r0 + len(rows)
+    end_col = c0 + max_cols - 1
+    return f"{_col_letter(c0)}{r0 + 1}", f"{_col_letter(end_col)}{end_row}"
+
+
+def parse_excel_tsv(actual_tsv: str) -> list[list[str]]:
+    """Parse TSV copied from Excel/Calc/Sheets, normalizing CRLF and trailing single newline."""
+    text = str(actual_tsv or "").replace("\r\n", "\n").replace("\r", "\n")
+    if text.endswith("\n"):
+        text = text[:-1]
+    if not text:
+        return []
+    return list(csv.reader(io.StringIO(text), delimiter="\t"))
+
+
+def _numeric_equal(expected: str, actual: str) -> bool:
+    try:
+        return abs(float(expected.replace(",", "")) - float(actual.replace(",", ""))) <= 1e-9
+    except (ValueError, TypeError):
+        return False
+
+
+def verify_excel_roundtrip(
+    expected_rows: Sequence[Sequence[Any]],
+    actual_tsv: str,
+    *,
+    allow_formulas: bool = False,
+    numeric_tolerance: bool = False,
+) -> dict[str, Any]:
+    """Compare read-back TSV against expected rows and report exact cell mismatches.
+
+    When ``allow_formulas=True``, cells beginning with ``=`` are tracked in
+    ``formula_values`` rather than failing when Excel/Calc returns evaluated values.
+    """
+    parsed = parse_excel_tsv(actual_tsv)
     mismatches: list[dict[str, Any]] = []
+    formula_values: dict[str, str] = {}
     max_rows = max(len(expected_rows), len(parsed))
     for r in range(max_rows):
         exp_row = expected_rows[r] if r < len(expected_rows) else ()
         act_row = parsed[r] if r < len(parsed) else ()
         max_cols = max(len(exp_row), len(act_row))
         for c in range(max_cols):
-            exp_val = str(exp_row[c]) if c < len(exp_row) and exp_row[c] is not None else ""
+            ref = f"{_col_letter(c)}{r + 1}"
+            raw_exp = exp_row[c] if c < len(exp_row) else None
+            exp_val = str(raw_exp) if raw_exp is not None else ""
             act_val = str(act_row[c]) if c < len(act_row) else ""
-            if exp_val != act_val:
-                mismatches.append({"cell": f"{_col_letter(c)}{r + 1}", "expected": exp_val, "actual": act_val})
-    return {"verified": not mismatches, "rows": len(parsed), "mismatches": mismatches}
+            if allow_formulas and isinstance(raw_exp, str) and raw_exp.strip().startswith("="):
+                formula_values[ref] = act_val
+                continue
+            if exp_val == act_val:
+                continue
+            if not allow_formulas and exp_val and exp_val[0] in _DANGEROUS_PREFIXES and act_val == "'" + exp_val:
+                continue
+            if numeric_tolerance and _numeric_equal(exp_val, act_val):
+                continue
+            mismatches.append({"cell": ref, "expected": exp_val, "actual": act_val})
+    out: dict[str, Any] = {"verified": not mismatches, "rows": len(parsed), "mismatches": mismatches}
+    if formula_values:
+        out["formula_values"] = formula_values
+    return out
+
+
+def paste_table_live(
+    driver: Any,
+    window: str,
+    rows: Sequence[Sequence[Any]],
+    *,
+    target_cell: str = "",
+    allow_formulas: bool = False,
+    verify_readback: bool = True,
+    settle_s: float = 0.15,
+    expected_hwnd: Optional[int] = None,
+    expected_pid: Optional[int] = None,
+) -> dict[str, Any]:
+    """Paste formula-safe TSV into an open spreadsheet window and verify via clipboard readback.
+
+    Works universally across Excel, LibreOffice Calc, WPS Spreadsheets, and browser/desktop
+    grid editors that support clipboard TSV + Ctrl+V / Ctrl+C (and Ctrl+G Go To when
+    ``target_cell`` is provided).
+    """
+    import time
+
+    row_list = [list(r) for r in (rows or ())]
+    if not row_list or all(not r for r in row_list):
+        raise ValueError("rows must be a non-empty 2D table.")
+    tsv = build_excel_tsv(row_list, allow_formulas=allow_formulas)
+    from nikki.agent.workflow_store import contains_secret
+
+    if contains_secret(tsv):
+        raise ValueError("Refused pasting table data that appears to contain secrets or credentials.")
+
+    max_cols = max(len(r) for r in row_list)
+    start_ref = str(target_cell or "").strip().upper()
+    range_label = ""
+    if start_ref:
+        top_left, bottom_right = normalize_range_ref(start_ref, row_list)
+        range_label = top_left if top_left == bottom_right else f"{top_left}:{bottom_right}"
+
+    hk_kw: dict[str, Any] = {}
+    if expected_hwnd is not None:
+        hk_kw["expected_hwnd"] = expected_hwnd
+    if expected_pid is not None:
+        hk_kw["expected_pid"] = expected_pid
+
+    if start_ref and callable(getattr(driver, "type_text", None)):
+        driver.hotkey(window, "ctrl+g", **hk_kw)
+        if settle_s > 0:
+            time.sleep(settle_s)
+        driver.type_text(window, top_left, **hk_kw)
+        driver.hotkey(window, "enter", **hk_kw)
+        if settle_s > 0:
+            time.sleep(settle_s)
+
+    driver.clipboard_write(tsv)
+    driver.hotkey(window, "ctrl+v", **hk_kw)
+    if settle_s > 0:
+        time.sleep(settle_s)
+
+    if not verify_readback:
+        return {
+            "verified": True,
+            "mode": "live_tsv",
+            "readback_checked": False,
+            "rows_sent": len(row_list),
+            "cols_sent": max_cols,
+            "range": range_label,
+            "mismatches": [],
+        }
+
+    driver.hotkey(window, "ctrl+c", **hk_kw)
+    if settle_s > 0:
+        time.sleep(settle_s)
+    clip = driver.clipboard_read() or {}
+    actual_tsv = str(clip.get("text") if isinstance(clip, Mapping) else clip or "")
+    check = verify_excel_roundtrip(
+        row_list,
+        actual_tsv,
+        allow_formulas=allow_formulas,
+        numeric_tolerance=True,
+    )
+
+    # Some spreadsheets (e.g. LibreOffice Calc / WPS) collapse selection after Ctrl+V.
+    # When target_cell is known and readback looks truncated, re-select the exact A1 range once.
+    if (
+        not check["verified"]
+        and range_label
+        and (len(row_list) > 1 or max_cols > 1)
+        and callable(getattr(driver, "type_text", None))
+    ):
+        driver.hotkey(window, "ctrl+g", **hk_kw)
+        if settle_s > 0:
+            time.sleep(settle_s)
+        driver.type_text(window, range_label, **hk_kw)
+        driver.hotkey(window, "enter", **hk_kw)
+        if settle_s > 0:
+            time.sleep(settle_s)
+        driver.hotkey(window, "ctrl+c", **hk_kw)
+        if settle_s > 0:
+            time.sleep(settle_s)
+        clip2 = driver.clipboard_read() or {}
+        actual_tsv2 = str(clip2.get("text") if isinstance(clip2, Mapping) else clip2 or "")
+        check2 = verify_excel_roundtrip(
+            row_list,
+            actual_tsv2,
+            allow_formulas=allow_formulas,
+            numeric_tolerance=True,
+        )
+        if check2["verified"] or len(check2["mismatches"]) < len(check["mismatches"]):
+            actual_tsv, check = actual_tsv2, check2
+
+    return {
+        "verified": bool(check["verified"]),
+        "mode": "live_tsv",
+        "readback_checked": True,
+        "rows_sent": len(row_list),
+        "cols_sent": max_cols,
+        "range": range_label,
+        "readback_tsv": actual_tsv,
+        **check,
+    }
 
 
 def build_xlsx_bytes(rows: Sequence[Sequence[Any]], *, sheet_name: str = "Sheet1", allow_formulas: bool = False) -> bytes:

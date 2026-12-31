@@ -54,23 +54,23 @@ def contains_secret(text: Any) -> bool:
         return False
 
 
+def _value_contains_secret(value: Any) -> bool:
+    if isinstance(value, str):
+        return contains_secret(value)
+    if isinstance(value, Mapping):
+        return args_contain_secret(value)
+    if isinstance(value, (list, tuple)):
+        return any(_value_contains_secret(item) for item in value)
+    return False
+
+
 def args_contain_secret(args: Mapping[str, Any] | None) -> bool:
-    """Return True if any key or string value in tool args looks secret-bearing."""
+    """Return True if any key or nested string value in tool args looks secret-bearing."""
     if not isinstance(args, Mapping):
         return False
     for k, v in args.items():
-        if contains_secret(k):
+        if contains_secret(k) or _value_contains_secret(v):
             return True
-        if isinstance(v, str) and contains_secret(v):
-            return True
-        if isinstance(v, Mapping) and args_contain_secret(v):
-            return True
-        if isinstance(v, (list, tuple)):
-            for item in v:
-                if isinstance(item, str) and contains_secret(item):
-                    return True
-                if isinstance(item, Mapping) and args_contain_secret(item):
-                    return True
     return False
 
 

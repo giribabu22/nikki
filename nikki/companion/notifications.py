@@ -60,7 +60,9 @@ def _make_listener():
         if status != UserNotificationListenerAccessStatus.ALLOWED:
             return None
         return listener
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("companion.notifications:63", _nikki_exc)
         return None
 
 
@@ -73,7 +75,9 @@ def _extract_text(notification) -> str | None:
         binding = notification.notification.visual.bindings[0]
         parts = [el.text for el in binding.get_text_elements() if el.text]
         return " -- ".join(p.strip() for p in parts if p and p.strip())[:_MAX_TEXT_LEN] or None
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("companion.notifications:76", _nikki_exc)
         return None
 
 
@@ -117,8 +121,9 @@ class NotificationMonitor:
             from comtypes import CoInitialize, CoUninitialize
 
             CoInitialize()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("companion.notifications:120", _nikki_exc)
         listener = _make_listener()
         if listener is None:
             return
@@ -130,15 +135,18 @@ class NotificationMonitor:
                 from comtypes import CoUninitialize
 
                 CoUninitialize()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("companion.notifications:133", _nikki_exc)
 
     def _poll_once(self, listener) -> None:
         try:
             from winrt.windows.ui.notifications.management import NotificationKinds
 
             notifications = listener.get_notifications_async(NotificationKinds.TOAST).get()
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("companion.notifications:141", _nikki_exc)
             return
         new_summaries = []
         current_ids = set()
@@ -150,7 +158,9 @@ class NotificationMonitor:
                 text = _extract_text(notification)
                 if text:
                     new_summaries.append(text)
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("companion.notifications:153", _nikki_exc)
             return
         self._seen_ids = current_ids
         if new_summaries:

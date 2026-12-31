@@ -14,7 +14,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Mapping, Optional
 
 from nikki.agent.schemas import DESKTOP_EFFECTS
 from nikki.core import audit
@@ -22,7 +22,7 @@ from nikki.core.db import Database
 from nikki.core.db import shared as shared_database
 from nikki.core.redact import redact_text
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 COMPONENT = "agent"
 _KEY_NAME = "agent_hmac_key"
 KEEP_TASKS = 200
@@ -62,6 +62,28 @@ ALTER TABLE action_approvals ADD COLUMN tier TEXT;
 ALTER TABLE action_approvals ADD COLUMN outcome TEXT;
 ALTER TABLE action_approvals ADD COLUMN outcome_at REAL;
 CREATE INDEX ix_approvals_open ON action_approvals(decision, consumed_at);
+"""
+
+_SCHEMA_V4 = """
+CREATE TABLE IF NOT EXISTS app_sessions (
+  session_key TEXT PRIMARY KEY,
+  app_key TEXT NOT NULL,
+  display_name TEXT NOT NULL DEFAULT '',
+  process TEXT NOT NULL DEFAULT '',
+  hwnd INTEGER NOT NULL DEFAULT 0,
+  pid INTEGER NOT NULL DEFAULT 0,
+  process_created_at REAL NOT NULL DEFAULT 0.0,
+  title TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'background',
+  last_task TEXT NOT NULL DEFAULT '',
+  last_action TEXT NOT NULL DEFAULT '',
+  document_hint TEXT NOT NULL DEFAULT '',
+  artifacts_json TEXT NOT NULL DEFAULT '{}',
+  steps_json TEXT NOT NULL DEFAULT '[]',
+  opened_at REAL NOT NULL DEFAULT 0.0,
+  updated_at REAL NOT NULL DEFAULT 0.0
+);
+CREATE INDEX IF NOT EXISTS ix_app_sessions_app ON app_sessions(app_key, updated_at);
 """
 
 APPROVAL_STATES = (
@@ -111,8 +133,9 @@ def load_hmac_key() -> bytes:
         fresh = secrets.token_hex(32)
         if keystore.set_secret(_KEY_NAME, fresh):
             return bytes.fromhex(fresh)
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.store:114", _nikki_exc)
     return secrets.token_bytes(32)
 
 
@@ -158,7 +181,7 @@ class AgentStore:
         with self._lock:
             if self.database.version(COMPONENT) == 0 and self._db.execute("PRAGMA user_version").fetchone()[0] >= 1:
                 self.database.set_version(COMPONENT, 1)
-            self.database.ensure_schema(COMPONENT, [_SCHEMA_V1, _SCHEMA_V2, _SCHEMA_V3])
+            self.database.ensure_schema(COMPONENT, [_SCHEMA_V1, _SCHEMA_V2, _SCHEMA_V3, _SCHEMA_V4])
 
     @property
     def schema_version(self) -> int:
@@ -330,6 +353,18 @@ class AgentStore:
             )
         return event_id
 
+    def review_event(self, event_id: str, note: str = "") -> bool:
+        with self.database.transaction() as conn:
+            row = conn.execute("SELECT tool_name, status, result_summary FROM agent_action_events WHERE id = ?",
+                               (event_id,)).fetchone()
+            if not row or row["tool_name"] not in DESKTOP_EFFECTS or row["status"] not in (
+                    "executing", "requires_verification", "partially_succeeded", "timed_out"):
+                return False
+            summary = _clip(redact_text(f"{row['result_summary'] or ''} {note}".strip()))
+            conn.execute("UPDATE agent_action_events SET status = 'reviewed', result_summary = ? WHERE id = ?",
+                         (summary, event_id))
+        return True
+
     def reserve_event(self, event_id: str, guarded: bool) -> list[str]:
         """Claim before invoking a tool. Interrupted executions remain reserved on restart."""
         with self.database.transaction() as conn:
@@ -347,12 +382,21 @@ class AgentStore:
                 if not guarded:
                     conn.execute("UPDATE agent_action_events SET status='executing' WHERE id=?", (event_id,))
                     return []
-            prior = [item["id"] for item in conn.execute(
-                "SELECT id FROM agent_action_events WHERE task_id=? AND adapter=? AND arguments_hash=? "
+            earlier = conn.execute(
+                "SELECT id, seq FROM agent_action_events WHERE task_id=? AND adapter=? AND arguments_hash=? "
                 "AND id != ? AND status IN ('executing','done','failed','requires_verification',"
                 "'partially_succeeded','timed_out') ORDER BY seq",
                 (row["task_id"], row["adapter"], row["arguments_hash"], event_id),
-            )]
+            ).fetchall()
+            prior = [item["id"] for item in earlier]
+            if prior and row["tool_name"] in DESKTOP_EFFECTS and any(
+                item["tool_name"] in DESKTOP_EFFECTS for item in conn.execute(
+                    "SELECT tool_name FROM agent_action_events WHERE task_id=? AND seq>? AND seq<? "
+                    "AND status='done' AND arguments_hash != ?",
+                    (row["task_id"], earlier[-1]["seq"], row["seq"], row["arguments_hash"]),
+                )
+            ):
+                prior = []
             if not guarded or not prior:
                 conn.execute("UPDATE agent_action_events SET status='executing' WHERE id=?", (event_id,))
             return prior
@@ -548,6 +592,86 @@ class AgentStore:
             for task_id in gone:
                 self._db.execute("DELETE FROM agent_tasks WHERE id = ?", (task_id,))
         return len(gone)
+
+    def upsert_app_session(self, session_key: str, data: Mapping[str, Any]) -> None:
+        key = str(session_key or "").strip()
+        app_key = str(data.get("app_key") or "").strip()
+        if not key or not app_key:
+            return
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO app_sessions (session_key, app_key, display_name, process, hwnd, pid,"
+                " process_created_at, title, status, last_task, last_action, document_hint,"
+                " artifacts_json, steps_json, opened_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT(session_key) DO UPDATE SET"
+                " app_key=excluded.app_key, display_name=excluded.display_name, process=excluded.process,"
+                " hwnd=excluded.hwnd, pid=excluded.pid, process_created_at=excluded.process_created_at,"
+                " title=excluded.title, status=excluded.status, last_task=excluded.last_task,"
+                " last_action=excluded.last_action, document_hint=excluded.document_hint,"
+                " artifacts_json=excluded.artifacts_json, steps_json=excluded.steps_json,"
+                " opened_at=excluded.opened_at, updated_at=excluded.updated_at",
+                (
+                    _clip(key, 120),
+                    _clip(app_key, 80),
+                    _clip(str(data.get("display_name") or ""), 80),
+                    _clip(str(data.get("process") or ""), 120),
+                    int(data.get("hwnd") or 0),
+                    int(data.get("pid") or 0),
+                    float(data.get("process_created_at") or 0.0),
+                    _clip(redact_text(str(data.get("title") or "")), 200),
+                    _clip(str(data.get("status") or "background"), 32),
+                    _clip(redact_text(str(data.get("last_task") or "")), 200),
+                    _clip(str(data.get("last_action") or ""), 80),
+                    _clip(redact_text(str(data.get("document_hint") or "")), 240),
+                    canonical(data.get("artifacts") or {}),
+                    canonical(list(data.get("steps") or ())[-12:]),
+                    float(data.get("opened_at") or self._now()),
+                    float(data.get("updated_at") or self._now()),
+                ),
+            )
+
+    def list_app_sessions(self, limit: int = 24) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT session_key, app_key, display_name, process, hwnd, pid, process_created_at,"
+                " title, status, last_task, last_action, document_hint, artifacts_json, steps_json,"
+                " opened_at, updated_at FROM app_sessions ORDER BY updated_at DESC LIMIT ?",
+                (max(1, min(100, int(limit))),),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            try:
+                artifacts = json.loads(r[12] or "{}")
+            except ValueError:
+                artifacts = {}
+            try:
+                steps = json.loads(r[13] or "[]")
+            except ValueError:
+                steps = []
+            out.append({
+                "session_key": r[0],
+                "app_key": r[1],
+                "display_name": r[2],
+                "process": r[3],
+                "hwnd": int(r[4] or 0),
+                "pid": int(r[5] or 0),
+                "process_created_at": float(r[6] or 0.0),
+                "title": r[7],
+                "status": r[8],
+                "last_task": r[9],
+                "last_action": r[10],
+                "document_hint": r[11],
+                "artifacts": artifacts if isinstance(artifacts, dict) else {},
+                "steps": steps if isinstance(steps, list) else [],
+                "opened_at": float(r[14] or 0.0),
+                "updated_at": float(r[15] or 0.0),
+            })
+        return out
+
+    def delete_app_session(self, session_key: str) -> None:
+        with self._lock:
+            self._db.execute("DELETE FROM app_sessions WHERE session_key = ?", (str(session_key or ""),))
 
 
 def import_legacy(store: AgentStore, old: Path) -> int:

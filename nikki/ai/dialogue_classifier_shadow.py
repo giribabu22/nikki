@@ -157,7 +157,9 @@ def _context_from_conv(conv: Any) -> list[dict[str, Any]]:
                 for m in hist[-4:]
                 if isinstance(m, dict) and m.get("content")
             ]
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.dialogue_classifier_shadow:160", _nikki_exc)
         return []
     return []
 
@@ -263,12 +265,14 @@ def observe(spoken_text: str, conv: Any = None, *, source: str = "voice") -> dic
             has_context=event["has_context"],
             err=event["error"],
         )
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.dialogue_classifier_shadow:266", _nikki_exc)
     try:
         _SHADOW_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
         with _SHADOW_LOG_FILE.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(event, ensure_ascii=False, sort_keys=True) + "\n")
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.dialogue_classifier_shadow:272", _nikki_exc)
     return event

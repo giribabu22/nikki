@@ -147,7 +147,9 @@ def _lifecycle_info(lifecycle_getter: Callable[[], Any] | None) -> tuple[dict[st
 
         summary = health_summary(lifecycle_getter)
         return summary, bool(summary.get("available"))
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.diagnostics:150", _nikki_exc)
         return _unavailable_lifecycle(), False
 
 
@@ -159,7 +161,9 @@ def _runtime_info(runtime_getter: Callable[[], Any] | None) -> tuple[dict[str, A
             from nikki.ai import ollama_client
 
             raw = ollama_client.runtime_summary()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.diagnostics:162", _nikki_exc)
         return {"available": False}, False
     if not isinstance(raw, Mapping):
         return {"available": False}, False
@@ -269,7 +273,9 @@ def _collect_crashes(
 def _collect_debug_buffer(limit: int = 200) -> str | None:
     try:
         events = debug_log.recent_events(limit=limit)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.diagnostics:272", _nikki_exc)
         return None
     if not events:
         return None
@@ -481,6 +487,8 @@ def export_diagnostics(
             msg = str(exc) if str(exc) == "BundleExceededMaxSize" else type(exc).__name__
             return DiagnosticExportResult(ok=False, error=msg)
         except Exception as exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("core.diagnostics:483", exc)
             return DiagnosticExportResult(ok=False, error=type(exc).__name__)
         finally:
             if not moved:
@@ -499,8 +507,9 @@ def export_diagnostics_async(
         if on_done is not None:
             try:
                 on_done(result)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("core.diagnostics:502", _nikki_exc)
 
     thread = threading.Thread(target=_worker, name="nikki-diag-export", daemon=True)
     thread.start()

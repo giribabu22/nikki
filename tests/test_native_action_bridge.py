@@ -265,6 +265,59 @@ def test_control_state_idempotent_toggle_and_expand():
     assert [op for op, _ in c_exp.calls] == ["observe", "expand", "observe"]
 
 
+@pytest.mark.parametrize("change", ["hwnd", "pid", "runtime_id", "role", "rect"])
+@pytest.mark.parametrize("after_input", [False, True])
+def test_control_state_rejects_changed_identity(change, after_input):
+    original_win = {"hwnd": 123, "pid": 321, "title": "Settings"}
+    original_node = {"id": "e1", "name": "Dark mode", "role": "chk", "rect": [0, 0, 50, 20], "runtime_id": [42, 7]}
+
+    class ChangingClient:
+        def __init__(self):
+            self.sent = False
+
+        def call(self, op, args, **kw):
+            if op == "toggle":
+                self.sent = True
+                return {"used_pattern": True}
+            assert op == "observe"
+            win = dict(original_win)
+            node = dict(original_node, state="on" if self.sent else "off")
+            if not after_input or self.sent:
+                if change in ("hwnd", "pid"):
+                    win[change] += 1
+                else:
+                    node[change] = {"runtime_id": [42, 8], "role": "btn", "rect": [1, 0, 51, 20]}[change]
+            return {"window": win, "nodes": [node]}
+
+    client = ChangingClient()
+    expected = {**original_win, **original_node}
+    with pytest.raises(AgentError) as exc:
+        RustControlDriver(client=client).control_state("123", "Dark mode", "checked", expected_target=expected)
+    assert exc.value.code == "stale_target"
+    assert client.sent is after_input
+
+
+def test_control_state_never_toggles_disabled_control():
+    class DisabledClient:
+        def call(self, op, args, **kw):
+            assert op == "observe", "Disabled control must not receive input"
+            return {"window": {"hwnd": 123, "pid": 321}, "nodes": [{"id": "e1", "name": "Option", "state": "off", "is_enabled": False}]}
+
+    with pytest.raises(AgentError) as exc:
+        RustControlDriver(client=DisabledClient()).control_state("123", "Option", "checked")
+    assert exc.value.code == "disabled_control"
+
+
+def test_adaptive_focus_loss_has_recoverable_reason(monkeypatch):
+    from nikki.agent import window_guard
+    from nikki.agent.nuace import Pending
+
+    monkeypatch.setattr(window_guard, "foreground_window", lambda: None)
+    with pytest.raises(Pending) as exc:
+        RustControlDriver(client=Client()).adaptive_scene("mspaint.exe")
+    assert exc.value.reason == "not_foreground"
+
+
 def test_exact_audio_actions_skip_observe_and_validate():
     class NoFgAudioClient:
         def __init__(self):

@@ -21,8 +21,11 @@
 //!   - `stop_release_inputs`
 //!   - `shutdown`
 //!
-//! No arbitrary shell commands, no batch `run_steps`, no URL shell launch fallback,
-//! no raw OS input injection, and no raw UI field values are emitted on stdout.
+//! No arbitrary shell commands, no URL shell launch fallback, and no raw UI
+//! password/secret field values are emitted on stdout.
+//! Note: guarded `native_action` (including bounded `run_steps`), `pointer`,
+//! `scene`, `find_control`, `act`, and browser `find_browser`/`read_page`/`page_input`
+//! are supported under protocol version `"1"`.
 
 use nikki_browser::BrowserTab;
 #[cfg(test)]
@@ -181,6 +184,15 @@ pub enum Operation {
         hwnd: isize,
         max_nodes: usize,
     },
+    ObserveAndCapture {
+        hwnd: isize,
+        max_nodes: usize,
+        mode: Option<String>,
+        out_dir: Option<String>,
+        max_edge: Option<u32>,
+        quality: Option<u8>,
+        region: Option<[i32; 4]>,
+    },
     ListWindows {
         limit: usize,
     },
@@ -259,6 +271,10 @@ pub enum Operation {
         settle_ms: u64,
     },
     NativeAction(crate::native_actions::NativeRequest),
+    Watched(crate::native_actions::NativeRequest),
+    Scene(crate::act::SceneRequest),
+    FindControl(crate::act::FindRequest),
+    Act(crate::act::ActRequest),
     Pointer { event: String, x: i32, y: i32 },
     FindBrowser { browser: String },
     ReadPage { hwnd: isize, max_nodes: usize },
@@ -451,14 +467,27 @@ pub fn process_stem(process_name: &str) -> String {
 // Browser process allowlist and exact matcher are re-exported from `nikki_browser`
 // so there is a single source of truth across the workspace.
 
+fn matches_password_manager_title(title_low: &str, stem: &str) -> bool {
+    if stem == "keeper" {
+        return title_low
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|w| w == "keeper");
+    }
+    title_low.contains(stem)
+}
+
 pub fn is_sensitive_tab_title(title: &str) -> bool {
-    let title_low = title.trim().to_ascii_lowercase();
-    if title_low.is_empty() {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
         return false;
     }
-    PRIVATE_WINDOW_TITLES.iter().any(|t| title_low.contains(t))
+    let title_low = trimmed.to_ascii_lowercase();
+    nikki_browser::is_sensitive_tab_title(trimmed)
+        || PRIVATE_WINDOW_TITLES.iter().any(|t| title_low.contains(t))
         || PRIVATE_BROWSER_MARKERS.iter().any(|m| title_low.contains(m))
-        || PASSWORD_MANAGER_STEMS.iter().any(|p| title_low.contains(p))
+        || PASSWORD_MANAGER_STEMS
+            .iter()
+            .any(|p| matches_password_manager_title(&title_low, p))
 }
 
 pub fn is_private_window(info: &WindowInfo) -> bool {
@@ -471,7 +500,8 @@ pub fn is_private_window(info: &WindowInfo) -> bool {
         return true;
     }
     if is_browser_process_exact(&info.process_name)
-        && PRIVATE_BROWSER_MARKERS.iter().any(|m| title_low.contains(m))
+        && (PRIVATE_BROWSER_MARKERS.iter().any(|m| title_low.contains(m))
+            || nikki_browser::is_sensitive_tab_title(&info.title))
     {
         return true;
     }
@@ -503,7 +533,10 @@ pub fn is_blocked_window(info: &WindowInfo, pid: Option<u32>, exclude_pids: &Has
     if SYSTEM_BLOCKED_TITLES.iter().any(|t| title_low.contains(t)) {
         return Some("blocked_system_title");
     }
-    if PASSWORD_MANAGER_STEMS.iter().any(|t| title_low.contains(t)) {
+    if PASSWORD_MANAGER_STEMS
+        .iter()
+        .any(|t| matches_password_manager_title(&title_low, t))
+    {
         return Some("blocked_password_manager");
     }
     if is_private_window(info) {
@@ -1032,6 +1065,18 @@ fn reject_unknown_keys(
     Ok(())
 }
 
+fn parse_strict<T: serde::de::DeserializeOwned>(
+    args: &serde_json::Map<String, Value>,
+    id: &str,
+    what: &str,
+    check: impl FnOnce(&T) -> Result<(), &'static str>,
+) -> Result<T, ProtocolError> {
+    let invalid = |message: String| ProtocolError { id: Some(id.to_string()), code: "invalid_args", message };
+    let request: T = serde_json::from_value(Value::Object(args.clone())).map_err(|_| invalid(format!("Invalid {what} schema.")))?;
+    check(&request).map_err(|message| invalid(message.to_string()))?;
+    Ok(request)
+}
+
 pub fn parse_request_line(line: &str) -> Result<ValidRequest, ProtocolError> {
     if line.len() > MAX_LINE_BYTES {
         return Err(ProtocolError {
@@ -1109,6 +1154,80 @@ pub fn parse_request_line(line: &str) -> Result<ValidRequest, ProtocolError> {
                 parse_u64_bounded(args, "max_nodes", DEFAULT_MAX_NODES as u64, 1, MAX_NODES_CAP as u64, &id)?
                     as usize;
             Operation::Observe { hwnd, max_nodes }
+        }
+        "observe_and_capture" => {
+            reject_unknown_keys(
+                args,
+                &["hwnd", "max_nodes", "mode", "out_dir", "max_edge", "quality", "region"],
+                "observe_and_capture",
+                &id,
+            )?;
+            let hwnd = parse_hwnd(args, &id)?;
+            let max_nodes =
+                parse_u64_bounded(args, "max_nodes", DEFAULT_MAX_NODES as u64, 1, MAX_NODES_CAP as u64, &id)?
+                    as usize;
+            let mode = match args.get("mode") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(s)) => Some(s.clone()),
+                _ => {
+                    return Err(ProtocolError {
+                        id: Some(id),
+                        code: "invalid_args",
+                        message: "'mode' must be a string.".into(),
+                    })
+                }
+            };
+            let out_dir = match args.get("out_dir") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(s)) => Some(s.clone()),
+                _ => {
+                    return Err(ProtocolError {
+                        id: Some(id),
+                        code: "invalid_args",
+                        message: "'out_dir' must be a string.".into(),
+                    })
+                }
+            };
+            let max_edge = match args.get("max_edge") {
+                None | Some(Value::Null) => None,
+                Some(_) => Some(parse_u64_bounded(
+                    args,
+                    "max_edge",
+                    1280,
+                    128,
+                    4096,
+                    &id,
+                ).map(|n| n as u32)?),
+            };
+            let quality = match args.get("quality") {
+                None | Some(Value::Null) => None,
+                Some(_) => Some(parse_u64_bounded(args, "quality", 75, 30, 95, &id).map(|n| n as u8)?),
+            };
+            let region = match args.get("region") {
+                None | Some(Value::Null) => None,
+                Some(Value::Array(items)) if items.len() == 4 => {
+                    let mut out = [0i32; 4];
+                    for (i, item) in items.iter().enumerate() {
+                        let Some(n) = item.as_i64().and_then(|v| i32::try_from(v).ok()) else {
+                            return Err(ProtocolError {
+                                id: Some(id),
+                                code: "invalid_args",
+                                message: "'region' entries must be 32-bit integers.".into(),
+                            });
+                        };
+                        out[i] = n;
+                    }
+                    Some(out)
+                }
+                _ => {
+                    return Err(ProtocolError {
+                        id: Some(id),
+                        code: "invalid_args",
+                        message: "'region' must be a 4-integer array.".into(),
+                    })
+                }
+            };
+            Operation::ObserveAndCapture { hwnd, max_nodes, mode, out_dir, max_edge, quality, region }
         }
         "query_controls" => {
             reject_unknown_keys(args, &["hwnd", "roles", "name_hint", "limit"], "query_controls", &id)?;
@@ -1419,11 +1538,26 @@ pub fn parse_request_line(line: &str) -> Result<ValidRequest, ProtocolError> {
                 settle_ms,
             }
         }
+        "scene" => Operation::Scene(parse_strict(args, &id, "scene", crate::act::SceneRequest::validate)?),
+        "find_control" => Operation::FindControl(parse_strict(args, &id, "find_control", crate::act::FindRequest::validate)?),
+        "act" => Operation::Act(parse_strict(args, &id, "act", crate::act::ActRequest::validate)?),
         "native_action" => {
-            let request: crate::native_actions::NativeRequest = serde_json::from_value(Value::Object(args.clone()))
+            let mut args = args.clone();
+            let watched = match args.remove("evidence") {
+                None | Some(Value::Bool(false)) => false,
+                Some(Value::Bool(true)) => true,
+                Some(_) => {
+                    return Err(ProtocolError { id: Some(id), code: "invalid_args", message: "Invalid native action schema.".into() });
+                }
+            };
+            let request: crate::native_actions::NativeRequest = serde_json::from_value(Value::Object(args))
                 .map_err(|_| ProtocolError { id: Some(id.clone()), code: "invalid_args", message: "Invalid native action schema.".into() })?;
             request.validate().map_err(|e| ProtocolError { id: Some(id.clone()), code: "invalid_args", message: e.to_string() })?;
-            Operation::NativeAction(request)
+            if watched && crate::native_actions::is_input(&request.action) {
+                Operation::Watched(request)
+            } else {
+                Operation::NativeAction(request)
+            }
         }
         "find_browser" => {
             let raw: RawFindBrowser = serde_json::from_value(Value::Object(args.clone()))
@@ -1501,6 +1635,37 @@ mod tests {
         assert!(parse_request_line(&line("page_input", r#"{"element_id":"e1","event":"click"}"#)).is_err());
         assert!(parse_request_line(&line("page_input", &full.replace("click", "eval"))).is_err());
         assert!(parse_request_line(&line("page_input", &full.replace("\"event\"", "\"text\":\"x\",\"event\""))).is_err());
+    }
+
+    #[test]
+    fn universal_control_requests_are_strict() {
+        let line = |op: &str, args: &str| format!(r#"{{"id":"p","op":"{op}","args":{args}}}"#);
+        assert!(matches!(parse_request_line(&line("scene", r#"{"hwnd":5,"settle_ms":800}"#)).unwrap().op, Operation::Scene(_)));
+        assert!(matches!(parse_request_line(&line("find_control", r#"{"hwnd":5,"text":"Save"}"#)).unwrap().op, Operation::FindControl(_)));
+        let act = r#"{"hwnd":5,"pid":6,"element_id":"e1","verb":"click","expected_role":"btn","expected_name":"Save","expected_rect":[1,2,3,4]}"#;
+        assert!(matches!(parse_request_line(&line("act", act)).unwrap().op, Operation::Act(_)));
+        for (op, args) in [
+            ("scene", r#"{"hwnd":-1}"#),
+            ("scene", r#"{"max_nodes":9000}"#),
+            ("find_control", r#"{"hwnd":5,"text":""}"#),
+            ("find_control", r#"{"hwnd":5,"text":"Save","purpose":"run"}"#),
+            ("act", r#"{"hwnd":5,"pid":6}"#),
+        ] {
+            assert_eq!(parse_request_line(&line(op, args)).unwrap_err().code, "invalid_args", "{op} {args}");
+        }
+        assert!(parse_request_line(&line("act", &act.replace("\"click\"", "\"powershell\""))).is_err());
+    }
+
+    #[test]
+    fn evidence_is_asked_for_explicitly() {
+        let line = |args: &str| format!(r#"{{"id":"p","op":"native_action","args":{args}}}"#);
+        let plain = r#"{"hwnd":5,"pid":6,"action":{"kind":"hotkey","keys":"ctrl+s"}}"#;
+        assert!(matches!(parse_request_line(&line(plain)).unwrap().op, Operation::NativeAction(_)));
+        let watched = plain.replacen('{', r#"{"evidence":true,"#, 1);
+        assert!(matches!(parse_request_line(&line(&watched)).unwrap().op, Operation::Watched(_)));
+        assert!(parse_request_line(&line(&watched.replace("true", "1"))).is_err());
+        let read = r#"{"hwnd":5,"pid":6,"evidence":true,"action":{"kind":"clipboard_read"}}"#;
+        assert!(matches!(parse_request_line(&line(read)).unwrap().op, Operation::NativeAction(_)));
     }
 
     #[test]
@@ -2363,7 +2528,31 @@ mod tests {
         assert!(is_sensitive_tab_title("1Password Vault"));
         assert!(is_sensitive_tab_title("Bitwarden Web Vault"));
         assert!(is_sensitive_tab_title("Docs - Private"));
+        assert!(is_sensitive_tab_title("Verify 2FA OTP"));
+        assert!(is_sensitive_tab_title("Navegación privada"));
         assert!(!is_sensitive_tab_title("GitHub - nikki"));
         assert!(!is_sensitive_tab_title("Rust Documentation"));
+        assert!(!is_sensitive_tab_title("Beekeeper Studio"));
+
+        let beekeeper = WindowInfo {
+            hwnd: 42,
+            title: "Beekeeper Studio".into(),
+            process_name: "beekeeper-studio.exe".into(),
+            class_name: "Chrome_WidgetWin_1".into(),
+            rect: Rect::default(),
+            is_minimized: false,
+            is_maximized: false,
+            is_foreground: true,
+            is_hung: false,
+        };
+        assert_eq!(is_blocked_window(&beekeeper, Some(9999), &HashSet::new()), None);
+        let keeper_vault = WindowInfo {
+            title: "Keeper Vault".into(),
+            ..beekeeper
+        };
+        assert_eq!(
+            is_blocked_window(&keeper_vault, Some(9999), &HashSet::new()),
+            Some("blocked_password_manager")
+        );
     }
 }

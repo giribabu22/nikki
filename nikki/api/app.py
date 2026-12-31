@@ -237,7 +237,9 @@ def create_app(
             from nikki.agent import approvals
 
             return approvals.shared()
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("api.app:240", _nikki_exc)
             return None
 
     def _ensure_broker_listener() -> Any:
@@ -303,8 +305,9 @@ def create_app(
                 log.warning("failed subscribing bus event %s", ev_name)
         try:
             subscribe("agent_task", lambda *_a, **_kw: _ensure_listeners())
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("api.app:306", _nikki_exc)
         return True
 
     def _ensure_bus_listener() -> Any:
@@ -376,7 +379,9 @@ def create_app(
             from nikki.core import permissions
 
             return permissions.is_granted("personal_info") is True
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("api.app:379", _nikki_exc)
             return False
 
     def _require_personal_info() -> None:
@@ -388,7 +393,9 @@ def create_app(
     def _handle_ws_command(raw: str, state_flags: dict[str, Any]) -> Optional[dict]:
         try:
             payload = json.loads(raw)
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("api.app:391", _nikki_exc)
             return {"type": "error", "ok": False, "message": "Invalid JSON"}
         if not isinstance(payload, dict):
             return {"type": "error", "ok": False, "message": "Command must be a JSON object"}
@@ -457,12 +464,16 @@ def create_app(
                         return bool(res[0]), str(res[1])
                     return bool(res), "Undone." if res else "Nothing to undo."
                 except Exception as exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("api.app:459", exc)
                     return False, f"Undo failed ({type(exc).__name__})."
             try:
                 from nikki.agent import files
 
                 return files.undo_last()
             except Exception as exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("api.app:465", exc)
                 return False, f"Undo unavailable ({type(exc).__name__})."
 
         if cmd == "steer":
@@ -517,8 +528,9 @@ def create_app(
                         overlay_adapter.clear(overlay_id)
                     else:
                         overlay_adapter.clear()
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("api.app:520", _nikki_exc)
             ev_payload: dict[str, Any] = {"type": "coaching_overlay_clear"}
             if overlay_id:
                 ev_payload["id"] = overlay_id
@@ -555,6 +567,8 @@ def create_app(
 
                 saved = bool(settings.save("NIKKI_AGENT_CURSOR_SPEED", norm))
             except Exception as exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("api.app:557", exc)
                 return _ack(False, f"Could not save cursor speed ({type(exc).__name__}).")
             if not saved:
                 return _ack(False, "Could not save cursor speed.")
@@ -775,8 +789,9 @@ def create_app(
         if runner is not None and getattr(runner, "task_id", None):
             try:
                 initial["task"] = runner.view()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("api.app:778", _nikki_exc)
         await _ws_send(initial)
 
         async def _sender() -> None:

@@ -67,7 +67,9 @@ def _work_window_rect() -> tuple[int, int, int, int] | None:
     try:
         from nikki.agent import window_guard
         from nikki.perception import win32_windows
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.proactive_vision:70", _nikki_exc)
         return None
     try:
         for info in _list_visible_windows(win32_windows):
@@ -104,7 +106,9 @@ def _protected_visible() -> bool:
             if window_guard.classify_window(info, block_private=True).blocked:
                 return True
         return False
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.proactive_vision:107", _nikki_exc)
         return True
 
 
@@ -130,7 +134,9 @@ def _blocked_foreground() -> bool:
 
         status = window_guard.inspect_foreground(block_private=True)
         return bool(status.blocked)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.proactive_vision:133", _nikki_exc)
         return True
 
 
@@ -158,7 +164,9 @@ def capture_via_rust(max_edge: int = 1280) -> tuple[bytes, dict] | None:
         finally:
             _cleanup_shot_file(shot_path)
         return (data, meta) if data else None
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.proactive_vision:161", _nikki_exc)
         return None
 
 

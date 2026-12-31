@@ -204,7 +204,9 @@ def _serialised(fn):
 def load(store: Any, task_id: str) -> Optional[WorkState]:
     try:
         row = store.get_task(task_id)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("mind.work_state:207", _nikki_exc)
         return None
     return from_row(store, row) if row else None
 
@@ -212,7 +214,9 @@ def load(store: Any, task_id: str) -> Optional[WorkState]:
 def _now(store: Any) -> float:
     try:
         return float(store._now())
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("mind.work_state:215", _nikki_exc)
         return time.time()
 
 
@@ -494,6 +498,15 @@ def accept_unconfirmed(store: Any, task_id: str) -> Optional[WorkState]:
     ws = load(store, task_id)
     if ws is None or ws.status != "interrupted":
         return ws
+    if hasattr(store, "events") and hasattr(store, "review_event"):
+        from nikki.agent.store import DESKTOP_EFFECTS
+
+        for event in store.events(task_id) or ():
+            if (
+                str(event.get("tool_name") or "") in DESKTOP_EFFECTS
+                and str(event.get("status") or "") in UNCONFIRMED_EVENTS
+            ):
+                store.review_event(str(event.get("id") or ""), "user confirmed safe to resume")
     return transition(store, task_id, "recoverable", "you confirmed it is safe to go on")
 
 
@@ -584,7 +597,9 @@ def project_of(state: Any, text: str) -> str:
         from nikki.ai import preferences
 
         return preferences.detect_project(text, known)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("mind.work_state:587", _nikki_exc)
         return ""
 
 
@@ -690,7 +705,9 @@ def preference_note(state: Any, ws: WorkState) -> str:
         from nikki.ai import preferences
 
         found = preferences.for_state(state, f"{ws.title} {ws.project}".strip(), action=False)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("mind.work_state:693", _nikki_exc)
         return ""
     parts = [f"{c.label} {', '.join(c.values)}" for c in getattr(found, "choices", ()) if c.values][:3]
     return f" I'll keep your preferences in mind: {'; '.join(parts)}." if parts else ""

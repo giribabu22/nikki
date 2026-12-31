@@ -4,6 +4,9 @@
 //! non-blocking Win32 window enumeration helpers, UIA snapshot/verification
 //! types, and pure-Rust verification/pattern guards.
 
+pub mod locate;
+pub mod look;
+pub mod scene_types;
 pub mod types;
 
 #[cfg(windows)]
@@ -20,11 +23,15 @@ pub use types::{
     run_with_invoke_timeout, verify_live_target,
 };
 
+pub use locate::{MatchKind, Purpose, clean_label, is_control, is_editable, is_interactive};
+pub use look::{LookDiff, NamedChange, TopWindow, UiLook, WindowFacts, count_text, plain_text, same_text};
+pub use scene_types::{AppWindows, MatchStatus, Press, Pressed, SceneNode, UiLive, UiMatch, UiScene};
+
 #[cfg(windows)]
-pub use windows::{UiaEngine, enumerate_visible_windows, window_info_from_hwnd};
+pub use windows::{UiaEngine, app_windows, enumerate_visible_windows, root_owner, window_facts, window_info_from_hwnd};
 
 #[cfg(not(windows))]
-pub use stub::{UiaEngine, enumerate_visible_windows, window_info_from_hwnd};
+pub use stub::{UiaEngine, app_windows, enumerate_visible_windows, root_owner, window_facts, window_info_from_hwnd};
 
 #[cfg(test)]
 mod tests {

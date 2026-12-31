@@ -236,8 +236,9 @@ class ConversationContext:
                 if turn.role == "user":
                     try:
                         self._on_turn_dropped(turn)
-                    except Exception:
-                        pass
+                    except Exception as _nikki_exc:
+                        from nikki.core.app_log import report_error as _nikki_report_error
+                        _nikki_report_error("ai.conversation:239", _nikki_exc)
 
     def build_history(
         self, max_turns: int = _MAX_TURNS, now: float | None = None, max_chars: int = _MAX_HISTORY_CHARS

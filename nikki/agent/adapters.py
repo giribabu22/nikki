@@ -5,9 +5,11 @@ and reports where it is."""
 from __future__ import annotations
 
 import math
+import re
 import time
 from typing import Any, Iterable, Mapping, Optional, Protocol
 
+from nikki.agent import app_surface
 from nikki.agent.agent_common import AgentError
 from nikki.agent.overlay_tools import OVERLAY_SCHEMAS
 from nikki.agent.schemas import AgentAction, ToolOutcome
@@ -80,6 +82,8 @@ LOCAL_SCHEMAS: dict[str, dict] = {
     "app_click": _fn(
         "app_click", "Click a control, or set an exact named control to a desired state and verify it.",
         {"window": {"type": "string"}, "control": {"type": "string"},
+         "how": {"type": "string", "enum": ["click", "double", "right", "open", "hover"],
+                 "description": "Left out for a normal click"},
          "desired_state": {"type": "string", "enum": ["checked", "unchecked", "selected", "expanded", "collapsed"],
                            "description": "Use for checkboxes, tabs, list or radio items, trees and dropdowns. Skips input if already set."}},
         ["window", "control"],
@@ -87,8 +91,21 @@ LOCAL_SCHEMAS: dict[str, dict] = {
     "app_type": _fn(
         "app_type", "Type text into a control in an application window.",
         {"window": {"type": "string"}, "control": {"type": "string"}, "text": {"type": "string"},
-         "replace": {"type": "boolean", "description": "Replace existing text instead of appending"}},
+         "replace": {"type": "boolean", "description": "Replace existing text instead of appending"},
+         "submit": {"type": "boolean", "description": "Press Enter afterwards"}},
         ["window", "control", "text"],
+    ),
+    "app_set": _fn(
+        "app_set", "Set a dropdown, slider, number box, switch or checkbox to a value and check that it took.",
+        {"window": {"type": "string"}, "control": {"type": "string"},
+         "value": {"type": "string", "description": "The option, the number, or on/off"}},
+        ["window", "control", "value"],
+    ),
+    "app_drag": _fn(
+        "app_drag", "Drag one control onto another in the same window.",
+        {"window": {"type": "string"}, "control": {"type": "string"},
+         "to": {"type": "string", "description": "The control to drop it on"}},
+        ["window", "control", "to"],
     ),
     "list_windows": _fn("list_windows", "List currently open desktop application windows."),
     "app_inspect": _fn(
@@ -158,9 +175,12 @@ LOCAL_SCHEMAS: dict[str, dict] = {
     "mouse_triple_click": _fn("mouse_triple_click", "Triple-click a screen point.",
                       {"x": {"type": "integer"}, "y": {"type": "integer"}, "window": {"type": "string"}}, ["x", "y"]),
     "app_scroll": _fn("app_scroll", "Scroll inside a named window.",
-                      {"window": {"type": "string"}, "delta": {"type": "integer"}}, ["window", "delta"]),
-    "app_wait": _fn("app_wait", "Wait up to ten seconds for a named window.",
-                    {"window": {"type": "string"}, "timeout_s": {"type": "number"}}, ["window"]),
+                      {"window": {"type": "string"}, "delta": {"type": "integer"},
+                       "direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
+                       "control": {"type": "string", "description": "The list or area to scroll, if there are several"}},
+                      ["window"]),
+    "app_wait": _fn("app_wait", "Wait up to ten seconds for a named window, or for a control in it.",
+                    {"window": {"type": "string"}, "control": {"type": "string"}, "timeout_s": {"type": "number"}}, ["window"]),
     "screen_info": _fn("screen_info", "Read monitor layout, cursor position and foreground app.", {}, []),
     "mouse_double_click": _fn(
         "mouse_double_click",
@@ -284,6 +304,60 @@ LOCAL_SCHEMAS: dict[str, dict] = {
         },
         ["manager", "package"],
     ),
+    "excel_build_tsv": _fn(
+        "excel_build_tsv",
+        "Format rows into formula-safe tab-separated text for pasting into Excel.",
+        {
+            "rows": {"type": "array", "description": "2D array of row cells"},
+            "allow_formulas": {"type": "boolean", "description": "Allow safe formulas (SUM/AVERAGE/IF/...)"},
+        },
+        ["rows"],
+    ),
+    "excel_build_xlsx": _fn(
+        "excel_build_xlsx",
+        "Create and verify a formula-safe .xlsx workbook in an allowed folder.",
+        {
+            "path": {"type": "string", "description": "Destination .xlsx path"},
+            "rows": {"type": "array", "description": "2D array of row cells"},
+            "sheet_name": {"type": "string", "description": "Worksheet name"},
+            "allow_formulas": {"type": "boolean", "description": "Allow safe formulas"},
+            "overwrite": {"type": "boolean", "description": "Replace existing file (asks approval)"},
+        },
+        ["path", "rows"],
+    ),
+    "word_build_docx": _fn(
+        "word_build_docx",
+        "Create and verify a .docx Word document in an allowed folder.",
+        {
+            "path": {"type": "string", "description": "Destination .docx path"},
+            "title": {"type": "string", "description": "Document title"},
+            "paragraphs": {"type": "array", "description": "Body paragraph strings"},
+            "table_rows": {"type": "array", "description": "Optional table rows"},
+            "overwrite": {"type": "boolean", "description": "Replace existing file (asks approval)"},
+        },
+        ["path"],
+    ),
+    "powerpoint_build_pptx": _fn(
+        "powerpoint_build_pptx",
+        "Create and verify a .pptx PowerPoint deck in an allowed folder.",
+        {
+            "path": {"type": "string", "description": "Destination .pptx path"},
+            "slides": {"type": "array", "description": "Slide objects with title and bullets"},
+            "overwrite": {"type": "boolean", "description": "Replace existing file (asks approval)"},
+        },
+        ["path", "slides"],
+    ),
+    "explorer_plan_drop": _fn(
+        "explorer_plan_drop",
+        "Validate and plan a safe File Explorer drag-and-drop move (asks approval).",
+        {
+            "source_path": {"type": "string", "description": "Source file path"},
+            "target_folder": {"type": "string", "description": "Destination folder path"},
+            "source_bbox": {"type": "array", "description": "Source rect [l,t,r,b]"},
+            "target_bbox": {"type": "array", "description": "Target rect [l,t,r,b]"},
+        },
+        ["source_path", "target_folder", "source_bbox", "target_bbox"],
+    ),
     **OVERLAY_SCHEMAS,
 }
 
@@ -394,12 +468,19 @@ def _pointer_extras(args: Mapping[str, Any]) -> dict[str, Any]:
     return {key: args[key] for key in ("modifiers", "restore_cursor") if args.get(key) is not None}
 
 
+_UNIVERSAL_ONLY = frozenset({"app_set", "app_drag"})
+_LOOK_NODES = 120
+_OLD_ID_RE = re.compile(r"e\d{1,6}")
+
+
 class WindowsAdapter:
     name = "windows"
     point_tools = frozenset({"mouse_click", "mouse_double_click", "mouse_right_click", "mouse_triple_click"})
     element_tools = frozenset({
-        "app_focus", "app_close", "app_click", "app_type", "window_manage", "app_hotkey", "app_send_keys",
+        "app_focus", "app_close", "app_click", "app_type", "app_set", "app_drag", "window_manage", "app_hotkey",
+        "app_send_keys",
     })
+    control_tools = frozenset({"app_click", "app_type", "app_set", "app_drag", "app_scroll"})
 
     def __init__(
         self,
@@ -408,7 +489,8 @@ class WindowsAdapter:
         local: Iterable[str] = (
             "move_file", "find_files", "copy_file", "move_any", "rename_file", "recycle_file",
             "write_file", "edit_file",
-            "app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type",
+            "excel_build_tsv", "excel_build_xlsx", "word_build_docx", "powerpoint_build_pptx", "explorer_plan_drop",
+            "app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type", "app_set", "app_drag",
             "list_windows", "app_inspect", "window_manage", "app_hotkey", "app_send_keys",
             "app_snapshot", "app_screenshot",
             "mouse_click", "mouse_double_click", "mouse_drag", "draw_strokes", "mouse_scroll",
@@ -427,8 +509,70 @@ class WindowsAdapter:
         self._observed_process = ""
         self._observed_elements = ()
         self._observed_restart_epoch: Optional[int] = None
+        self._look: Optional[app_surface.Look] = None
+        self._working: tuple[int, int] = (0, 0)
+        self._opened: dict[str, tuple[int, int]] = {}
+        self.real_input: Optional[bool] = None
+
+    def begin_task(self) -> None:
+        self._look = None
+        self._working = (0, 0)
+        self._opened = {}
+
+    def use_window(self, hwnd: int, pid: int) -> None:
+        self._working = (int(hwnd or 0), int(pid or 0))
+
+    def universal(self) -> bool:
+        from nikki.agent.drivers import get_driver
+
+        return self._universal(get_driver())
+
+    @staticmethod
+    def _universal(driver: Any) -> bool:
+        supports = getattr(driver, "supports", None)
+        return callable(supports) and supports("act") is True
+
+    @staticmethod
+    def _open_windows(driver: Any) -> list[dict[str, Any]]:
+        listed = driver.list_windows(limit=100)
+        return [dict(w) for w in (listed or {}).get("windows") or () if isinstance(w, Mapping)]
+
+    def find_window(self, driver: Any, name: str) -> dict[str, Any]:
+        from nikki.agent import window_guard
+        from nikki.agent.drivers.rust_ctl import match_window
+
+        rows, wanted = self._open_windows(driver), str(name or "").strip()
+        working = next((w for w in rows if (w.get("hwnd"), w.get("pid")) == self._working), None)
+        if not wanted or wanted.lower() in window_guard._ACTIVE_WINDOW_NAMES:
+            found = working or next((w for w in rows if w.get("is_foreground")), None) or next(
+                (w for w in rows if not w.get("is_minimized")), None)
+        elif working is not None and match_window([working], wanted) is not None:
+            found = working
+        else:
+            found = match_window(rows, wanted)
+        if found is None:
+            raise AgentError("window_not_found", f"I couldn't find an open window for '{wanted[:80] or 'that app'}'.")
+        return found
+
+    def look(self, window: str = "", *, nodes: int = _LOOK_NODES, settle_ms: int = 0) -> app_surface.Look:
+        from nikki.agent.drivers import get_driver
+
+        driver = get_driver()
+        self._sync_driver_epoch(driver)
+        found = self.find_window(driver, window)
+        try:
+            scene = driver.scene(int(found["hwnd"]), max_nodes=nodes, settle_ms=settle_ms)
+        except AgentError as exc:
+            if exc.code != "response_too_large":
+                raise
+            scene = driver.scene(int(found["hwnd"]), max_nodes=max(20, nodes // 2), settle_ms=settle_ms)
+        look = app_surface.Look(scene)
+        self._look = look
+        self._record_observed({**scene, "elements": look.nodes})
+        return look
 
     def _clear_observed_cache(self) -> None:
+        self._look = None
         self._observed_hwnd = None
         self._observed_pid = None
         self._observed_title = ""
@@ -555,10 +699,23 @@ class WindowsAdapter:
 
     def _control_node(self, driver: Any, window: str, control: str) -> Optional[dict[str, Any]]:
         node = self._find_observed_node(window, control)
+        source = "observed_cache" if node is not None else "none"
         lookup = getattr(driver, "scene_control", None)
         if node is None and callable(lookup):
             node = lookup(window, control)
-        return node if isinstance(node, dict) else None
+            source = "scene_control" if node is not None else "miss"
+        if isinstance(node, dict):
+            print(
+                f"[Nikki STEP] adapters._control_node: source={source} window={window!r} "
+                f"control={control!r} id={node.get('id')} role={node.get('role')} rect={node.get('rect')}",
+                flush=True,
+            )
+            return node
+        print(
+            f"[Nikki STEP] adapters._control_node: source={source} window={window!r} control={control!r} -> None",
+            flush=True,
+        )
+        return None
 
     @staticmethod
     def _element_verify_kwargs(node: dict[str, Any]) -> dict[str, Any]:
@@ -580,6 +737,8 @@ class WindowsAdapter:
         args = action.args or {}
         node: Optional[dict[str, Any]] = None
         needs_cached_node = False
+        if isinstance(element, dict) and element.get("at"):
+            return {"status": "matched"}
         if isinstance(element, dict) and (element.get("element_id") or element.get("id")):
             needs_cached_node = True
             eid = str(element.get("element_id") or element.get("id") or "").strip()
@@ -636,6 +795,8 @@ class WindowsAdapter:
 
     def tool_schemas(self, names: Optional[Iterable[str]] = None) -> list[dict]:
         wanted = list(names) if names is not None else [*self.local, *self.tools]
+        if _UNIVERSAL_ONLY & set(wanted) and not self.universal():
+            wanted = [n for n in wanted if n not in _UNIVERSAL_ONLY]
         out = [LOCAL_SCHEMAS[n] for n in wanted if n in self.local]
         remote = [n for n in wanted if n in self.tools]
         if not remote:
@@ -648,6 +809,156 @@ class WindowsAdapter:
             if schema:
                 out.append(schema)
         return out
+
+    def finds_control(self, tool: str, args: Mapping[str, Any]) -> bool:
+        return tool in self.control_tools and self.universal()
+
+    def inspect_control(self, tool: str, args: Mapping[str, Any]) -> tuple[Optional[dict], ToolOutcome]:
+        from nikki.agent.drivers import get_driver
+
+        driver = get_driver()
+        self._sync_driver_epoch(driver)
+        control = str(args.get("control") or "").strip()
+        purpose = app_surface.purpose_of(tool, args)
+        try:
+            window = self.find_window(driver, str(args.get("window") or ""))
+            if tool == "app_scroll" and not control:
+                element, told = self._scroll_target(driver, window)
+            else:
+                element, told = self._locate_control(driver, window, control, purpose)
+            if element is not None and tool == "app_drag":
+                drop, told = self._locate_control(driver, window, str(args.get("to") or "").strip(), "click")
+                if drop is None:
+                    return None, told
+                left, top, right, bottom = drop["rect"]
+                element.update(drop_at=[(left + right) // 2, (top + bottom) // 2], drop_name=drop["name"])
+        except AgentError as exc:
+            if exc.code == "sidecar_crashed":
+                self._clear_observed_cache()
+            return None, ToolOutcome(False, app_surface.problem_words(exc.code, exc.message), {}, exc.code)
+        if element is None:
+            return None, told
+        from nikki.agent import window_guard
+
+        status = window_guard.classify_window(
+            {"title": element.get("surface_title") or element["title"], "process": element["process"]}, block_private=True)
+        if status.blocked:
+            return None, ToolOutcome(False, "That window is off limits for me.", {}, "blocked_window")
+        return element, ToolOutcome(True, f"Found {app_surface.label_of(element)}.", {})
+
+    def _locate_control(self, driver: Any, window: Mapping[str, Any], control: str, purpose: str
+                        ) -> tuple[Optional[dict], ToolOutcome]:
+        if not control:
+            return None, ToolOutcome(False, "Which control do you mean?", {}, "control_not_found")
+        look = self._look if self._look is not None and self._look.hwnd == int(window["hwnd"]) else None
+        node = look.by_id.get(control) if look is not None else None
+        if node is not None:
+            return app_surface.element_for(node, look.window, look.surface_of(node)), ToolOutcome(True, "Found it.")
+        if _OLD_ID_RE.fullmatch(control):
+            return None, ToolOutcome(False, app_surface.problem_words("target_not_cached"), {}, "target_not_cached")
+        found = driver.find_control(int(window["hwnd"]), control[:160], purpose=purpose)
+        shown = dict(found.get("window") or window)
+        controls = [dict(n) for n in found.get("controls") or () if isinstance(n, Mapping)]
+        surfaces = {s.get("hwnd"): s for s in found.get("surfaces") or () if isinstance(s, Mapping)}
+        if found.get("status") == "found" and controls:
+            node = controls[0]
+            return app_surface.element_for(node, shown, surfaces.get(node.get("surface")) or node.get("in") or {}), (
+                ToolOutcome(True, "Found it."))
+        names = app_surface.names_of(controls, shown)
+        if found.get("status") == "ambiguous":
+            return None, ToolOutcome(False, f"Several controls match '{control[:60]}': {names}. Name one of them.",
+                                     {"candidates": names}, "ambiguous")
+        if purpose in ("click", "double_click", "right_click", "open"):
+            seen = self._words_on_screen(driver, shown, control)
+            if seen is not None:
+                return seen, ToolOutcome(True, "Found the words on the screen.")
+        hint = f" The closest I see: {names}." if names else ""
+        return None, ToolOutcome(False, f"I couldn't find '{control[:60]}' in {app_surface.app_name(shown)}.{hint}",
+                                 {"candidates": names}, "control_not_found")
+
+    @staticmethod
+    def _words_on_screen(driver: Any, window: Mapping[str, Any], words: str) -> Optional[dict]:
+        reader = getattr(driver, "find_text_on_window", None)
+        if not callable(reader) or not window.get("is_foreground"):
+            return None
+        try:
+            hits = reader(str(window["hwnd"]), words[:120], expected_hwnd=window["hwnd"], expected_pid=window["pid"])
+        except AgentError:
+            return None
+        exact = [m for m in hits.get("matches") or ()
+                 if isinstance(m, Mapping) and " ".join(str(m.get("text") or "").lower().split()) == " ".join(words.lower().split())]
+        if len(exact) != 1 or len(exact[0].get("rect") or ()) != 4:
+            return None
+        left, top = (window.get("rect") or [0, 0])[:2]
+        rect = [int(v) + (left if i % 2 == 0 else top) for i, v in enumerate(exact[0]["rect"])]
+        node = {"role": "ctrl", "name": str(exact[0]["text"]), "rect": rect}
+        element = app_surface.element_for(node, window, {"title": window.get("title"), "kind": "main"})
+        element["at"] = [(rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2]
+        return element
+
+    def _scroll_target(self, driver: Any, window: Mapping[str, Any]) -> tuple[Optional[dict], ToolOutcome]:
+        look = self._look if self._look is not None and self._look.hwnd == int(window["hwnd"]) else self.look(
+            str(window["hwnd"]))
+        front = next((s.get("hwnd") for s in look.surfaces if s.get("front")), None)
+        able = [n for n in look.nodes if "scr" in (n.get("actions") or ())]
+        able = [n for n in able if n.get("surface") == front] or able
+        if not able:
+            able = [n for n in look.nodes if n.get("role") in ("doc", "list", "tree", "table", "edit")]
+        if not able:
+            return None, ToolOutcome(False, "I don't see anything to scroll there.", {}, "control_not_found")
+        node = max(able, key=lambda n: app_surface._area(n.get("rect")))
+        return app_surface.element_for(node, look.window, look.surface_of(node)), ToolOutcome(True, "Found it.")
+
+    def _act_on_control(self, driver: Any, action: AgentAction) -> ToolOutcome:
+        args, target = action.args or {}, dict(action.control_target or {})
+        if target.get("at"):
+            return self._click_words(driver, target, args)
+        old_id = str(target.get("element_id") or "")
+        rebind = getattr(driver, "rebind_scene_control", None)
+        if callable(rebind):
+            rebound = rebind(target)
+            if rebound and rebound != old_id:
+                print(
+                    f"[Nikki STEP] adapters._act_on_control: rebound id {old_id!r} -> {rebound!r} "
+                    f"name={target.get('name')!r} role={target.get('role')!r} rect={target.get('rect')}",
+                    flush=True,
+                )
+                target["element_id"] = rebound
+        verb, options = app_surface.plan_act(action.tool, args, target)
+        if verb == "drag" and len(options["to"]) != 2:
+            return ToolOutcome(False, "I need to know where to drop it.", {}, "invalid_args")
+        if self.real_input is not None:
+            options["real_input"] = self.real_input
+        try:
+            result = driver.act(target, verb, **options)
+        except AgentError as exc:
+            print(
+                f"[Nikki STEP] adapters._act_on_control: error code={exc.code!r} id={target.get('element_id')!r} "
+                f"name={target.get('name')!r} msg={exc.message!r}",
+                flush=True,
+            )
+            if exc.code == "sidecar_crashed":
+                raise
+            return ToolOutcome(False, app_surface.problem_words(exc.code, exc.message, target), {}, exc.code)
+        print(
+            f"[Nikki STEP] adapters._act_on_control: ok id={target.get('element_id')!r} verb={verb!r} "
+            f"name={target.get('name')!r} verified={result.get('verified')} changed={result.get('changed')}",
+            flush=True,
+        )
+        return app_surface.outcome_of(result, verb, target, options, args)
+
+    @staticmethod
+    def _click_words(driver: Any, target: Mapping[str, Any], args: Mapping[str, Any]) -> ToolOutcome:
+        from nikki.agent.drivers.rust_ctl import watched_input
+
+        verb = app_surface.CLICK_WAYS.get(str(args.get("how") or "").strip().lower(), "click")
+        with watched_input():
+            result = driver.click_point(
+                target["at"][0], target["at"][1], button="right" if verb == "right_click" else "left",
+                clicks=2 if verb in ("double_click", "open") else 1, window=str(target["hwnd"]),
+                expected_hwnd=target["hwnd"], expected_pid=target["pid"],
+            )
+        return app_surface.outcome_of({**result, "sent": True, "delivered": True}, verb, target, {}, args)
 
     def inspect_state(self, args) -> tuple[Optional[dict], ToolOutcome]:
         from nikki.agent.agent_common import AgentError
@@ -895,6 +1206,11 @@ class WindowsAdapter:
                 if not checked_any:
                     return [window_guard._unreadable_window()]
                 return found
+            if self._universal(driver):
+                try:
+                    return [self.find_window(driver, "")]
+                except AgentError:
+                    return [] if action.tool in ("clipboard_read", "clipboard_write") else [window_guard._unreadable_window()]
             try:
                 snap = driver.observe("")
             except AgentError as exc:
@@ -905,9 +1221,11 @@ class WindowsAdapter:
                 return [window_guard._unreadable_window()]
             win = dict((snap.raw or {}).get("window") or {})
             return [win] if win else [window_guard._unreadable_window()]
-        windows = [self.inspect(name)[0]]
-        listed = driver.list_windows().get("windows") or ()
-        windows += [win for win in listed if window_guard.matches(win, name)][:1]
+        first = self.inspect(name)[0]
+        windows = [first] if first else []
+        if not (first and first.get("hwnd")):
+            listed = driver.list_windows().get("windows") or ()
+            windows += [win for win in listed if window_guard.matches(win, name)][:1]
         return windows
 
     def snapshot(self, window: str = "") -> ToolOutcome:
@@ -962,6 +1280,10 @@ class WindowsAdapter:
                 )
                 verb = "Overwrote" if data.get("overwritten") else "Wrote"
                 return ToolOutcome(True, f"{verb} {data['file']} ({data.get('bytes', 0)} bytes).", data)
+            if action.tool in (
+                "excel_build_tsv", "excel_build_xlsx", "word_build_docx", "powerpoint_build_pptx", "explorer_plan_drop",
+            ):
+                return self.run_office_skill(action.tool, args)
             if action.tool == "edit_file":
                 new_text = "" if args.get("new_text") is None else str(args.get("new_text"))
                 data = files.edit_file(
@@ -971,7 +1293,7 @@ class WindowsAdapter:
                 )
                 return ToolOutcome(True, f"Edited {data['file']} ({data.get('replacements', 1)} replacement(s)).", data)
             if action.tool in (
-                "app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type",
+                "app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type", "app_set", "app_drag",
                 "list_windows", "app_inspect", "window_manage", "app_hotkey", "app_send_keys",
                 "app_snapshot", "app_screenshot",
                 "mouse_click", "mouse_double_click", "mouse_drag", "draw_strokes", "mouse_scroll",
@@ -984,10 +1306,22 @@ class WindowsAdapter:
                 driver = require_driver(action.tool)
                 self._sync_driver_epoch(driver)
 
+                if action.tool in self.control_tools and (action.control_target or {}).get("tag") == "desktop_control" and (
+                        self._universal(driver)):
+                    return self._act_on_control(driver, action)
+                if action.tool in _UNIVERSAL_ONLY:
+                    return ToolOutcome(False, "This engine can't do that yet.", {}, "not_supported")
+                if action.tool in ("app_controls", "app_inspect", "app_snapshot") and self._universal(driver):
+                    return self._look_outcome(str(args.get("window") or ""))
+                if action.tool == "app_wait" and self._universal(driver):
+                    return self._wait_for(driver, args)
                 if action.tool == "app_open":
                     app_name = str(args.get("app") or "")
                     from nikki.agent import gateway, policy
 
+                    kept = self._own_window(driver, app_name)
+                    if kept is not None:
+                        return self._back_to(driver, app_name, kept)
                     pre_windows = self._snapshot_windows_safe(driver)
                     approved_dev_admin = (
                         bool(gateway.active_approval_for(action))
@@ -1000,6 +1334,7 @@ class WindowsAdapter:
                     )
                     data = self._verify_app_launch(driver, app_name, data, pre_windows)
                     data = self._bring_launched_to_front(driver, data)
+                    self._remember_opened(app_name, data)
                     return ToolOutcome(True, data.get("evidence") or f"Opened {data['app']}.", data)
                 if action.tool == "app_focus":
                     win = str(args.get("app") or "")
@@ -1036,7 +1371,16 @@ class WindowsAdapter:
                     if node is not None and node.get("id"):
                         data = driver.invoke_control(**self._element_verify_kwargs(node))
                         msg = str(data.get("message") or "").strip() or f"Clicked {ctrl} in {win}."
+                        print(
+                            f"[Nikki STEP] adapters.app_click: ok=True window={win!r} control={ctrl!r} "
+                            f"id={node.get('id')} msg={msg!r}",
+                            flush=True,
+                        )
                         return ToolOutcome(True, msg, data)
+                    print(
+                        f"[Nikki STEP] adapters.app_click: ok=False code=target_not_cached window={win!r} control={ctrl!r}",
+                        flush=True,
+                    )
                     return ToolOutcome(
                         False,
                         "Target control is not in the current snapshot cache; observe the window first.",
@@ -1522,6 +1866,8 @@ class WindowsAdapter:
         try:
             text = client.call_tool_sync(action.tool, dict(action.args or {}), confirmed=confirmed)
         except Exception as exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.adapters:1524", exc)
             return ToolOutcome(False, f"{action.tool} failed ({type(exc).__name__}).", {}, "failed")
         text = str(text)
         stripped = text.lstrip()
@@ -1538,6 +1884,76 @@ class WindowsAdapter:
         err_code = "wrong_tool" if is_wrong_tool else (None if ok else "failed")
         return ToolOutcome(ok, text, {}, err_code)
 
+    def _remember_opened(self, app_name: str, data: Mapping[str, Any]) -> None:
+        from nikki.agent.session_tracker import normalize_app
+
+        hwnd, pid = data.get("hwnd"), data.get("pid")
+        if data.get("window_ready") is True and type(hwnd) is int and type(pid) is int:
+            self._opened[normalize_app(app_name)[0]] = (hwnd, pid)
+            self.use_window(hwnd, pid)
+
+    def _own_window(self, driver: Any, app_name: str) -> Optional[dict[str, Any]]:
+        from nikki.agent.session_tracker import normalize_app
+
+        kept = self._opened.get(normalize_app(app_name)[0])
+        if kept is None or not callable(getattr(driver, "focus", None)):
+            return None
+        return next((w for w in self._open_windows(driver) if (w.get("hwnd"), w.get("pid")) == kept), None)
+
+    def _back_to(self, driver: Any, app_name: str, window: Mapping[str, Any]) -> ToolOutcome:
+        focused = driver.focus(str(window["hwnd"]), expected_hwnd=window["hwnd"], expected_pid=window["pid"])
+        self.use_window(window["hwnd"], window["pid"])
+        label = app_surface.app_name(window)
+        front = focused.get("verified") is True
+        data = {
+            "app": app_name, "window": str(window.get("title") or label), "hwnd": window["hwnd"], "pid": window["pid"],
+            "window_ready": True, "in_front": front, "verified": front, "sent": True, "changed": front, "reused": True,
+            "evidence": f"{label} was already open, so I went back to it." if front else f"{label} is open but didn't come to the front.",
+        }
+        return ToolOutcome(True, data["evidence"], data)
+
+    def _look_outcome(self, window: str) -> ToolOutcome:
+        look = self.look(window)
+        summary = f"Window: {app_surface.window_words(look.window)}\n{app_surface.describe(look)}"
+        data = {
+            "window": look.window, "window_title": look.title, "hwnd": look.hwnd, "pid": look.pid, "process": look.process,
+            "elements": look.nodes, "controls": look.nodes, "count": look.total, "summary": summary, "surfaces": look.surfaces,
+            "is_sparse": look.sparse,
+        }
+        return ToolOutcome(True, summary, data)
+
+    def _wait_for(self, driver: Any, args: Mapping[str, Any]) -> ToolOutcome:
+        name, control = str(args.get("window") or "").strip(), str(args.get("control") or "").strip()
+        try:
+            limit = max(0.2, min(10.0, float(args.get("timeout_s") or 5.0)))
+        except (TypeError, ValueError):
+            limit = 5.0
+        deadline = time.monotonic() + limit
+        problem = "It didn't show up in time."
+        while True:
+            left = deadline - time.monotonic()
+            try:
+                window = self.find_window(driver, name)
+                scene = driver.scene(int(window["hwnd"]), max_nodes=20, settle_ms=int(max(0.0, min(left, 6.0)) * 1000))
+                calm = scene.get("busy") is not True and scene.get("settled") is not False
+                shown = True
+                if calm and control:
+                    shown = driver.find_control(int(window["hwnd"]), control[:160], reveal=False).get("status") != "missing"
+                if calm and shown:
+                    self._look = None
+                    label = app_surface.app_name(window)
+                    said = f"'{control}' is there now." if control else f"{label} is ready."
+                    return ToolOutcome(True, said, {"verified": True, "window": label, "hwnd": window["hwnd"], "evidence": said})
+                problem = f"'{control}' didn't show up in time." if control and not shown else "The app is still busy."
+            except AgentError as exc:
+                if exc.code not in ("window_not_found", "no_foreground_window", "stale_target"):
+                    raise
+                problem = exc.message
+            if deadline - time.monotonic() <= 0.15:
+                self._look = None
+                return ToolOutcome(False, problem, {"verified": False, "evidence": problem}, "window_timeout")
+            self._wait_briefly(driver, min(0.4, max(0.1, deadline - time.monotonic())))
+
     @staticmethod
     def _snapshot_windows_safe(driver: Any) -> dict[int, dict[str, Any]]:
         try:
@@ -1548,7 +1964,9 @@ class WindowsAdapter:
                 if isinstance(w, Mapping) and int(w.get("hwnd") or 0) > 0:
                     out[int(w["hwnd"])] = dict(w)
             return out
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.adapters:1551", _nikki_exc)
             return {}
 
     @staticmethod
@@ -1667,10 +2085,10 @@ class WindowsAdapter:
             if remaining <= 0.0:
                 break
             if event_available:
-                # Stay safely below the sidecar IPC default timeout (2.5s) and wake early on WinEvent.
-                wait_ms = max(100, min(1500, int(remaining * 1000)))
+                # Sidecar WaitWindowEvent defaults to a 10s IPC timeout; wake early on WinEvent.
+                wait_ms = max(100, min(3000, int(remaining * 1000)))
                 try:
-                    ev = wait_fn("", timeout_ms=wait_ms, poll_ms=100)
+                    ev = wait_fn("", timeout_ms=wait_ms, poll_ms=50)
                     event_wait_used = True
                     if isinstance(ev, Mapping) and ev.get("changed"):
                         event_wake_count += 1

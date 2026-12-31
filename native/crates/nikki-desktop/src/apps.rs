@@ -497,10 +497,41 @@ mod platform {
             .unwrap_or(&raw)
             .trim()
             .to_string();
-        if unquoted.is_empty() || unquoted.contains('%') {
+        let expanded = expand_env_vars(&unquoted);
+        if expanded.is_empty() || expanded.contains('%') {
             return None;
         }
-        Some(unquoted)
+        Some(expanded)
+    }
+
+    fn expand_env_vars(input: &str) -> String {
+        if !input.contains('%') {
+            return input.to_string();
+        }
+        let mut out = String::with_capacity(input.len());
+        let mut rest = input;
+        while let Some(start) = rest.find('%') {
+            out.push_str(&rest[..start]);
+            let after_start = &rest[start + 1..];
+            let Some(end) = after_start.find('%') else {
+                out.push('%');
+                out.push_str(after_start);
+                return out;
+            };
+            let var_name = &after_start[..end];
+            if !var_name.is_empty()
+                && let Some((_, val)) = std::env::vars().find(|(k, _)| k.eq_ignore_ascii_case(var_name))
+            {
+                out.push_str(&val);
+            } else {
+                out.push('%');
+                out.push_str(var_name);
+                out.push('%');
+            }
+            rest = &after_start[end + 1..];
+        }
+        out.push_str(rest);
+        out
     }
 
     fn scan_registry_app_paths(hive: HKEY, out: &mut Vec<InstalledApp>) {

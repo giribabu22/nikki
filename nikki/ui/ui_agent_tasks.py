@@ -38,7 +38,7 @@ from nikki.agent import policy_file
 from nikki.agent import search as web_search
 from nikki.ui.ui_material import M
 
-VERDICT_BADGE = {"verified": "✅ checked", "uncertain": "❔ not confirmed", "failed": "❌ failed", None: ""}
+VERDICT_BADGE = {"verified": "✅ checked", "uncertain": "❔ not confirmed", "failed": "❌ failed", "asked": "💬 asked you", None: ""}
 STEP_MARK = {"verified": "✓", "uncertain": "?", "failed": "✗", None: "•"}
 STATUS_TEXT = {
     None: "Ready for a task",
@@ -150,7 +150,7 @@ TASK_CATEGORIES: dict[str, tuple[str, tuple[str, ...]]] = {
         ),
     ),
     "Desktop applications": (
-        "Controls allowed desktop apps with Nikki's desktop engine (nikki-ctl) and keeps working in the same app across follow-up requests. Paint edits show what she sees and ask before each step.",
+        "Controls allowed desktop apps with Nikki's desktop engine (nikki-ctl) and keeps working in the same app across follow-up requests. Routine actions follow your desktop approval settings.",
         (
             "Open Paint and draw a house",
             "Add a tree beside it",
@@ -569,10 +569,14 @@ class AgentTasksPage(QWidget):
         self.history_detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
         hist_layout.addWidget(self.history_detail)
         undo_row = QHBoxLayout()
+        self.resume_past_btn = QPushButton("▶ Resume selected task")
+        self.resume_past_btn.setEnabled(False)
+        self.resume_past_btn.clicked.connect(self._resume_selected_task)
         self.undo_file_btn = QPushButton("↩ Undo last file change")
         self.undo_file_btn.clicked.connect(self._undo_last_file)
         self.undo_label = QLabel("")
         self.undo_label.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        undo_row.addWidget(self.resume_past_btn)
         undo_row.addWidget(self.undo_file_btn)
         undo_row.addWidget(self.undo_label, 1)
         hist_layout.addLayout(undo_row)
@@ -819,8 +823,8 @@ class AgentTasksPage(QWidget):
         self.steer_edit.setVisible(advanced)
         self.steer_btn.setVisible(advanced)
         self.back_btn.setVisible(advanced)
-        self.pause_btn.setVisible(advanced)
-        self.resume_btn.setVisible(advanced)
+        self.pause_btn.setVisible(True)
+        self.resume_btn.setVisible(True)
         self.take_btn.setVisible(advanced)
         self.queue_label.setVisible(advanced)
         self.clear_queue_btn.setVisible(advanced)
@@ -874,16 +878,28 @@ class AgentTasksPage(QWidget):
         if not ok:
             runner = self._runner_getter()
             if runner is not None and getattr(runner, "active", False) and getattr(runner, "task_type", "") == "research":
-                if hasattr(runner, "_steer"):
-                    runner._steer.append(text[:200])
+                if callable(getattr(runner, "steer", None)):
+                    runner.steer(text[:200])
+                elif hasattr(runner, "_steer"):
+                    lock = getattr(runner, "_lock", None)
+                    if lock is not None:
+                        with lock:
+                            runner._steer.append(text[:200])
+                            if hasattr(runner, "_steer_redirect"):
+                                runner._steer_redirect.append(False)
+                    else:
+                        runner._steer.append(text[:200])
+                        if hasattr(runner, "_steer_redirect"):
+                            runner._steer_redirect.append(False)
                 notes = getattr(runner, "steer_notes", None)
                 if isinstance(notes, list):
                     notes.append(text[:200])
                 else:
                     try:
                         runner.steer_notes = [text[:200]]
-                    except Exception:
-                        pass
+                    except Exception as _nikki_exc:
+                        from nikki.core.app_log import report_error as _nikki_report_error
+                        _nikki_report_error("ui.ui_agent_tasks:885", _nikki_exc)
                 if getattr(runner, "_pause", None) is not None and runner._pause.is_set() and not getattr(runner, "pending_approval", None):
                     runner.resume()
                 self.action_label.setText("Okay, I'll factor that into the research.")
@@ -975,8 +991,9 @@ class AgentTasksPage(QWidget):
             for ev_name, cb in self._bus_callbacks:
                 try:
                     bus.unsubscribe(ev_name, cb)
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("ui.ui_agent_tasks:978", _nikki_exc)
         self._bus_callbacks = []
         self._listening_bus = None
 
@@ -987,8 +1004,9 @@ class AgentTasksPage(QWidget):
         if runner is not None and hasattr(runner, "remove_listener"):
             try:
                 runner.remove_listener(self._event.emit)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ui.ui_agent_tasks:990", _nikki_exc)
         self._listening_to = None
         super().closeEvent(event)
 
@@ -1266,8 +1284,29 @@ class AgentTasksPage(QWidget):
                     mark = "👍" if dec == "approved" else ("✋" if dec == "rejected" else "•")
                     lines.append(f"  {mark} {ap.get('summary') or ''} ({dec})")
             self.history_detail.setText("\n".join(lines))
+            self.resume_past_btn.setEnabled(str(r.get("status") or "") in ("interrupted", "recoverable"))
         else:
             self.history_detail.setText("")
+            self.resume_past_btn.setEnabled(False)
+
+    def _resume_selected_task(self) -> None:
+        row = self.history_list.currentRow()
+        if not (0 <= row < len(self._history_rows)):
+            return
+        task = self._history_rows[row]
+        task_id = str(task.get("id") or "")
+        if not task_id:
+            return
+        from PySide6.QtWidgets import QMessageBox
+
+        state = self._state()
+        ok, msg = self._control.resume_task(task_id, state, confirmed=False)
+        if not ok and "safe" in msg.lower():
+            answer = QMessageBox.question(self, "Resume interrupted task?", msg)
+            if answer == QMessageBox.Yes:
+                ok, msg = self._control.resume_task(task_id, state, confirmed=True)
+        self.action_label.setText(msg)
+        self.refresh()
 
     def load_policy(self) -> None:
         pol = policy_file.load(self._policy_path)
@@ -1367,8 +1406,9 @@ class AgentTasksPage(QWidget):
                 from nikki.ui import ui_task_chip
 
                 ui_task_chip.show_live_bar(self._runner_getter())
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ui.ui_agent_tasks:1370", _nikki_exc)
 
         actions = QHBoxLayout()
         for label, callback in (

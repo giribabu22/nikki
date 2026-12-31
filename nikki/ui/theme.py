@@ -74,7 +74,9 @@ def system_is_dark() -> bool:
 
         if QGuiApplication.instance() is None:
             return _windows_prefers_dark()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ui.theme:77", _nikki_exc)
         return _windows_prefers_dark()
     try:
         from PySide6.QtCore import Qt
@@ -82,7 +84,9 @@ def system_is_dark() -> bool:
 
         hints = QGuiApplication.styleHints()
         return hints is not None and hints.colorScheme() == Qt.ColorScheme.Dark
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ui.theme:85", _nikki_exc)
         return False
 
 

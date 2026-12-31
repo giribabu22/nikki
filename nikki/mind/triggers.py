@@ -283,7 +283,9 @@ def _permission_ok_for(suggestion: Suggestion) -> bool:
 
         ok, _perm, _refusal = control._check_permission(suggestion.task_goal, suggestion.task_type)
         return bool(ok)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("mind.triggers:286", _nikki_exc)
         return False
 
 

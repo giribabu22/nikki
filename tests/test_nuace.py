@@ -157,7 +157,7 @@ def desktop(tmp_path, monkeypatch):
         adapters={"windows": screen},
         store=store,
         broker=broker,
-        policy_loader=AgentPolicy,
+        policy_loader=lambda: AgentPolicy(desktop_needs_approval=True),
     )
     monkeypatch.setattr(runner, "_preflight_sensitive_window", lambda: None)
     screen.runner = runner
@@ -219,6 +219,30 @@ def test_approval_rejected(desktop):
     desktop.on_request = lambda req: False
     assert run(desktop).status == TaskStatus.CANCELLED
     assert desktop.calls == []
+
+
+def test_requested_drawing_runs_without_routine_approval(desktop):
+    desktop.runner.policy_loader = AgentPolicy
+    desktop.runner.start("Open Paint and draw a house", task_type="nuace")
+    assert desktop.runner.join(8)
+    assert desktop.runner.status == TaskStatus.COMPLETED, desktop.runner.summary
+    assert desktop.approvals == []
+    assert desktop.calls.count("mouse_drag") == 9
+
+
+def test_recovery_budget_resets_after_verified_progress(desktop):
+    original_call = desktop.call
+
+    def delayed_call(action):
+        result = original_call(action)
+        desktop.delayed = True
+        return result
+
+    desktop.call = delayed_call
+    runner = run(desktop, "house")
+    assert runner.status == TaskStatus.COMPLETED, runner.summary
+    assert runner.adaptive.trace["recoveries"] > AdaptiveTask.retries
+    assert desktop.calls.count("mouse_drag") == 9
 
 
 @pytest.mark.parametrize("visible", [True, False])
@@ -325,7 +349,7 @@ def test_substitution_after_approval(desktop, change):
 
 
 def test_per_action_paint_approval_option(desktop):
-    desktop.runner.policy_loader = lambda: AgentPolicy(ask_once_for_drawing=False)
+    desktop.runner.policy_loader = lambda: AgentPolicy(desktop_needs_approval=True, ask_once_for_drawing=False)
     runner = run(desktop, "triangle using the pencil")
     assert runner.status == TaskStatus.COMPLETED, runner.summary
     assert len(desktop.approvals) == len(desktop.calls)

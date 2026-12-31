@@ -292,8 +292,9 @@ class SystemDoctorDialog(QDialog):
             try:
                 stt.preload()
                 fixed_actions.append("Speech Recognition Loaded")
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ui.ui_app_window:295", _nikki_exc)
 
             msg = ", ".join(fixed_actions) if fixed_actions else "Diagnostics verified"
             self.fix_finished.emit(True, msg)
@@ -1051,8 +1052,9 @@ class NikkiAppWindow(QMainWindow):
             for event_name, callback in self._worker_bus_subscriptions:
                 try:
                     bus.unsubscribe(event_name, callback)
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("ui.ui_app_window:1054", _nikki_exc)
         self._worker_bus_subscriptions = []
         self._connected_worker_bus = None
 
@@ -1199,8 +1201,9 @@ class NikkiAppWindow(QMainWindow):
         if bus is not None and not isinstance(bus, NonCallableMock) and callable(getattr(bus, "publish", None)):
             try:
                 bus.publish(event_name, **payload)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ui.ui_app_window:1202", _nikki_exc)
 
     def _on_screen_visibility_changed(self, payload: object) -> None:
         if not isinstance(payload, dict):
@@ -1378,8 +1381,9 @@ class NikkiAppWindow(QMainWindow):
             from nikki.ui import ui_task_chip
 
             ui_task_chip.show_live_bar()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.ui_app_window:1381", _nikki_exc)
 
     def _on_hud_pinned_toggled(self, checked: bool) -> None:
         pinned = bool(checked)
@@ -1389,8 +1393,9 @@ class NikkiAppWindow(QMainWindow):
             from nikki.ui import ui_task_chip
 
             ui_task_chip.sync_pinned_hud(pinned)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.ui_app_window:1392", _nikki_exc)
 
     def _on_external_mute_changed(self, _muted: bool = False) -> None:
         self._sync_switches()
@@ -1958,8 +1963,9 @@ class NikkiAppWindow(QMainWindow):
         if self._cam_capture is not None:
             try:
                 self._cam_capture.release()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ui.ui_app_window:1961", _nikki_exc)
             self._cam_capture = None
         self._cam_preview_running = False
         btn = getattr(self, "_cam_preview_btn", None)
@@ -2555,14 +2561,16 @@ class NikkiAppWindow(QMainWindow):
         os.environ.pop("NIKKI_LLM_API_KEY", None)
         try:
             keystore.set_secret("NIKKI_LLM_API_KEY", "")
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.ui_app_window:2558", _nikki_exc)
         try:
             from nikki.core.env_file import update_env
 
             update_env(keystore.ENV_PATH, {"NIKKI_LLM_API_KEY": ""})
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.ui_app_window:2564", _nikki_exc)
         self._refresh_key_status_ui()
         self._llm_feedback_lbl.setText("API key cleared.")
         self._llm_feedback_lbl.setStyleSheet("color: #94a3b8; font-size: 12px;")
@@ -2893,8 +2901,9 @@ class NikkiAppWindow(QMainWindow):
                     if r.status_code == 200:
                         data = r.json()
                         models = [m["name"] for m in data.get("models", [])]
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("ui.ui_app_window:2896", _nikki_exc)
 
                 if not models:
                     key = self._api_key_input.text().strip() or "none"
@@ -2973,8 +2982,9 @@ class NikkiAppWindow(QMainWindow):
                             msg = f"✓ Connected to local Ollama server! Model '{model}' is installed and active."
                         else:
                             msg = f"✓ Connected to local Ollama server! (Available models: {', '.join(available_models[:3]) or 'none yet'})"
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("ui.ui_app_window:2976", _nikki_exc)
 
                 if not ok:
                     headers = {"Authorization": f"Bearer {key}"} if key else {}
@@ -3113,8 +3123,9 @@ class NikkiAppWindow(QMainWindow):
             if not key_stored:
                 updates["NIKKI_LLM_API_KEY"] = key
             update_env(keystore.ENV_PATH, updates)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.ui_app_window:3116", _nikki_exc)
 
         from nikki.ai import cli_brain
 
@@ -3168,8 +3179,9 @@ class NikkiAppWindow(QMainWindow):
             try:
                 pct = int(msg.split("%")[0].strip())
                 self._deps_progress.setValue(pct)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ui.ui_app_window:3171", _nikki_exc)
 
     def _on_bootstrapper_done(self, ok: bool, err: str = "") -> None:
         self._deps_progress.setVisible(False)
@@ -3192,15 +3204,17 @@ class NikkiAppWindow(QMainWindow):
             if sem_mem is not None and hasattr(sem_mem, "remember"):
                 try:
                     sem_mem.remember("name", name, source="profile", confidence=1.0)
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("ui.ui_app_window:3195", _nikki_exc)
         if city:
             settings.save("NIKKI_HOME_LOCATION", city)
             if sem_mem is not None and hasattr(sem_mem, "remember"):
                 try:
                     sem_mem.remember("lives_in", city, source="profile", confidence=1.0)
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("ui.ui_app_window:3202", _nikki_exc)
         self._refresh_lookup_status()
         self._refresh_companion_continuity()
         QMessageBox.information(self, "Profile Saved", f"Profile updated for {name} ({city}).")

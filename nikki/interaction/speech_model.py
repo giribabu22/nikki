@@ -61,7 +61,9 @@ def local_path(name: str | None = None) -> Optional[str]:
         from faster_whisper.utils import download_model
 
         path = download_model(name, local_files_only=True)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.speech_model:64", _nikki_exc)
         return None
     return path if (Path(path) / "model.bin").is_file() else None
 

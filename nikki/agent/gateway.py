@@ -158,7 +158,9 @@ def _blocked_window(adapter: Any, action: AgentAction,
         if element and not on_a_checked_page:
             windows.append({**element, "process": element.get("process") or element.get("type")})
         return window_guard.first_blocked(names, windows)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.gateway:161", _nikki_exc)
         return window_guard.unverified()
 
 
@@ -268,11 +270,16 @@ def run_action(
             or (tool == "app_scroll" and args.get("x") is None and args.get("y") is None)
         )
     )
-    state_tool = tool == "app_click" and "desired_state" in args
+    finds = getattr(adapter, "finds_control", None)
+    control_tool = bool(inspect_elements) and callable(finds) and finds(tool, args) is True
+    bind_point_target = bind_point_target and not control_tool
+    state_tool = not control_tool and tool == "app_click" and "desired_state" in args
     if state_tool and (not inspect_elements or not hasattr(adapter, "inspect_state")):
         return GatewayResult(Step.UNAVAILABLE, reason="Control state inspection is required.", code="unsupported_state", **base)
 
     def inspect_target():
+        if control_tool:
+            return adapter.inspect_control(tool, args)
         if state_tool:
             return adapter.inspect_state(args)
         if app_scroll_no_coords:
@@ -280,7 +287,7 @@ def run_action(
         return adapter.inspect_click(args) if bind_point_target else adapter.inspect(target_key)
 
     needs_element = inspect_elements and (
-        bind_point_target or state_tool or tool in ELEMENT_TOOLS
+        control_tool or bind_point_target or state_tool or tool in ELEMENT_TOOLS
         or (tool == "browser_press" and args.get("ref"))
         or tool in getattr(adapter, "element_tools", ())
         or (tool in MOUSE_TOOLS and bool(args.get("window")))
@@ -289,8 +296,9 @@ def run_action(
         element, inspected = inspect_target()
         if element is None:
             return GatewayResult(Step.ELEMENT_MISSING, inspected=inspected, **base)
-        if bind_point_target or state_tool:
-            action = replace(action, control_target=element) if state_tool else replace(action, point_target=element)
+        if bind_point_target or state_tool or control_tool:
+            named = state_tool or control_tool
+            action = replace(action, control_target=element) if named else replace(action, point_target=element)
             base["action"] = action
         page_url = str(element.get("url") or page_url)
 
@@ -320,6 +328,46 @@ def run_action(
         unsafe = blocked_window()
         if unsafe is not None:
             return _refuse_window(store, unsafe, base)
+
+    def _check_control_target(pending_approval_id: str = "") -> Optional[GatewayResult]:
+        verify_fn = getattr(adapter, "verify_control_target", None)
+        if not callable(verify_fn):
+            return None
+        verdict = verify_fn(action, element)
+        if not isinstance(verdict, Mapping):
+            return None
+        v_status = str(verdict.get("status") or "").strip().lower()
+        if v_status in ("stale", "not_cached"):
+            if pending_approval_id:
+                host.broker.cancel(pending_approval_id, Outcome.CHANGED)
+            store.finish_event(
+                event_id,
+                Outcome.CHANGED.value,
+                result_summary="Target control changed before execution.",
+                error="stale_target",
+            )
+            return GatewayResult(
+                Step.CHANGED,
+                code=Outcome.CHANGED.value,
+                reason="The target control changed before I could act on it.",
+                **base,
+            )
+        if v_status == "protected":
+            if pending_approval_id:
+                host.broker.cancel(pending_approval_id, Outcome.REVOKED)
+            store.finish_event(
+                event_id,
+                Outcome.REVOKED.value,
+                result_summary="Protected credential field.",
+                error="protected_field",
+            )
+            return GatewayResult(
+                Step.BLOCKED,
+                code=Outcome.REVOKED.value,
+                reason="That control is a protected credential field, so I won't click it.",
+                **base,
+            )
+        return None
 
     if decision.needs_approval:
         broker = host.broker
@@ -362,39 +410,9 @@ def run_action(
         fresh = element
         if needs_element and (state_tool or hasattr(adapter, "inspect")):
             fresh, _ = inspect_target()
-        verify_fn = getattr(adapter, "verify_control_target", None)
-        if callable(verify_fn):
-            verdict = verify_fn(action, element)
-            if isinstance(verdict, Mapping):
-                v_status = str(verdict.get("status") or "").strip().lower()
-                if v_status in ("stale", "not_cached"):
-                    broker.cancel(req.approval_id, Outcome.CHANGED)
-                    store.finish_event(
-                        event_id,
-                        Outcome.CHANGED.value,
-                        result_summary="Target control changed before execution.",
-                        error="stale_target",
-                    )
-                    return GatewayResult(
-                        Step.CHANGED,
-                        code=Outcome.CHANGED.value,
-                        reason="The target control changed before I could act on it.",
-                        **base,
-                    )
-                if v_status == "protected":
-                    broker.cancel(req.approval_id, Outcome.REVOKED)
-                    store.finish_event(
-                        event_id,
-                        Outcome.REVOKED.value,
-                        result_summary="Protected credential field.",
-                        error="protected_field",
-                    )
-                    return GatewayResult(
-                        Step.BLOCKED,
-                        code=Outcome.REVOKED.value,
-                        reason="That control is a protected credential field, so I won't click it.",
-                        **base,
-                    )
+        toctou_fail = _check_control_target(req.approval_id)
+        if toctou_fail is not None:
+            return toctou_fail
         fresh_url = str((fresh or {}).get("url") or "")
         fresh_origin = str((fresh or {}).get("origin") or (net_guard.origin(fresh_url) if fresh_url else origin))
         used = broker.consume(req.approval_id, action, fresh_origin, fresh)
@@ -408,6 +426,9 @@ def run_action(
             store.finish_event(event_id, "paused")
             return GatewayResult(Step.PAUSED, **base)
     else:
+        toctou_fail = _check_control_target()
+        if toctou_fail is not None:
+            return toctou_fail
         approval_id = ""
 
     if tool in SUBMIT_TOOLS and decision.action_class == ActionClass.CONSEQUENTIAL:

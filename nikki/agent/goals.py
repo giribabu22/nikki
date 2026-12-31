@@ -140,8 +140,9 @@ def _classify_with_local_brain(text: str, classifier: Optional[Callable[[str], O
         word = (reply or "").strip().lower().strip(".,!?")
         if word in ("chat", "do", "ask"):
             return word
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.goals:143", _nikki_exc)
     return "chat"
 
 

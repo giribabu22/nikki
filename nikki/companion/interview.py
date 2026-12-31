@@ -819,16 +819,18 @@ def _extract_json_dict(text: str | None) -> dict | None:
         data = json.loads(cleaned)
         if isinstance(data, dict):
             return data
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("companion.interview:822", _nikki_exc)
     match = re.search(r"(\{.*\})", cleaned, re.DOTALL)
     if match:
         try:
             data = json.loads(match.group(1))
             if isinstance(data, dict):
                 return data
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("companion.interview:830", _nikki_exc)
     return None
 
 

@@ -126,6 +126,15 @@ class CrashReporter:
                 suffix += 1
             save_json_atomic(out_path, report)
         app_log.get("crash").error("%s: %s (%s) -> %s", report["exc_type"], report["exc_message"], context, out_path.name)
+        if app_log.error_prints_enabled() and sys.stderr is not None:
+            try:
+                print(
+                    f"[Nikki ERROR] crash.{context}: {report['exc_type']}: {report['exc_message']} -> {out_path.name}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            except Exception:
+                pass
 
         url = (CRASH_REPORT_URL if endpoint is None else endpoint).strip()
         if self.opt_in and url.startswith("https://"):

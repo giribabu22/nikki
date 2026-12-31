@@ -48,7 +48,9 @@ def contains_secret(text: Any) -> bool:
         from nikki.agent.approvals import _SECRET_WORDS
 
         return bool(_SECRET_WORDS.search(raw))
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.workflow_store:51", _nikki_exc)
         return False
 
 

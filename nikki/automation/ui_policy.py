@@ -23,13 +23,14 @@ import re
 import threading
 from typing import Any, Iterator
 
+from nikki.core.default_browser import PRIVATE_BROWSER_STEMS
 from nikki.perception import win32_windows
 from nikki.perception.win32_windows import WindowInfo
 
 _APPS_ENV = "NIKKI_UI_APPS"
 DEFAULT_APPS = ("notepad", "explorer", "code", "windowsterminal", "powershell", "cmd", "pwsh", "calculatorapp")
 
-BROWSERS = frozenset({"chrome", "msedge", "firefox", "brave", "opera", "vivaldi"})
+BROWSERS = PRIVATE_BROWSER_STEMS
 BLOCKED_PROCESSES = frozenset({"consent", "logonui", "credentialuibroker", "lockapp"})
 FRAME_HOST_STEM = "applicationframehost"
 
@@ -41,6 +42,7 @@ LAUNCH_APP_STEMS: dict[str, tuple[str, ...]] = {
     "vs code": ("code",),
     "windows terminal": ("windowsterminal", "wt"),
     "settings": ("systemsettings",),
+    "control panel": ("control",),
     "snipping tool": ("snippingtool",),
     "word": ("winword",),
     "excel": ("excel",),
@@ -76,6 +78,7 @@ FRIENDLY_NAMES = {
     "teams": "Teams",
     "spotify": "Spotify",
     "systemsettings": "Settings",
+    "control": "Control Panel",
     "snippingtool": "Snipping Tool",
     "chrome": "Google Chrome",
     "msedge": "Microsoft Edge",
@@ -104,7 +107,9 @@ def policy_allowed_apps(policy: Any = None) -> frozenset[str]:
             from nikki.agent import policy_file
 
             policy = policy_file.load()
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("automation.ui_policy:107", _nikki_exc)
             return frozenset()
     from nikki.automation.app_launcher import canonical_name
 
@@ -179,18 +184,30 @@ def check(
     if status.blocked:
         return "sensitive_window", status.reason
     if not read_only:
+        if stem == FRAME_HOST_STEM:
+            inner_pid, inner_proc = win32_windows.hosted_app(win.hwnd, win.pid, win.process, {})
+            inner_stem = _stem(inner_proc)
+            if inner_stem and inner_stem != FRAME_HOST_STEM:
+                inner_win = WindowInfo(win.hwnd, win.title, inner_proc, inner_pid, win.class_name, win.is_minimized)
+                inner_status = window_guard.inspect_target_window(inner_win, block_private=True)
+                if inner_status.blocked:
+                    return "sensitive_window", inner_status.reason
+                stem = inner_stem
+            else:
+                return ("not_allowed", "I can't tell which app owns that window right now. "
+                                       "Bring it to the front and ask me again.")
+        if stem in BLOCKED_PROCESSES:
+            return "blocked", "I don't touch that window."
         if stem in BROWSERS:
             return ("browser", "That's a web browser. I don't click around inside browsers, "
                                "but ask me to search or play something and I'll do that for you.")
-        if stem == FRAME_HOST_STEM:
-            return ("not_allowed", "I can't tell which app owns that window right now. "
-                                   "Bring it to the front and ask me again.")
-        allowed = allowed_apps()
-        if include_launch_policy or int(getattr(_agent_scope, "depth", 0)) > 0:
-            allowed = allowed | policy_allowed_apps(getattr(_agent_scope, "policy", None))
-        if stem not in allowed:
-            return ("not_allowed", f"I'm not set up to work inside {app_label(win)} yet. "
-                                   f"Add {stem or 'it'} to NIKKI_UI_APPS if you want me to.")
+        if os.getenv(_APPS_ENV) is not None:
+            allowed = allowed_apps()
+            if include_launch_policy or int(getattr(_agent_scope, "depth", 0)) > 0:
+                allowed = allowed | policy_allowed_apps(getattr(_agent_scope, "policy", None))
+            if stem not in allowed:
+                return ("not_allowed", f"I'm not set up to work inside {app_label(win)} yet. "
+                                       f"Add {stem or 'it'} to NIKKI_UI_APPS if you want me to.")
     return None
 
 

@@ -68,7 +68,9 @@ def _native_screen_specs() -> list[Screen]:
         if not user32.EnumDisplayMonitors(0, None, callback, 0):
             return []
         return found
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.dpi:71", _nikki_exc)
         return []
 
 
@@ -85,8 +87,9 @@ def screen_specs() -> list[Screen]:
             ]
             if specs:
                 return specs
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.dpi:88", _nikki_exc)
     return _native_screen_specs()
 
 

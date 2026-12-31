@@ -227,3 +227,30 @@ def test_load_plan_and_get_resumable_task(store):
     # Default latest resumable stays on paused/running interrupted tasks, while explicit id finds failed too
     assert store.get_resumable_task()["id"] == paused_id
     assert store.get_resumable_task(failed_id)["plan"]["domain"] == "apps"
+
+
+def test_app_sessions_persist_multi_window_and_survive_tracker_restart(store):
+    from nikki.agent.session_tracker import SessionTracker
+
+    tracker = SessionTracker(store=store)
+    tracker.record_window("Paint", hwnd=101, pid=0, title="House - Paint", process="mspaint.exe", step="drew house")
+    tracker.record_artifact("paint", "active_colour", "red", hwnd=101)
+    tracker.record_artifact("paint", "drawing_box", [10, 20, 300, 240], hwnd=101)
+
+    tracker.record_window("Paint", hwnd=202, pid=0, title="Tree - Paint", process="mspaint.exe", step="drew tree")
+    tracker.record_artifact("paint", "active_colour", "green", hwnd=202)
+
+    tracker.record_window("Notepad", hwnd=303, pid=0, title="Notes - Notepad", process="notepad.exe", step="typed note")
+
+    # Both Paint windows stay isolated while Notepad is active.
+    assert tracker.get("paint", hwnd=101).artifacts["active_colour"] == "red"
+    assert tracker.get("paint", hwnd=202).artifacts["active_colour"] == "green"
+    assert tracker.active().app_key == "notepad"
+
+    # A fresh tracker hydrated from SQLite restores Paint and Notepad sessions.
+    rehydrated = SessionTracker(store=store)
+    p101 = rehydrated.get("paint", hwnd=101)
+    p202 = rehydrated.get("paint", hwnd=202)
+    assert p101 is not None and p101.artifacts["drawing_box"] == [10, 20, 300, 240]
+    assert p202 is not None and p202.artifacts["active_colour"] == "green"
+    assert rehydrated.active().app_key == "notepad"

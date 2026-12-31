@@ -88,13 +88,16 @@ def _detect_face_once(gestures=None) -> bool:
                     seen = True
                     break
             return seen
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("perception.presence:91", _nikki_exc)
             return False
         finally:
             try:
                 cam.release()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("perception.presence:96", _nikki_exc)
 
 
 class PresenceMonitor:

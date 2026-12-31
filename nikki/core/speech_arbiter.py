@@ -111,7 +111,9 @@ def since_user_spoke(state) -> float:
     reader = getattr(conv, "seconds_since_user", None)
     try:
         return float(reader()) if callable(reader) else 1e9
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.speech_arbiter:114", _nikki_exc)
         return 1e9
 
 

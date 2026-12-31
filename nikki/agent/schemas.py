@@ -73,7 +73,7 @@ class ActionClass(str, Enum):
 COMMITTING = frozenset({ActionClass.CONSEQUENTIAL, ActionClass.DESTRUCTIVE, ActionClass.SYSTEM})
 
 DESKTOP_EFFECTS = frozenset({
-    "app_open", "app_focus", "app_close", "window_manage", "app_click", "app_type",
+    "app_open", "app_focus", "app_close", "window_manage", "app_click", "app_type", "app_set", "app_drag",
     "app_send_keys", "app_hotkey", "app_scroll", "mouse_click", "mouse_double_click",
     "mouse_right_click", "mouse_triple_click", "mouse_drag", "draw_strokes", "mouse_scroll",
     "paste_text", "run_steps",

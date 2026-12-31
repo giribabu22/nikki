@@ -74,7 +74,9 @@ def _audit_log():
         from nikki.core import audit
 
         return audit.log()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("mind.forgetting:77", _nikki_exc)
         return None
 
 

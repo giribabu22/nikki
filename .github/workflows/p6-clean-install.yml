@@ -54,18 +54,43 @@ jobs:
           "NEW_VERSION=$ver" >> $env:GITHUB_ENV
       - name: Download the previous published installer
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $rel = Invoke-RestMethod "https://api.github.com/repos/${{ github.repository }}/releases/tags/$env:OLD_TAG"
+          $headers = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = "application/vnd.github+json"
+            "User-Agent" = "nikki-ci"
+          }
+          $baseUrl = "https://api.github.com/repos/${{ github.repository }}"
+          $rel = $null
+          try {
+            $rel = Invoke-RestMethod -Headers $headers "$baseUrl/releases/tags/$env:OLD_TAG"
+          } catch {
+            Write-Warning "Release tag '$env:OLD_TAG' was not found (HTTP $($_.Exception.Response.StatusCode.value__)); falling back to the latest release with a Slim installer."
+            $releases = Invoke-RestMethod -Headers $headers "$baseUrl/releases?per_page=20"
+            $rel = $releases | Where-Object {
+              $_.assets | Where-Object { $_.name -like "Nikki_Slim_Setup_v*.exe" }
+            } | Select-Object -First 1
+          }
+          if ($null -eq $rel) {
+            throw "No published GitHub release with a Nikki_Slim_Setup_v*.exe asset was found in ${{ github.repository }}. Publish a release first or pass a valid old_tag input."
+          }
           $asset = $rel.assets | Where-Object { $_.name -like "Nikki_Slim_Setup_v*.exe" } | Select-Object -First 1
-          if ($null -eq $asset) { throw "no Slim installer on $env:OLD_TAG" }
+          if ($null -eq $asset) { throw "No Slim installer asset found on release $($rel.tag_name)" }
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\old" | Out-Null
           $path = "$env:RUNNER_TEMP\old\$($asset.name)"
-          Invoke-WebRequest $asset.browser_download_url -OutFile $path
-          $ver = $env:OLD_TAG.TrimStart("v")
+          $dlHeaders = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = "application/octet-stream"
+            "User-Agent" = "nikki-ci"
+          }
+          Invoke-WebRequest -Headers $dlHeaders $asset.url -OutFile $path
+          $ver = $rel.tag_name.TrimStart("v")
           if ($asset.name -match "_v([0-9.]+)\.exe$") { $ver = $Matches[1] }
           "OLD_SETUP=$path" >> $env:GITHUB_ENV
           "OLD_VERSION=$ver" >> $env:GITHUB_ENV
-          "Previous installer: $($asset.name) ($([int]($asset.size / 1MB)) MB), app version $ver"
+          "Previous installer: $($asset.name) ($([int]($asset.size / 1MB)) MB) from $($rel.tag_name), app version $ver"
       - name: Install matrix
         shell: pwsh
         run: |

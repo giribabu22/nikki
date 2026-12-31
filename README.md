@@ -2,13 +2,13 @@
 
 # Nikki
 
-**A private, CPU-first 3D desktop companion for Windows — tap to talk, hands-free accessibility, and voice-driven mock interviews.**
+**A private, CPU-first 3D desktop companion — tap to talk, native desktop & browser automation, hands-free accessibility, and voice-driven mock interviews.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
-[![Platform: Windows 10/11](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](https://github.com/giribabu22/nikki)
+[![Platforms: Windows · Linux · macOS](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS-0078D6?logo=windows&logoColor=white)](https://github.com/giribabu22/nikki)
 [![CI](https://github.com/giribabu22/nikki/actions/workflows/ci.yml/badge.svg)](https://github.com/giribabu22/nikki/actions/workflows/ci.yml)
-[![GitHub Release](https://img.shields.io/github/v/release/giribabu22/nikki?include_prereleases&label=Release)](https://github.com/giribabu22/nikki/releases/tag/v5.0.0)
+[![GitHub Release](https://img.shields.io/github/v/release/giribabu22/nikki?include_prereleases&label=Release)](https://github.com/giribabu22/nikki/releases/tag/v5.0.2)
 
 ![Nikki 3D Showcase](docs/media/nikki_showcase.png)
 
@@ -22,6 +22,13 @@ Nikki is a small 3D (or 2D) character who lives on your Windows taskbar. She wal
 - **Local CPU Voice & Speech (No GPU Needed):** Each avatar has a matching voice generated locally on your CPU via Kokoro TTS, paired with local speech recognition.
 - **Hands-Free Accessibility Mode:** Built-in head-cursor steering, blink/dwell clicking, and voice-driven web/app control with a guided Calibration Wizard.
 - **Profile-Aware Interview Buddy:** Voice-driven mock interviews tailored to your CV, projects, and target level, with persistent scoring and weak-topic drills.
+
+### What's New in v5.0 / v5.0.2
+
+- **One Engine, One Browser:** Desktop and browser automation now run through the native Rust UIA engine (`nikki-ctl.exe`) in the browser you already have open — no Playwright, no separate browser profile, and no Docker services.
+- **Phases A–G Desktop Agent:** Host/App orchestration (`desktop_orchestrator.py`), hybrid visual grounding (`visual_grounding.py`), executable workflow procedures (`workflow_procedures.py`), live session HUD, and model-tier routing (`model_router.py`).
+- **Redacted Error Reporting (`v5.0.2`):** Centralized `app_log.report_error()` and global `sys`/`threading`/`asyncio`/Qt hooks print redacted `[Nikki ERROR]` lines to `stderr` and save them to `data/nikki.log` (set `NIKKI_ERROR_PRINTS=false` to quiet console output).
+- **Quieter Expected Warnings (`v5.0.2`):** Missing optional `winrt`/`winsdk` bindings in OCR and non-admin `Access is denied` on the Windows `Security` event log no longer spam error output.
 
 <div align="center">
 
@@ -40,14 +47,14 @@ MIT licensed (see [LICENSE](LICENSE)). Bundled 3D models keep their own terms ([
 
 ## Install / Try It
 
-### Option 1: Prebuilt Release (`v5.0.0` — Windows, Ubuntu/Linux & macOS)
-Download the latest **`v5.0.0`** build from [**GitHub Releases (`v5.0.0`)**](https://github.com/giribabu22/nikki/releases/tag/v5.0.0) — no Python installation required (voice models download automatically or via **Right-click → Download Voice Models...**):
+### Option 1: Prebuilt Release (`v5.0.2` — Windows, Ubuntu/Linux & macOS)
+Download the latest **`v5.0.2`** build from [**GitHub Releases (`v5.0.2`)**](https://github.com/giribabu22/nikki/releases/tag/v5.0.2) — no Python installation required (voice models download automatically or via **Right-click → Download Voice Models...**):
 
-| Platform | Formats (`v5.0.0`) | Download |
+| Platform | Formats (`v5.0.2`) | Download |
 | :--- | :--- | :--- |
-| **Windows 10/11** | Installer `.exe` (`Nikki_Slim_Setup_v5.0.0.exe`) & Portable `.zip` (`Nikki_v5.0.0_Slim_Portable_windows_*.zip`) | [**Download for Windows**](https://github.com/giribabu22/nikki/releases/tag/v5.0.0) |
-| **Ubuntu / Linux** (22.04 or newer, x86_64) | Debian `.deb` (`nikki-slim_5.0.0_*.deb`) & `.tar.gz` (`Nikki_v5.0.0_Slim_linux_*.tar.gz`) | [**Download for Linux**](https://github.com/giribabu22/nikki/releases/tag/v5.0.0) |
-| **macOS** (Apple silicon `arm64` only; Intel Macs are not supported) | Disk Image `.dmg` (`Nikki_v5.0.0_Slim_macOS_*.dmg`) & Portable `.zip` | [**Download for macOS**](https://github.com/giribabu22/nikki/releases/tag/v5.0.0) |
+| **Windows 10/11** | Installer `.exe` (`Nikki_Slim_Setup_v5.0.2.exe`) & Portable `.zip` (`Nikki_v5.0.2_Slim_Portable_windows_*.zip`) | [**Download for Windows**](https://github.com/giribabu22/nikki/releases/tag/v5.0.2) |
+| **Ubuntu / Linux** (22.04 or newer, x86_64) | Debian `.deb` (`nikki-slim_5.0.2_*.deb`) & `.tar.gz` (`Nikki_v5.0.2_Slim_linux_*.tar.gz`) | [**Download for Linux**](https://github.com/giribabu22/nikki/releases/tag/v5.0.2) |
+| **macOS** (Apple silicon `arm64` only; Intel Macs are not supported) | Disk Image `.dmg` (`Nikki_v5.0.2_Slim_macOS_*.dmg`) & Portable `.zip` | [**Download for macOS**](https://github.com/giribabu22/nikki/releases/tag/v5.0.2) |
 
 On a Mac or Linux PC, read **[Nikki on macOS and Linux](docs/MAC_AND_LINUX.md)** first: which file to pick, the one-time "Open Anyway" step on macOS, and what still works only on Windows.
 
@@ -196,9 +203,12 @@ quietly turn themselves off elsewhere.
 
 ### Standalone Packaging, Model Downloader, Auto-Update & Crash Reports
 
-- **PyInstaller / MSIX build:** [packaging/nikki.spec](packaging/nikki.spec) and
-  [packaging/Package.appxmanifest](packaging/Package.appxmanifest) package Nikki
-  for Windows (`python scripts/build_package.py --format check|pyinstaller|msix`).
+- **PyInstaller / Inno Setup / MSIX build:** [packaging/nikki.spec](packaging/nikki.spec),
+  [packaging/nikki_slim.spec](packaging/nikki_slim.spec), [packaging/installer_slim.iss](packaging/installer_slim.iss),
+  and [packaging/Package.appxmanifest](packaging/Package.appxmanifest) package Nikki
+  (`python scripts/build_package.py --format check|pyinstaller|msix --slim`).
+  Release tags (`v*`) build Windows (`.exe`/`.zip`), Ubuntu/Linux (`.deb`/`.tar.gz`), and
+  macOS Apple silicon (`.dmg`/`.zip`) artifacts via GitHub Actions.
   Frozen builds automatically keep user data under `%LOCALAPPDATA%\Nikki`.
 - **Zero-terminal Model Downloader:** Right-click → **Download Voice Models...**
   (or say *"download models"*) opens a GUI progress dialog
@@ -1064,24 +1074,29 @@ is no other entry point anymore.
 ## Project layout: every module
 
 ```text
-main.py                  entry point (single-instance guard, optional face gate, starts the pet)
+main.py                  launcher (venv handoff, crash supervisor, invokes nikki/main.py)
 nikki/
-  ai/            what she thinks, feels and remembers
-  automation/    voice commands, apps, the browser, inside-app automation
+  agent/         desktop & browser task runner, Rust driver, policy, approvals, visual grounding
+  ai/            what she thinks, feels and remembers (LLM backends, emotions, memory)
+  api/           local loopback HTTP/WebSocket control API (127.0.0.1)
+  automation/    voice commands, apps, shortcuts, inside-app automation
   avatar/        how she looks and moves (3D, sprites, the Behavior Director)
   companion/     everyday features (reminders, games, briefings, interview practice)
-  core/          event bus, config, state, intents, saving
-  interaction/   voice in and out, face gate, hotkey, user controls
-  perception/    camera, gestures, hand play, presence, desktop/window sensing
-  ui/            the pet window and its parts (menu, speech, wander, 3D, director)
+  core/          event bus, config, state, app_log, crash_reporter, updater, packs
+  interaction/   voice in and out (Kokoro/OmniVoice/STT), face gate, hotkey, user controls
+  mind/          activity, beliefs, day plan, insights, recall, tasks, suggestions
+  perception/    camera, gestures, hand play, OCR, presence, desktop/window sensing
+  ui/            the pet window, Nikki Hub, onboarding, splash, overlays, and dialogs
   assets/        sprites, skins, 3D models
-scripts/         tools (3D asset pipeline, previews, diagnostics, reports)
+native/          Rust desktop automation engine (nikki-ctl, nikki-desktop, nikki-uia)
+packaging/       PyInstaller specs, Inno Setup installers, MSIX manifest
+scripts/         tools (build, 3D asset pipeline, previews, diagnostics, README updater)
 tests/           pytest suite
 docs/            design notes, plans, audits, changelog
 ```
 
 <!-- BEGIN:modules -->
-<details><summary><b>nikki/agent/</b> (35 modules)</summary>
+<details><summary><b>nikki/agent/</b> (41 modules)</summary>
 
 | Module | What it does |
 |---|---|
@@ -1093,13 +1108,17 @@ docs/            design notes, plans, audits, changelog
 | [`computer_use_agent.py`](nikki/agent/computer_use_agent.py) | Nikki Computer-Use Agent — Fast, local-model-first autonomous desktop assistant. |
 | [`control.py`](nikki/agent/control.py) | The one place voice intents and the planner start, pause, resume, stop and ask about agent tasks. |
 | [`danger.py`](nikki/agent/danger.py) | Which page elements are consequential to click. |
+| [`desktop_orchestrator.py`](nikki/agent/desktop_orchestrator.py) | UFO²-inspired in-process Host/App Orchestrator for Nikki. |
 | [`dialog_guard.py`](nikki/agent/dialog_guard.py) | Universal UIA modal/dialog detector (zero app-specific strings). |
+| [`early_execution.py`](nikki/agent/early_execution.py) | Advanced autonomous execution primitives (Phase G) |
 | [`everyday.py`](nikki/agent/everyday.py) |  |
 | [`files.py`](nikki/agent/files.py) | Safe file operations for Nikki's agent |
 | [`gateway.py`](nikki/agent/gateway.py) | The one per-action pipeline for agent actions |
 | [`goals.py`](nikki/agent/goals.py) |  |
 | [`intents.py`](nikki/agent/intents.py) | Voice and typed commands for agent tasks |
+| [`live_session.py`](nikki/agent/live_session.py) | Unified Live Computer Session FSM and concise active-operation narration. |
 | [`milestones.py`](nikki/agent/milestones.py) | What Nikki says while a web task runs |
+| [`model_router.py`](nikki/agent/model_router.py) | Agent S2-inspired hierarchical planning & privacy-first model-tier router (Phase E). |
 | [`mouse_motion.py`](nikki/agent/mouse_motion.py) | Smooth, speed-configurable cursor motion with physical mouse override detection. |
 | [`net_guard.py`](nikki/agent/net_guard.py) | Where the agent browser may go |
 | [`nuace.py`](nikki/agent/nuace.py) | Adaptive task state and evidence. |
@@ -1118,17 +1137,20 @@ docs/            design notes, plans, audits, changelog
 | [`tool_registry.py`](nikki/agent/tool_registry.py) |  |
 | [`user_browser.py`](nikki/agent/user_browser.py) | Nikki in the browser window the user has open, read and worked through `RustControlDriver` (`nikki-ctl`) with real mouse and keyboard input, in a tab Nikki opens. |
 | [`verifier.py`](nikki/agent/verifier.py) | Checks whether each agent action did what it was meant to, from what the browser or the file system shows afterwards, never from what the model says. |
+| [`visual_grounding.py`](nikki/agent/visual_grounding.py) | Hybrid visual grounding & dynamic UI target recovery (Phase D). |
 | [`window_guard.py`](nikki/agent/window_guard.py) | Read-only sensitive-window pre-flight guard for desktop agent actions. |
+| [`workflow_procedures.py`](nikki/agent/workflow_procedures.py) | OpenAdapt-inspired executable workflow procedures & replay validation (Phase E). |
 | [`workflow_store.py`](nikki/agent/workflow_store.py) | Saved multi-step agent workflows persisted in data/nikki.db. |
 
 </details>
 
-<details><summary><b>nikki/ai/</b> (49 modules)</summary>
+<details><summary><b>nikki/ai/</b> (50 modules)</summary>
 
 | Module | What it does |
 |---|---|
 | [`affection.py`](nikki/ai/affection.py) | Persistent relationship memory |
 | [`agenda.py`](nikki/ai/agenda.py) | Agenda |
+| [`brain_download.py`](nikki/ai/brain_download.py) | Downloads Nikki's on-device AI brain |
 | [`capabilities.py`](nikki/ai/capabilities.py) | What Nikki can do, for the language models, read from the intent registry and the verified phrases in nikki/core/intent_examples.py so a new ability is known to the models as soon as it is registered. |
 | [`character.py`](nikki/ai/character.py) | Character Identity. |
 | [`character_brain.py`](nikki/ai/character_brain.py) | Character Brain |
@@ -1265,7 +1287,7 @@ docs/            design notes, plans, audits, changelog
 
 </details>
 
-<details><summary><b>nikki/core/</b> (47 modules)</summary>
+<details><summary><b>nikki/core/</b> (48 modules)</summary>
 
 | Module | What it does |
 |---|---|
@@ -1307,6 +1329,7 @@ docs/            design notes, plans, audits, changelog
 | [`resources.py`](nikki/core/resources.py) | How much machine there is, as one answer everything heavy can ask. |
 | [`save.py`](nikki/core/save.py) | Unified save helpers. |
 | [`settings.py`](nikki/core/settings.py) | The registry of every NIKKI_* setting |
+| [`setup_downloads.py`](nikki/core/setup_downloads.py) | What Nikki can download during setup, and the one background queue that fetches it. |
 | [`single_instance.py`](nikki/core/single_instance.py) | Single-instance guard. |
 | [`speech_arbiter.py`](nikki/core/speech_arbiter.py) | Unified Speak-or-Not Arbiter |
 | [`state.py`](nikki/core/state.py) | Unified pet state. |
@@ -1319,7 +1342,7 @@ docs/            design notes, plans, audits, changelog
 
 </details>
 
-<details><summary><b>nikki/interaction/</b> (18 modules)</summary>
+<details><summary><b>nikki/interaction/</b> (19 modules)</summary>
 
 | Module | What it does |
 |---|---|
@@ -1332,6 +1355,7 @@ docs/            design notes, plans, audits, changelog
 | [`kokoro_voice.py`](nikki/interaction/kokoro_voice.py) | Nikki's default voice -- Kokoro-82M, a small neural TTS model (Apache-2.0) run through ONNX Runtime on the CPU, with no torch and no GPU. |
 | [`light_voice.py`](nikki/interaction/light_voice.py) | A light voice |
 | [`speech_choices.py`](nikki/interaction/speech_choices.py) | Local, side-effect-free interpretation of alternative transcripts. |
+| [`speech_model.py`](nikki/interaction/speech_model.py) | The offline speech-recognition model's files |
 | [`streaming_stt.py`](nikki/interaction/streaming_stt.py) | Streaming clause-level speech listener (early-start + live mid-task interrupts). |
 | [`stt.py`](nikki/interaction/stt.py) | Speech-to-text. |
 | [`stt_filter.py`](nikki/interaction/stt_filter.py) | Drop what Whisper invents from background sound. |
@@ -1411,7 +1435,7 @@ docs/            design notes, plans, audits, changelog
 
 </details>
 
-<details><summary><b>nikki/ui/</b> (50 modules)</summary>
+<details><summary><b>nikki/ui/</b> (51 modules)</summary>
 
 | Module | What it does |
 |---|---|
@@ -1451,7 +1475,7 @@ docs/            design notes, plans, audits, changelog
 | [`ui_menu.py`](nikki/ui/ui_menu.py) | Bubble mixin |
 | [`ui_menu_icons.py`](nikki/ui/ui_menu_icons.py) |  |
 | [`ui_model_downloader.py`](nikki/ui/ui_model_downloader.py) | GUI Model Downloader dialog — zero-terminal voice & speech setup. |
-| [`ui_onboarding.py`](nikki/ui/ui_onboarding.py) | First-run onboarding |
+| [`ui_onboarding.py`](nikki/ui/ui_onboarding.py) | First-run setup |
 | [`ui_packs.py`](nikki/ui/ui_packs.py) | Asks before downloading an optional add-on (nikki/core/packs.py), fetches it off the UI thread with toasts for progress, then runs what the user asked for. |
 | [`ui_perch.py`](nikki/ui/ui_perch.py) | Bubble mixin |
 | [`ui_permissions_dialog.py`](nikki/ui/ui_permissions_dialog.py) | Windows OS Permission & Consent Dialog for Nikki. |
@@ -1462,6 +1486,7 @@ docs/            design notes, plans, audits, changelog
 | [`ui_shared.py`](nikki/ui/ui_shared.py) | Cross-cutting constants + helpers shared by the Bubble's mixin modules (kept here rather than duplicated so each mixin file that needs one of these imports the same single source of truth). |
 | [`ui_speech.py`](nikki/ui/ui_speech.py) | SpeechBubble widget + the Bubble speech/idle-remark behavior (quips, fidgets, the floating text balloon) -- split out of ui.py verbatim. |
 | [`ui_splash.py`](nikki/ui/ui_splash.py) | The card that shows while Nikki starts, so a launch never looks like nothing happened |
+| [`ui_step_aside.py`](nikki/ui/ui_step_aside.py) | Bubble mixin |
 | [`ui_task_chip.py`](nikki/ui/ui_task_chip.py) | Floating Skydive Live Control HUD (upgraded TaskChip). |
 | [`ui_toast.py`](nikki/ui/ui_toast.py) | Short notes at the bottom of the screen, like an Android snackbar |
 | [`ui_wander.py`](nikki/ui/ui_wander.py) | Bubble mixin |
@@ -1495,6 +1520,14 @@ python scripts/replay_day.py [YYYY-MM-DD] [--strict]   # check a day's journal f
 
 Tests run without the voice model, the network or your real input devices.
 The test setup stubs them, so they're fast and deterministic.
+
+### Error Logging & Diagnostics
+
+Caught broad exceptions and uncaught `sys`, `threading`, `asyncio`, and Qt
+errors are redacted and written to `data/nikki.log` and printed to `stderr`
+as `[Nikki ERROR] <module>:<line>: <Type>: <message>`. Set
+`NIKKI_ERROR_PRINTS=false` in `.env` (or your environment) to quiet console
+output while keeping `data/nikki.log`.
 
 ## Known limitations
 

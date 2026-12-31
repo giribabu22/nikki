@@ -51,11 +51,14 @@ class _LazyPyAutoGUI:
             h = ctypes.windll.user32.GetSystemMetrics(1)
             if w > 0 and h > 0:
                 return (w, h)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("interaction.system_control:54", _nikki_exc)
         try:
             return getattr(self._load(), "size")()
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("interaction.system_control:58", _nikki_exc)
             return _FALLBACK_SIZE
 
     def __getattr__(self, name: str):
@@ -245,6 +248,20 @@ def lock_screen() -> None:
 def take_screenshot() -> bool:
     pictures_dir = Path.home() / "Pictures" / "Nikki Screenshots"
     pictures_dir.mkdir(parents=True, exist_ok=True)
+    driver = _native_driver()
+    if driver is not None and callable(getattr(driver, "screenshot", None)):
+        try:
+            res = driver.screenshot("", mode="full_png_file", out_dir=str(pictures_dir), max_edge=4096)
+            if isinstance(res, dict) and res.get("path"):
+                tts.say("Screenshot saved.")
+                return True
+        except Exception as exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("interaction.system_control:take_screenshot", exc)
+            tts.say("Sorry, I couldn't take a screenshot of that window right now.")
+            return False
+        tts.say("Sorry, I couldn't take a screenshot just now.")
+        return False
     path = pictures_dir / f"screenshot_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
     try:
         pyautogui.screenshot(str(path))
@@ -296,8 +313,9 @@ def take_photo() -> Path | None:
             if cap is not None:
                 try:
                     cap.release()
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("interaction.system_control:299", _nikki_exc)
     tts.say("Photo saved.")
     return path
 
@@ -382,13 +400,15 @@ def _record_frames_loop(recorder: _ScreenRecorder, use_mss: bool, fps: float = 1
         if writer is not None:
             try:
                 writer.release()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("interaction.system_control:385", _nikki_exc)
         if sct is not None:
             try:
                 sct.close()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("interaction.system_control:390", _nikki_exc)
 
 
 def _probe_screen_backend() -> str | None:
@@ -479,16 +499,18 @@ def stop_screen_recording() -> Path | None:
             if recorder.proc.stdin is not None:
                 recorder.proc.stdin.write(b"q\n")
                 recorder.proc.stdin.flush()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("interaction.system_control:482", _nikki_exc)
         try:
             recorder.proc.wait(timeout=5.0)
         except Exception:
             try:
                 recorder.proc.terminate()
                 recorder.proc.wait(timeout=2.0)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("interaction.system_control:490", _nikki_exc)
 
     if recorder.error:
         tts.say("Sorry, the screen recording ran into an error.")
@@ -596,11 +618,20 @@ def media_previous() -> bool:
 
 
 def read_clipboard() -> None:
-    try:
-        text = (pyperclip.paste() or "").strip()
-    except pyperclip.PyperclipException:
-        tts.say("Sorry, I can't access the clipboard on this system.")
-        return
+    driver = _native_driver()
+    if driver is not None and callable(getattr(driver, "clipboard_read", None)):
+        try:
+            res = driver.clipboard_read() or {}
+            text = str(res.get("text") or "").strip()
+        except Exception:
+            tts.say("Sorry, I can't access the clipboard for that window right now.")
+            return
+    else:
+        try:
+            text = (pyperclip.paste() or "").strip()
+        except pyperclip.PyperclipException:
+            tts.say("Sorry, I can't access the clipboard on this system.")
+            return
     if not text:
         tts.say("Your clipboard is empty.")
     elif len(text) > 300:
@@ -614,6 +645,15 @@ def copy_to_clipboard(text: str) -> None:
     if not text:
         tts.say("There's nothing to copy.")
         return
+    driver = _native_driver()
+    if driver is not None and callable(getattr(driver, "clipboard_write", None)):
+        try:
+            driver.clipboard_write(text)
+            tts.say("Copied.")
+            return
+        except Exception:
+            tts.say("Sorry, I can't access the clipboard on this system.")
+            return
     try:
         pyperclip.copy(text)
     except pyperclip.PyperclipException:
@@ -688,7 +728,9 @@ def send_keys_to_target(target_app: str, text: str, press_enter: bool = True, *,
                 return False
             pyautogui.press("enter")
         return True
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.system_control:691", _nikki_exc)
         return False
 
 
@@ -718,5 +760,7 @@ def send_hotkey(target_app: str, keys: list[str], *, expected_window=None) -> bo
     try:
         pyautogui.hotkey(*keys, interval=0.04 if expected_window is not None and len(keys) > 1 else 0)
         return True
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.system_control:721", _nikki_exc)
         return False

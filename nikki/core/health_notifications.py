@@ -158,7 +158,9 @@ def _default_enabled() -> bool:
         from nikki.core import settings
 
         return bool(settings.get_bool(SETTING_NAME, True))
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.health_notifications:161", _nikki_exc)
         return True
 
 
@@ -240,8 +242,9 @@ def should_defer_for_worker(worker: Any, *, now: datetime | None = None, tts_mod
             typed_pending = getattr(worker, "_typed_pending", None)
             if callable(typed_pending) and typed_pending():
                 return True
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("core.health_notifications:243", _nikki_exc)
         state = getattr(worker, "state", None)
         if state is not None:
             try:
@@ -265,16 +268,18 @@ def should_defer_for_worker(worker: Any, *, now: datetime | None = None, tts_mod
                 availability = getattr(state, "availability", None)
                 if availability is not None and getattr(availability, "away", False):
                     return True
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("core.health_notifications:268", _nikki_exc)
     try:
         mod = tts_mod if tts_mod is not None else sys.modules.get("nikki.interaction.tts")
         if mod is not None and (
             getattr(mod, "is_speaking", lambda: False)() or getattr(mod, "is_busy", lambda: False)()
         ):
             return True
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.health_notifications:276", _nikki_exc)
     return False
 
 
@@ -409,13 +414,17 @@ class HealthNotificationMonitor:
     def _preferences_allow(self) -> bool:
         try:
             return bool(self._is_enabled())
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("core.health_notifications:412", _nikki_exc)
             return True
 
     def _conversation_busy(self) -> bool:
         try:
             return bool(self._is_busy())
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("core.health_notifications:418", _nikki_exc)
             return False
 
     def _can_send_alert(self, tracker: _ComponentTracker, target_state: str, now: float) -> bool:
@@ -579,8 +588,9 @@ class HealthNotificationMonitor:
             try:
                 if self._lifecycle is not None:
                     self._lifecycle.set(key, lifecycle_mod.State.DEGRADED, error=error)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("core.health_notifications:582", _nikki_exc)
             if not self._preferences_allow():
                 with self._lock:
                     tracker = self._trackers.get(key)
@@ -665,7 +675,9 @@ def record_step_failure(component_id: str, error: BaseException | None = None) -
     """Convenience helper for ``_background_step`` failure tracking."""
     try:
         return get_monitor().record_step_failure(component_id, error=error)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.health_notifications:668", _nikki_exc)
         return False
 
 
@@ -673,7 +685,9 @@ def record_step_success(component_id: str) -> bool:
     """Convenience helper for ``_background_step`` recovery tracking."""
     try:
         return get_monitor().record_step_success(component_id)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.health_notifications:676", _nikki_exc)
         return False
 
 

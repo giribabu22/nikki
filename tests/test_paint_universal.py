@@ -209,6 +209,13 @@ def test_fixed_shapes_backward_compatible():
     assert len(SHAPES["house"]) == 9
 
 
+def test_trailing_in_colour_parses_for_paint():
+    g = understand("open paint and draw a house in red")
+    assert g.shape == "house" and g.colour == "red" and g.mode == "draw"
+    g2 = understand("draw a city in blue in Paint")
+    assert g2.shape == "freeform" and g2.colour == "blue" and g2.mode == "draw"
+
+
 # ---------------------------------------------------------------------------
 # 2. Brush / stroke size selection
 # ---------------------------------------------------------------------------
@@ -716,5 +723,33 @@ def test_freeform_stroke_planner_retries_once_on_invalid_json():
     prop = skill.choose(_paint_scene(elements=els))
     assert len(attempts) == 2
     assert attempts[0][0] == "city"
+    assert prop.tool == "draw_strokes"
+
+
+def test_stroke_planner_accepts_xy_object_points():
+    raw = '{"strokes":[{"colour":"black","points":[[0.10,0.90],[0.10,0.35],{"x":0.40,"y":0.35},{"x":0.40,"y":0.80}]}]}'
+    groups = plan_drawing_strokes_json(raw)
+    assert len(groups) == 1
+    assert groups[0]["colour"] == "black"
+    assert groups[0]["points"] == ((0.10, 0.90), (0.10, 0.35), (0.40, 0.35), (0.40, 0.80))
+
+
+def test_toolbar_action_accepts_checked_primary_colour_state():
+    goal = understand("Open Paint and draw a city")
+    skill = Paint(
+        goal,
+        DEFAULT,
+        stroke_planner=lambda p, a: '{"strokes":[{"colour":"black","points":[[0.1,0.9],[0.4,0.4]]}]}',
+    )
+    skill.started = True
+    skill.main = (100, 200)
+    skill.native_coords = True
+
+    els = [
+        {"name": "Canvas", "control_type": "Pane", "automation_id": "Canvas", "enabled": True, "rect": (20, 160, 580, 480)},
+        {"name": "Pencil", "control_type": "Button", "automation_id": "", "enabled": True, "rect": (10, 10, 40, 40), "states": ("checked",)},
+        {"name": "Color 1: Black", "control_type": "RadioButton", "automation_id": "", "enabled": True, "rect": (50, 10, 90, 40), "states": ("checked",)},
+    ]
+    prop = skill.choose(_paint_scene(elements=els))
     assert prop.tool == "draw_strokes"
 

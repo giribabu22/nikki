@@ -39,8 +39,9 @@ def _toast(title: str, text: str, tone: str = "blue") -> None:
         from nikki.ui import ui_toast
 
         ui_toast.post(title, text, "download", tone, 6000)
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ui.ui_packs:42", _nikki_exc)
 
 
 def ask(parent: Optional[QWidget], name: str) -> bool:

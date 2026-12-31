@@ -207,7 +207,9 @@ def health_summary(snapshot_getter=None) -> dict:
     try:
         snap = snapshot_getter() if snapshot_getter is not None else lifecycle.snapshot()
         return summarize_snapshot(snap)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.lifecycle:210", _nikki_exc)
         return _unavailable_summary()
 
 

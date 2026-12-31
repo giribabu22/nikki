@@ -188,6 +188,8 @@ _LOCAL = _specs("windows", [
     ("app_controls", R, "win_control", LOW),
     ("app_click", C, "win_control", MED),
     ("app_type", I, "win_control", LOW),
+    ("app_set", I, "win_control", LOW),
+    ("app_drag", I, "win_control", MED),
     ("list_windows", R, "win_control", LOW),
     ("app_inspect", R, "win_control", LOW),
     ("window_manage", N, "win_control", LOW),
@@ -285,8 +287,6 @@ PHASE1_SPECS = _merge_specs(
     ]),
 )
 
-_STATIC = _merge_specs(SPECS, PHASE1_SPECS)
-
 OFFICE_SPECS = _merge_specs(
     _specs("files", [
         ("excel_build_tsv", I, "personal_info", LOW),
@@ -298,6 +298,8 @@ OFFICE_SPECS = _merge_specs(
         ("explorer_plan_drop", C, "win_control", HIGH),
     ]),
 )
+
+_STATIC = _merge_specs(SPECS, PHASE1_SPECS, OFFICE_SPECS)
 
 
 def office_specs() -> dict[str, ToolSpec]:
@@ -466,7 +468,7 @@ def intent_spec(intent: Intent) -> ToolSpec:
 
 
 def spec_for(name: str) -> ToolSpec:
-    spec = get(name)
+    spec = get(name) or OFFICE_SPECS.get(name)
     if spec is not None:
         return spec
     intent = REGISTRY.get(name)

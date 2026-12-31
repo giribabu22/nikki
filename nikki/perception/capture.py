@@ -95,8 +95,9 @@ def _grab_wgc(
             finally:
                 try:
                     capture_control.stop()
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("perception.capture:98", _nikki_exc)
                 done.set()
 
         @capture_session.event
@@ -288,7 +289,8 @@ def available_backends() -> list[str]:
         try:
             if mod_name in sys.modules or importlib.util.find_spec(mod_name) is not None:
                 found.append(label)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("perception.capture:291", _nikki_exc)
     found.append("pil")
     return found

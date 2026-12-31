@@ -47,7 +47,9 @@ def validate_public_http_url(url: str, *, resolve_dns: bool = False) -> tuple[bo
         return False, "A non-empty http/https URL is required."
     try:
         parsed = urllib.parse.urlsplit(raw)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.permissions:50", _nikki_exc)
         return False, f"Malformed URL: '{raw}'"
     if parsed.scheme.lower() not in ("http", "https"):
         return False, f"Unsupported URL scheme '{parsed.scheme}': only http/https allowed."
@@ -264,7 +266,9 @@ def lookup_allowed() -> bool:
     """Guard direct lookups, including callers outside intent dispatch."""
     try:
         return is_granted("network_lookup") is True
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.permissions:267", _nikki_exc)
         return False
 
 

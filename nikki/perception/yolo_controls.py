@@ -114,7 +114,9 @@ def detect_jpeg(
                     max_det=max_detections,
                     verbose=False,
                 )
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.yolo_controls:117", _nikki_exc)
         return []
     if not results:
         return []
@@ -127,7 +129,9 @@ def detect_jpeg(
         xyxy = boxes.xyxy.cpu().tolist()
         scores = boxes.conf.cpu().tolist()
         classes = boxes.cls.cpu().tolist()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.yolo_controls:130", _nikki_exc)
         return []
 
     left, top, right, bottom = target_rect or (0, 0, width, height)

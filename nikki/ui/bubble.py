@@ -152,8 +152,9 @@ def _safe_bool_setting(name: str, default: bool) -> bool:
 
         if name in _settings.SETTINGS:
             return _settings.get_bool(name)
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ui.bubble:155", _nikki_exc)
     raw = os.environ.get(name)
     if raw is None or not raw.strip():
         return default
@@ -211,15 +212,17 @@ def _background_step(stage, action, *args, **kwargs):
             from nikki.core import health_notifications
 
             health_notifications.record_step_failure(comp_id, exc)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.bubble:214", _nikki_exc)
         return None
     try:
         from nikki.core import health_notifications
 
         health_notifications.record_step_success(comp_id)
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ui.bubble:221", _nikki_exc)
     return result
 
 
@@ -935,8 +938,9 @@ class CommandWorker:
 
                 if hasattr(agent_control, "prewarm"):
                     agent_control.prewarm(self.state)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ui.bubble:938", _nikki_exc)
         self.level_meter.start()
         handoff = voice_interrupt.claim_handoff()
         self._speech_question = ""
@@ -1152,6 +1156,9 @@ class CommandWorker:
             active = str(getattr(live, "task_id", "") or "") if live is not None and getattr(live, "active", False) else ""
             with lifecycle.operation("work_state_recovery", State.RECOVERING):
                 report = work_state.reconcile_startup(store, active_task_id=active)
+                from nikki.agent import session_tracker
+
+                session_tracker.shared().attach_store(store)
         except Exception:
             logging.getLogger(__name__).exception("work_state_startup_recovery_failed")
             return
@@ -1722,8 +1729,9 @@ class Bubble(ui_step_aside.StepAsideMixin, DragMixin, WanderMixin, PerchMixin, A
             from nikki.ui import ui_task_chip
 
             ui_task_chip.sync_pinned_hud(bool(pinned))
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.bubble:1725", _nikki_exc)
 
     def _on_double_esc(self) -> None:
         try:
@@ -1747,7 +1755,9 @@ class Bubble(ui_step_aside.StepAsideMixin, DragMixin, WanderMixin, PerchMixin, A
     def _init_double_esc_monitor(self):
         try:
             from nikki.interaction.kill_hotkey import DoubleEscMonitor
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.bubble:1750", _nikki_exc)
             return None
         try:
             monitor = DoubleEscMonitor(
@@ -1759,7 +1769,9 @@ class Bubble(ui_step_aside.StepAsideMixin, DragMixin, WanderMixin, PerchMixin, A
             if app is not None and hasattr(monitor, "install_qt_filter"):
                 monitor.install_qt_filter(app)
             return monitor
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.bubble:1762", _nikki_exc)
             return None
 
     def _on_streaming_clause(self, text: str, clause_idx: int = 0, is_final: bool = False) -> None:
@@ -1791,8 +1803,9 @@ class Bubble(ui_step_aside.StepAsideMixin, DragMixin, WanderMixin, PerchMixin, A
             if hasattr(agent_control, "early_start_or_append"):
                 agent_control.early_start_or_append(state, cleaned, finalize=bool(is_final), source="voice")
                 return
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.bubble:1794", _nikki_exc)
         if is_final:
             self.worker.submit_command(cleaned)
 
@@ -1805,7 +1818,9 @@ class Bubble(ui_step_aside.StepAsideMixin, DragMixin, WanderMixin, PerchMixin, A
         state = getattr(self.worker, "state", None)
         try:
             from nikki.agent import control as agent_control
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.bubble:1808", _nikki_exc)
             return
         classify = getattr(follow_up, "classify_live_interrupt", None)
         kind = classify(raw) if callable(classify) else None
@@ -1831,7 +1846,9 @@ class Bubble(ui_step_aside.StepAsideMixin, DragMixin, WanderMixin, PerchMixin, A
     def _init_clause_listener(self):
         try:
             from nikki.interaction.streaming_stt import ClauseStreamListener
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.bubble:1834", _nikki_exc)
             return None
         try:
             listener = ClauseStreamListener(
@@ -1840,7 +1857,9 @@ class Bubble(ui_step_aside.StepAsideMixin, DragMixin, WanderMixin, PerchMixin, A
                 bus=getattr(self.worker, "bus", None),
                 enabled_fn=lambda: _safe_bool_setting("NIKKI_STREAM_CLAUSES", True),
             )
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.bubble:1843", _nikki_exc)
             return None
         self.worker.clause_stream_running = lambda: bool(getattr(self._clause_listener, "running", False))
         return listener
@@ -1860,8 +1879,9 @@ class Bubble(ui_step_aside.StepAsideMixin, DragMixin, WanderMixin, PerchMixin, A
 
             if hasattr(agent_control, "active_runner") and agent_control.active_runner() is not None:
                 return True
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.bubble:1863", _nikki_exc)
         return False
 
     def _on_bus_clause_gate(self, **payload) -> None:
@@ -1886,16 +1906,18 @@ class Bubble(ui_step_aside.StepAsideMixin, DragMixin, WanderMixin, PerchMixin, A
                         monitor.interrupt()
             elif getattr(listener, "running", False):
                 listener.stop()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.bubble:1889", _nikki_exc)
 
     def start_live_controls(self) -> None:
         self._live_controls_started = True
         if getattr(self, "_double_esc_monitor", None) is not None:
             try:
                 self._double_esc_monitor.start()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ui.bubble:1897", _nikki_exc)
         self.sync_clause_listener()
 
     def stop_live_controls(self) -> None:
@@ -1903,19 +1925,22 @@ class Bubble(ui_step_aside.StepAsideMixin, DragMixin, WanderMixin, PerchMixin, A
         if getattr(self, "_double_esc_monitor", None) is not None:
             try:
                 self._double_esc_monitor.stop()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ui.bubble:1906", _nikki_exc)
         if getattr(self, "_clause_listener", None) is not None:
             try:
                 self._clause_listener.stop()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ui.bubble:1911", _nikki_exc)
         overlay = getattr(self, "_coaching_overlay", None)
         if overlay is not None:
             try:
                 overlay.close()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ui.bubble:1917", _nikki_exc)
 
     def _ensure_interview_dashboard(self) -> InterviewPage:
         """Lazily build and wire the Hub Interview page on first use."""
@@ -1987,8 +2012,9 @@ class Bubble(ui_step_aside.StepAsideMixin, DragMixin, WanderMixin, PerchMixin, A
                 view.cancel_load()
             try:
                 view.close()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ui.bubble:1990", _nikki_exc)
         super().closeEvent(event)
 
     def set_avatar_visible(self, visible: bool) -> None:
@@ -2130,8 +2156,9 @@ def stop_local_api(server) -> None:
         from nikki.api.app import stop_local_api as _stop_api
 
         _stop_api(server)
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ui.bubble:2133", _nikki_exc)
 
 
 def run() -> None:
@@ -2156,8 +2183,9 @@ def _run_application() -> None:
         _fmt.setSamples(resources.pick(low=0, balanced=4))
         _fmt.setSwapInterval(1)
         QSurfaceFormat.setDefaultFormat(_fmt)
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ui.bubble:2159", _nikki_exc)
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
     from nikki.ui import ui_logo, ui_material
@@ -2232,8 +2260,9 @@ def _run_application() -> None:
                 view.cancel_load()
             try:
                 view.close()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ui.bubble:2235", _nikki_exc)
 
     from nikki.core import health_notifications
 

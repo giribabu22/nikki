@@ -67,7 +67,9 @@ def page_url(adapter: Any) -> str:
             return ""
         page = adapter.snapshot()
         url = str((page.data or {}).get("url") or "") if page.ok else ""
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.browser_undo:70", _nikki_exc)
         return ""
     return "" if url == "about:blank" else url
 

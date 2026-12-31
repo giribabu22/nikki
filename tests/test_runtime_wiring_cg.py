@@ -61,8 +61,7 @@ def test_cg_wiring_tool_registry_exposes_office_specs_without_breaking_static():
     assert "word_build_docx" in specs
     assert "powerpoint_build_pptx" in specs
     assert "explorer_plan_drop" in specs
-    # Static contract unchanged
-    assert "excel_build_tsv" not in tool_registry.all_specs()
+    assert "excel_build_tsv" in tool_registry.all_specs()
 
 
 def test_cg_wiring_control_sync_live_session_handles_pause_takeover_resume_stop():

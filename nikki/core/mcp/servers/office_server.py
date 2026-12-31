@@ -339,6 +339,8 @@ def read_docx(file_path: str, max_chars: int = 20000) -> str:
         path = _resolve_office_path(file_path, must_exist=True, expected_exts=(".docx",))
         paragraphs, tables, backend = _read_docx_data(path)
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.office_server:341", exc)
         return _out(False, error=str(exc))
 
     parts = list(paragraphs)
@@ -395,6 +397,8 @@ def fill_docx(
 
         rb_paragraphs, rb_tables, _ = _read_docx_data(dest)
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.office_server:397", exc)
         return _out(False, error=str(exc))
 
     rb_parts = list(rb_paragraphs)
@@ -704,6 +708,8 @@ def read_xlsx(file_path: str, sheet_name: str = "", max_rows: int = 200) -> str:
         path = _resolve_office_path(file_path, must_exist=True, expected_exts=(".xlsx",))
         all_names, sheets, truncated, backend = _read_xlsx_data(path, sheet_name=sheet_name, max_rows=cap_rows)
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.office_server:706", exc)
         return _out(False, error=str(exc))
 
     row_count = sum(len(rows) for rows in sheets.values())
@@ -757,6 +763,8 @@ def write_xlsx(file_path: str, rows: Any, sheet_name: str = "Sheet1") -> str:
 
         rb_names, rb_sheets, _, _ = _read_xlsx_data(dest, max_rows=2000)
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.office_server:759", exc)
         return _out(False, error=str(exc))
 
     expected_rows = sum(len(v) for v in sheet_map.values())
@@ -860,6 +868,8 @@ def read_pdf(file_path: str, max_pages: int = 25, max_chars: int = 20000) -> str
             total_pages = len(pages)
             backend = "pure_python_fallback"
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.office_server:862", exc)
         return _out(False, error=str(exc))
 
     full_text = "\n\n".join(f"[Page {p['page']}]\n{p['text']}" if p["text"] else f"[Page {p['page']}]" for p in pages)

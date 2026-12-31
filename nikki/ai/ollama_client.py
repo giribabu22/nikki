@@ -26,14 +26,16 @@ def is_running(base_url: str = DEFAULT_OLLAMA_URL) -> bool:
         r = requests.get(f"{clean}/api/version", timeout=1.8)
         if r.status_code == 200:
             return True
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.ollama_client:29", _nikki_exc)
     try:
         r = requests.get(f"{clean}/api/tags", timeout=1.8)
         if r.status_code == 200:
             return True
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.ollama_client:35", _nikki_exc)
     return False
 
 
@@ -62,8 +64,9 @@ def list_models_detailed(base_url: str = DEFAULT_OLLAMA_URL) -> list[dict]:
                     "capabilities": m.get("capabilities"),
                 })
             return results
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.ollama_client:65", _nikki_exc)
     return []
 
 
@@ -79,7 +82,9 @@ def total_ram_bytes() -> int:
         import psutil
 
         return int(psutil.virtual_memory().total)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.ollama_client:82", _nikki_exc)
         return 0
 
 
@@ -117,7 +122,9 @@ def unload_model(
             timeout=timeout,
         )
         return 200 <= r.status_code < 300
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.ollama_client:120", _nikki_exc)
         return False
 
 
@@ -141,7 +148,9 @@ def unload_used_models(*, budget_s: float = 3.0) -> list[str]:
     try:
         r = requests.get(f"{DEFAULT_OLLAMA_URL}/api/ps", timeout=min(1.0, budget_s))
         loaded = [str(m.get("name") or "") for m in r.json().get("models", [])] if r.status_code == 200 else []
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.ollama_client:144", _nikki_exc)
         return []
     done = []
     for name in loaded:

@@ -153,7 +153,9 @@ def _search_page(url: str, query: str) -> str:
         from nikki.automation.web_goal import search_page_for
 
         return search_page_for(url, query)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.skills.research:156", _nikki_exc)
         return url
 
 
@@ -258,8 +260,9 @@ def extract_steer_notes(ctx: Any = None, explicit_steer: Any = None, *, seen: Op
                 if note not in tracker:
                     tracker.add(note)
                     notes.append(note)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.skills.research:261", _nikki_exc)
     runner = getattr(ctx, "runner", None)
     for container in (ctx, runner):
         for attr in ("_steer", "steer_notes", "steer_hints"):
@@ -271,8 +274,9 @@ def extract_steer_notes(ctx: Any = None, explicit_steer: Any = None, *, seen: Op
     if callable(getattr(runner, "view", None)):
         try:
             view = runner.view()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.skills.research:274", _nikki_exc)
     for source in (ctx, runner, view, getattr(ctx, "state", None)):
         notes.extend(_read_static_steer(source, tracker))
     return notes

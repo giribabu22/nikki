@@ -145,7 +145,7 @@ def test_overlay_adapter_included_across_domains_and_cleared_on_finish(skydive_e
         assert ov not in active, domain
 
 
-def test_mouse_override_pauses_publishes_and_auto_resumes(skydive_env, monkeypatch):
+def test_mouse_override_pauses_publishes_and_waits_for_explicit_resume(skydive_env, monkeypatch):
     monkeypatch.setenv("NIKKI_AGENT_MOUSE_OVERRIDE_PAUSE_S", "0.08")
     monkeypatch.setenv("NIKKI_SENSITIVE_WINDOW_PREFLIGHT", "false")
 
@@ -165,7 +165,7 @@ def test_mouse_override_pauses_publishes_and_auto_resumes(skydive_env, monkeypat
     script = Script(
         call("mouse_click", x=200, y=200, window="CustomApp"),
         call("mouse_click", x=200, y=200, window="CustomApp"),
-        finish("Clicked after user finished moving."),
+        finish("Clicked after user resumed."),
     )
     runner = skydive_env.make_runner(
         script,
@@ -175,6 +175,10 @@ def test_mouse_override_pauses_publishes_and_auto_resumes(skydive_env, monkeypat
     events = []
     runner.add_listener(events.append)
     runner.start("click Save in CustomApp")
+    assert wait_for(lambda: runner.view()["status"] == "paused")
+    time.sleep(0.18)
+    assert runner.view()["status"] == "paused"
+    assert runner.resume() is True
     assert runner.join(5)
     _flush_bus()
     view = runner.view()
@@ -183,6 +187,7 @@ def test_mouse_override_pauses_publishes_and_auto_resumes(skydive_env, monkeypat
     paused_evs = [kw for ev, kw in skydive_env.bus_events if ev == "mouse_override" and kw.get("paused") is True]
     resumed_evs = [kw for ev, kw in skydive_env.bus_events if ev == "mouse_override" and kw.get("paused") is False]
     assert paused_evs and paused_evs[0]["x"] == 444 and paused_evs[0]["y"] == 333
+    assert paused_evs[0].get("await_resume") is True
     assert resumed_evs
     assert "paused" in [e["status"] for e in events if e["type"] == "status"]
 

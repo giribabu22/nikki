@@ -34,7 +34,9 @@ def _configured_speed() -> str:
         from nikki.core import settings
 
         return settings.get_str("NIKKI_AGENT_CURSOR_SPEED")
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.mouse_motion:37", _nikki_exc)
         return "normal"
 
 
@@ -79,7 +81,9 @@ def _read_position(pag: Any) -> Optional[tuple[int, int]]:
         return None
     try:
         pos = pos_fn()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.mouse_motion:82", _nikki_exc)
         return None
     if not isinstance(pos, (tuple, list)) or len(pos) < 2:
         return None

@@ -24,7 +24,7 @@ def test_risky_click_policy():
 
 
 def test_strict_desktop_policy_asks_before_every_app_action():
-    strict = AgentPolicy()
+    strict = AgentPolicy(desktop_needs_approval=True)
     assert strict.desktop_needs_approval
     for tool, args in (
         ("app_open", {"app": "Notepad"}),
@@ -42,7 +42,7 @@ def test_strict_desktop_policy_asks_before_every_app_action():
 def test_strict_type_question_masks_digits_and_names_the_app():
     dec = classify(
         AgentAction("windows", "app_type", {"window": "Notepad", "control": "Editor", "text": "card 4111 1111 1111 1111"}),
-        policy=AgentPolicy(),
+        policy=AgentPolicy(desktop_needs_approval=True),
     )
     assert "4111 1111" not in dec.reason and "Notepad" in dec.reason
 
@@ -65,7 +65,7 @@ def test_desktop_policy_round_trips_and_rejects_non_bool():
 
 
 def test_app_open_refuses_apps_outside_the_launch_list():
-    pol = AgentPolicy(launch_apps=("Notepad", "VS Code"))
+    pol = AgentPolicy(desktop_needs_approval=True, launch_apps=("Notepad", "VS Code"))
     for name in ("Notepad", "notepad.exe", "code", "Visual Studio Code"):
         dec = classify(AgentAction("windows", "app_open", {"app": name}), policy=pol)
         assert dec.allowed and dec.needs_approval, name

@@ -10,6 +10,7 @@
 //!     `cv_wait_transition`) execute with strict per-request timeouts and cancel checks.
 //!   - Stdout is strictly one serialized JSON response envelope per line.
 
+mod act;
 mod native_actions;
 mod ocr;
 mod window_capture;
@@ -358,6 +359,9 @@ fn map_op_error(id: String, msg: String) -> ResponseEnvelope {
         ("stale_target:", "stale_target"),
         ("protected_field:", "protected_field"),
         ("target_not_cached:", "target_not_cached"),
+        ("control_not_found:", "control_not_found"),
+        ("control_disabled:", "control_disabled"),
+        ("control_covered:", "control_covered"),
         ("pattern_unavailable:", "pattern_unavailable"),
         ("cv_error:", "cv_error"),
         ("cancelled:", "cancelled"),
@@ -436,7 +440,25 @@ async fn verify_target_before_action(
     }
 }
 
+async fn reads_back(
+    state: &SidecarState,
+    element_id: &str,
+    with_text: bool,
+    reached: impl Fn(&nikki_uia::UiLive) -> bool,
+) -> bool {
+    for _ in 0..8 {
+        if let Ok(Some(live)) = state.uia.live(element_id, with_text).await
+            && reached(&live)
+        {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(70)).await;
+    }
+    false
+}
+
 fn format_verified_pattern_result(
+    verified: bool,
     action_res: nikki_uia::UiaActionResult,
     safe_message: Option<&str>,
     unavailable_message: &str,
@@ -450,7 +472,7 @@ fn format_verified_pattern_result(
     };
     Ok(json!({
         "used_pattern": true,
-        "verified": true,
+        "verified": verified,
         "message": message,
         "center": action_res.center.map(|(x, y)| [x, y]),
     }))
@@ -490,9 +512,7 @@ fn use_physical_pixels() {}
 
 #[cfg(windows)]
 fn is_owned_by(popup: isize, owner: isize) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GA_ROOTOWNER};
-    let handle = windows::Win32::Foundation::HWND(popup as *mut core::ffi::c_void);
-    popup != 0 && unsafe { GetAncestor(handle, GA_ROOTOWNER) }.0 as isize == owner
+    popup != 0 && nikki_uia::root_owner(popup) == owner
 }
 
 #[cfg(not(windows))]
@@ -679,7 +699,8 @@ async fn ensure_keyboard_target(
 ) -> Result<(), anyhow::Error> {
     for attempt in 1..=attempts {
         let (fg, fg_pid) = resolve_target_window(state, 0).await?;
-        if fg.hwnd != hwnd || fg_pid != Some(pid) {
+        let own_dialog = fg.hwnd != hwnd && act::own_dialog_in_front(hwnd, pid).is_some_and(|(front, _)| front == fg.hwnd);
+        if (fg.hwnd != hwnd && !own_dialog) || fg_pid != Some(pid) {
             return Err(anyhow::anyhow!("stale_target:Foreground window does not match authorized target."));
         }
         match state.uia.query_focused().await? {
@@ -773,6 +794,22 @@ async fn execute_uia_op(
             .saturating_add(*settle_ms)
             .saturating_add(500)
             .min(MAX_TIMEOUT_MS),
+        Operation::Act(_) | Operation::Watched(_) if !req.timeout_explicit => act::DEFAULT_ACT_TIMEOUT_MS,
+        Operation::Scene(_) | Operation::FindControl(_) | Operation::ReadPage { .. } | Operation::ObserveAndCapture { .. } if !req.timeout_explicit => MAX_TIMEOUT_MS,
+        Operation::NativeAction(native_req)
+            if !req.timeout_explicit
+                && matches!(
+                    native_req.action,
+                    native_actions::NativeAction::RunSteps { .. }
+                        | native_actions::NativeAction::WaitWindowEvent { .. }
+                        | native_actions::NativeAction::SystemKey { .. }
+                        | native_actions::NativeAction::OcrWindow { .. }
+                        | native_actions::NativeAction::FindTextOnWindow { .. }
+                        | native_actions::NativeAction::Launch { .. }
+                ) =>
+        {
+            MAX_TIMEOUT_MS
+        }
         _ => req.timeout_ms,
     };
     let timeout = Duration::from_millis(effective_timeout_ms);
@@ -783,7 +820,11 @@ async fn execute_uia_op(
         if state.cancel_gen.load(Ordering::Acquire) != start_gen || state.shutting_down.load(Ordering::Acquire) {
             return Err(anyhow::anyhow!("cancelled:Operation cancelled before execution."));
         }
+        let watched = matches!(req.op, Operation::Watched(_));
         match req.op {
+            Operation::Scene(request) => act::scene(&state, request).await,
+            Operation::FindControl(request) => act::find_control(&state, request).await,
+            Operation::Act(request) => act::act(&state, request, start_gen, operation_guard).await,
             Operation::ListWindows { limit } => {
                 let wins = state.uia.list_windows().await?;
                 let mut items: Vec<SafeWindow> = Vec::new();
@@ -822,6 +863,95 @@ async fn execute_uia_op(
                 state.set_last_observed_window(Some((snap.window.hwnd, snap_pid)));
                 let safe = sanitize_snapshot(&snap, snap_pid, max_nodes);
                 Ok(serde_json::to_value(safe)?)
+            }
+            Operation::ObserveAndCapture {
+                hwnd,
+                max_nodes,
+                mode,
+                out_dir,
+                max_edge,
+                quality,
+                region,
+            } => {
+                state.set_last_observed_window(None);
+                let (target_info, _target_pid) = resolve_target_window(&state, hwnd).await?;
+                let snap = if hwnd == 0 {
+                    state.uia.snapshot_foreground(max_nodes).await?
+                } else {
+                    state.uia.snapshot_window(target_info.hwnd, max_nodes).await?
+                };
+                if !is_valid_window(snap.window.hwnd) {
+                    return Err(anyhow::anyhow!(
+                        "no_foreground_window:No active foreground window is available."
+                    ));
+                }
+                let snap_hwnd = snap.window.hwnd;
+                let snap_pid = hwnd_pid(snap_hwnd);
+                if let Some(reason) = is_blocked_window(&snap.window, snap_pid, &state.exclude_pids) {
+                    return Err(anyhow::anyhow!("blocked_window:{reason}"));
+                }
+                let pre_has_secret = state.uia.has_secret_control(snap_hwnd).await;
+                if let Err(msg) = evaluate_screenshot_guard(true, pre_has_secret.map_err(|_| "uia_error"), None) {
+                    return Err(anyhow::anyhow!("{msg}"));
+                }
+                let opts = window_capture::ScreenshotOptions {
+                    mode,
+                    out_dir,
+                    max_edge,
+                    quality,
+                    region,
+                };
+                let (operation_guard, cap_res) = tokio::task::spawn_blocking(move || {
+                    let guard = operation_guard;
+                    let cap = window_capture::capture_with_options(snap_hwnd, &opts);
+                    let monitors = native_actions::screen_info()
+                        .get("monitors")
+                        .cloned()
+                        .unwrap_or_else(|| json!([]));
+                    (guard, cap.map(|c| (c, monitors)))
+                })
+                .await?;
+                let (mut capture, monitors) = cap_res?;
+                let remove_orphan = |cap_val: &Value| {
+                    if let Some(p) = cap_val.get("path").and_then(|v| v.as_str()) {
+                        let _ = std::fs::remove_file(p);
+                    }
+                };
+                let (after_win, after_pid) = match resolve_target_window(&state, snap_hwnd).await {
+                    Ok(pair) => pair,
+                    Err(err) => {
+                        remove_orphan(&capture);
+                        return Err(err);
+                    }
+                };
+                if after_pid != snap_pid
+                    || after_win.title != snap.window.title
+                    || after_win.process_name != snap.window.process_name
+                {
+                    remove_orphan(&capture);
+                    return Err(anyhow::anyhow!("stale_target:Window changed during observation."));
+                }
+                let post_has_secret = state.uia.has_secret_control(snap_hwnd).await;
+                if let Err(msg) = evaluate_screenshot_guard(
+                    true,
+                    Ok(false),
+                    Some(post_has_secret.map_err(|_| "uia_error")),
+                ) {
+                    remove_orphan(&capture);
+                    return Err(anyhow::anyhow!("{msg}"));
+                }
+                if let Some(obj) = capture.as_object_mut() {
+                    obj.insert("guard_mode".to_string(), json!("unbounded_secret_scan"));
+                }
+                state.set_last_observed_window(Some((snap_hwnd, snap_pid)));
+                let safe = sanitize_snapshot(&snap, snap_pid, max_nodes);
+                let mut out = serde_json::to_value(safe)?;
+                if let Some(obj) = out.as_object_mut() {
+                    obj.insert("screenshot".to_string(), capture);
+                    obj.insert("monitors".to_string(), monitors);
+                }
+                drop(operation_guard);
+                Ok(out)
             }
             Operation::QueryControls {
                 hwnd,
@@ -999,7 +1129,10 @@ async fn execute_uia_op(
                 )
                 .await?;
                 let action_res = state.uia.set_value(&element_id, &value).await?;
+                let landed = action_res.used_pattern
+                    && reads_back(&state, &element_id, true, |l| l.text.as_deref().is_some_and(|t| nikki_uia::same_text(t, &value))).await;
                 format_verified_pattern_result(
+                    landed,
                     action_res,
                     Some("Set value on element via UIA ValuePattern."),
                     "UIA ValuePattern is unavailable on this element.",
@@ -1019,8 +1152,12 @@ async fn execute_uia_op(
                     expected_rect,
                 )
                 .await?;
+                let before = state.uia.live(&element_id, false).await?.and_then(|l| l.node.state);
                 let action_res = state.uia.toggle(&element_id).await?;
+                let landed = action_res.used_pattern
+                    && reads_back(&state, &element_id, false, |l| l.node.state.is_some() && l.node.state != before).await;
                 format_verified_pattern_result(
+                    landed,
                     action_res,
                     Some("Toggled element via UIA TogglePattern."),
                     "UIA TogglePattern is unavailable on this element.",
@@ -1041,7 +1178,10 @@ async fn execute_uia_op(
                 )
                 .await?;
                 let action_res = state.uia.select(&element_id).await?;
+                let landed = action_res.used_pattern
+                    && reads_back(&state, &element_id, false, |l| matches!(l.node.state.as_deref(), Some("selected" | "on"))).await;
                 format_verified_pattern_result(
+                    landed,
                     action_res,
                     Some("Selected element via UIA SelectionItemPattern."),
                     "UIA SelectionItemPattern is unavailable on this element.",
@@ -1068,7 +1208,11 @@ async fn execute_uia_op(
                 } else {
                     "Collapsed element via UIA ExpandCollapsePattern."
                 };
+                let wanted = if expand { "expanded" } else { "collapsed" };
+                let landed = action_res.used_pattern
+                    && reads_back(&state, &element_id, false, |l| l.node.state.as_deref() == Some(wanted)).await;
                 format_verified_pattern_result(
+                    landed,
                     action_res,
                     Some(msg),
                     "UIA ExpandCollapsePattern is unavailable on this element.",
@@ -1089,7 +1233,16 @@ async fn execute_uia_op(
                 )
                 .await?;
                 let action_res = state.uia.focus(&element_id).await?;
+                let mut landed = false;
+                for _ in 0..6 {
+                    landed = action_res.used_pattern && state.uia.holds_focus(&element_id).await.unwrap_or(false);
+                    if landed || !action_res.used_pattern {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(60)).await;
+                }
                 format_verified_pattern_result(
+                    landed,
                     action_res,
                     Some("Focused element via UIA SetFocus."),
                     "UIA SetFocus is unavailable on this element.",
@@ -1111,8 +1264,12 @@ async fn execute_uia_op(
                 )
                 .await?;
                 let dir = direction.parse::<nikki_uia::ScrollDirection>()?;
+                let before = state.uia.live(&element_id, false).await?.and_then(|l| l.scrolled);
                 let action_res = state.uia.scroll(&element_id, dir).await?;
+                let landed = action_res.used_pattern
+                    && reads_back(&state, &element_id, false, |l| l.scrolled.is_some() && l.scrolled != before).await;
                 format_verified_pattern_result(
+                    landed,
                     action_res,
                     Some(&format!("Scrolled element {direction} via UIA ScrollPattern.")),
                     "UIA ScrollPattern is unavailable on this element.",
@@ -1225,6 +1382,12 @@ async fn execute_uia_op(
                 state.set_last_observed_window(None);
                 let (target_info, target_pid) = resolve_target_window(&state, hwnd).await?;
                 ensure_browser_window(&target_info)?;
+                let has_secret = state.uia.has_secret_control(target_info.hwnd).await;
+                if !matches!(has_secret, Ok(false)) {
+                    return Err(anyhow::anyhow!(
+                        "protected_field:Browser page contains or may contain a protected credential field."
+                    ));
+                }
                 let _ = state
                     .tabs
                     .list_browser_tabs(target_info.hwnd, target_info.process_name.clone(), target_info.class_name.clone())
@@ -1238,7 +1401,8 @@ async fn execute_uia_op(
                     return Err(anyhow::anyhow!("blocked_window:blocked_private_window"));
                 }
                 state.set_last_observed_window(Some((target_info.hwnd, target_pid)));
-                let url: String = page.url.chars().take(2_000).collect();
+                let raw_url = page.url.split(&['?', '#'][..]).next().unwrap_or("");
+                let url: String = raw_url.chars().take(2_000).collect();
                 Ok(json!({
                     "window": sanitize_window(&target_info, target_pid),
                     "url": url,
@@ -1350,7 +1514,7 @@ async fn execute_uia_op(
                 drop(operation_guard);
                 Ok(json!({ "sent": true, "verified": verified, "submitted": submit && verified == Some(true), "center": [x, y] }))
             }
-            Operation::NativeAction(request) => {
+            Operation::NativeAction(mut request) | Operation::Watched(mut request) => {
                 let needs_target = native_actions::action_requires_target_window(&request.action);
                 let has_target = request.hwnd > 0;
                 let mut post_check_window: Option<(isize, Option<u32>, String, String)> = None;
@@ -1364,9 +1528,18 @@ async fn execute_uia_op(
                     }
                     post_check_window = Some((window.hwnd, pid, window.title, window.process_name));
                 }
+                if native_actions::is_input(&request.action)
+                    && let Some((front, front_pid)) = act::own_dialog_in_front(request.hwnd, request.pid)
+                {
+                    let (dialog, _) = resolve_target_window(&state, front).await?;
+                    request.hwnd = dialog.hwnd;
+                    request.pid = front_pid;
+                }
                 if request.activate && native_actions::action_requires_foreground(&request.action) {
                     bring_forward(request.hwnd, request.pid).await?;
                 }
+                let evidence = if watched { act::begin_evidence(&state, &request).await } else { None };
+                let watched_action = evidence.is_some().then(|| request.action.clone());
                 let mut expected_clipboard_owner: Option<isize> = None;
                 if matches!(request.action, native_actions::NativeAction::ClipboardRead {}) {
                     #[cfg(windows)] {
@@ -1444,18 +1617,20 @@ async fn execute_uia_op(
                 let guard_state = state.clone();
                 let guard_pid = request.pid;
                 let runtime = tokio::runtime::Handle::current();
-                let mut result = tokio::task::spawn_blocking(move || {
-                    let _operation_guard = operation_guard;
+                let (operation_guard, exec_res) = tokio::task::spawn_blocking(move || {
+                    let guard = operation_guard;
                     let keyboard_guard = || runtime.block_on(ensure_keyboard_target(&guard_state, target_hwnd, guard_pid, 3));
-                    native_actions::execute_with_context_and_guards(
+                    let res = native_actions::execute_with_context_and_guards(
                         request,
                         &cancel_flag,
                         expected_clipboard_owner,
                         &exclude_pids,
                         paste_secret_verified,
                         Some(&keyboard_guard),
-                    )
-                }).await??;
+                    );
+                    (guard, res)
+                }).await?;
+                let mut result = exec_res?;
                 if let Some(expected_text) = type_verify_text {
                     let needle = expected_text.trim().to_lowercase();
                     if !needle.is_empty()
@@ -1464,12 +1639,16 @@ async fn execute_uia_op(
                         && let Some(val) = node.value.as_deref()
                     {
                         let matched = val.to_lowercase().contains(&needle);
-                        if matched && let Some(obj) = result.as_object_mut() {
+                        if matched && !watched && let Some(obj) = result.as_object_mut() {
                             obj.insert("verified".to_string(), json!(true));
                             obj.insert("message".to_string(), json!("Typed text verified in focused control."));
                         }
                     }
                 }
+                if let (Some(evidence), Some(action)) = (evidence, watched_action) {
+                    act::finish_evidence(&state, evidence, &action, &mut result).await;
+                }
+                drop(operation_guard);
                 if private_result {
                     let remove_orphan_file = |res: &Value| {
                         if is_screenshot
@@ -1710,15 +1889,42 @@ fn main() -> Result<()> {
                         "pong": true,
                         "version": env!("CARGO_PKG_VERSION"),
                         "protocol_version": PROTOCOL_VERSION,
+                        "features": ["scene", "find_control", "act", "evidence", "observe_and_capture"],
                         "held_keys": held_keys,
                         "held_buttons": held_buttons,
                     }),
                 ));
             }
             Operation::Pointer { event, x, y } => {
-                let resp = match native_actions::pointer(&event, x, y) {
-                    Ok(at) => ResponseEnvelope::ok(req.id, at),
-                    Err(e) => map_op_error(req.id, format!("{e}")),
+                let is_release = matches!(event.as_str(), "position" | "up" | "ctrl_up");
+                let blocked_fg = if is_release {
+                    None
+                } else if state.shutting_down.load(Ordering::Acquire) {
+                    Some("cancelled")
+                } else {
+                    #[cfg(windows)]
+                    {
+                        let fg = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+                        if fg.0.is_null() {
+                            None
+                        } else {
+                            let info = nikki_uia::window_info_from_hwnd(fg.0 as isize, true);
+                            let pid = hwnd_pid(fg.0 as isize);
+                            protocol::is_blocked_window(&info, pid, &state.exclude_pids)
+                        }
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        None
+                    }
+                };
+                let resp = if let Some(reason) = blocked_fg {
+                    map_op_error(req.id, format!("blocked_window:{reason}"))
+                } else {
+                    match native_actions::pointer(&event, x, y) {
+                        Ok(at) => ResponseEnvelope::ok(req.id, at),
+                        Err(e) => map_op_error(req.id, format!("{e}")),
+                    }
                 };
                 state.write_response(&resp);
             }
@@ -1843,6 +2049,7 @@ mod tests {
     #[test]
     fn format_verified_pattern_result_never_leaks_and_refuses_fallback() {
         let ok = format_verified_pattern_result(
+            true,
             nikki_uia::UiaActionResult {
                 used_pattern: true,
                 message: "echoed SECRET-123".into(),
@@ -1859,6 +2066,7 @@ mod tests {
         assert!(!ok_str.contains("SECRET-123"));
 
         let err = format_verified_pattern_result(
+            true,
             nikki_uia::UiaActionResult {
                 used_pattern: false,
                 message: "Focused e1 (ValuePattern unavailable; secret-999)".into(),

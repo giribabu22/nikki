@@ -189,6 +189,8 @@ def install(name: str, progress: Callable[[str], None] | None = None, opener=Non
         except DownloadCancelled:
             raise
         except Exception as exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("core.packs:191", exc)
             return False, f"{PACKS[name].title} couldn't be downloaded: {exc}"
         activate()
         importlib.invalidate_caches()

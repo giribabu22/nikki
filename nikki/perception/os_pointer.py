@@ -29,6 +29,13 @@ def _unrefused(action, *args) -> None:
 
 
 def position() -> tuple[int, int]:
+    driver = _native()
+    if driver is not None and callable(getattr(driver, "pointer", None)):
+        try:
+            x, y = driver.pointer("position")
+            return int(x), int(y)
+        except Exception:
+            pass
     x, y = pyautogui.position()
     return int(x), int(y)
 

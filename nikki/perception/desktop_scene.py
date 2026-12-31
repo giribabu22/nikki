@@ -203,8 +203,9 @@ def capture_scene(*, include_image: bool = True, include_ocr: bool = False) -> D
                 OcrBox(box.text, box.x + (target.rect[0] if target else 0), box.y + (target.rect[1] if target else 0), box.w, box.h)
                 for box in result.boxes
             ]
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("perception.desktop_scene:206", _nikki_exc)
     return build_scene(
         win=inspection.active_window,
         elements=list(inspection.elements),

@@ -135,13 +135,68 @@ excludes = [
     "PySide6.QtGraphs",
     "PySide6.Qt3DCore",
     "PySide6.Qt3DRender",
+    "PySide6.QtLocation",
+    "PySide6.QtPositioning",
+    "PySide6.QtPositioningQuick",
+    "PySide6.QtMultimedia",
+    "PySide6.QtMultimediaWidgets",
+    "PySide6.QtSpatialAudio",
+    "PySide6.QtRemoteObjects",
+    "PySide6.QtScxml",
+    "PySide6.QtStateMachine",
+    "PySide6.QtVirtualKeyboard",
+    "PySide6.QtTest",
+    "PySide6.QtSql",
+    "PySide6.QtWebSockets",
+    "PySide6.QtSensors",
+    "PySide6.QtTextToSpeech",
+    "PySide6.QtWebView",
+    "PySide6.QtQuickControls2",
+    "PySide6.QtQuickDialogs2",
+    "PySide6.QtQuickTemplates2",
+    "PySide6.QtQuickParticles",
+    "PySide6.QtQuick3DXr",
+    "PySide6.QtQuick3DParticles",
 ]
+
+_ULTRA_SLIM = os.environ.get("NIKKI_ULTRA_SLIM", "").strip().lower() in ("1", "true", "yes")
 
 UNUSED_QT_PATTERNS = [
     "qt6webengine", "qtwebengine", "qtwebengineprocess", "qml/qtwebengine", "qtwebengine_locales", "qtwebengine_devtools",
-    "qt6webchannel", "qtwebchannel", "qml/qtwebchannel", "qt6pdf", "qtpdf", "qml/qtpdf", "qt6charts", "qtcharts", "qml/qtcharts",
-    "qt6datavisualization", "qtdatavisualization", "qml/qtdatavisualization", "qt6graphs", "qtgraphs", "qml/qtgraphs", "qt63d", "qt3d", "qml/qt3d",
+    "qt6webchannel", "qtwebchannel", "qml/qtwebchannel",
+    "qt6pdf", "qtpdf", "qml/qtpdf",
+    "qt6charts", "qtcharts", "qml/qtcharts",
+    "qt6datavisualization", "qtdatavisualization", "qml/qtdatavisualization",
+    "qt6graphs", "qtgraphs", "qml/qtgraphs",
+    "qt63d", "qt3d", "qml/qt3d",
+    # Unused Qt6 runtime modules (Nikki only uses QtQuick, QtQuick3D, QtQuick.Timeline, QtWidgets, QtSvg)
+    "qt6location", "qml/qtlocation",
+    "qt6positioning", "qml/qtpositioning",
+    "qt6multimedia", "qml/qtmultimedia",
+    "qt6spatialaudio",
+    "qt6remoteobjects", "qml/qtremoteobjects",
+    "qt6scxml", "qml/qtscxml",
+    "qt6statemachine",
+    "qt6virtualkeyboard", "qml/qtquick/virtualkeyboard",
+    "qt6test", "qml/qttest",
+    "qt6sql",
+    "qt6websockets", "qml/qtwebsockets",
+    "qt6sensors", "qml/qtsensors",
+    "qt6texttospeech", "qml/qttexttospeech",
+    "qt6webview", "qml/qtwebview",
+    "qml/qt5compat",
+    "qt6quickcontrols2", "qml/qtquick/controls", "qml/qtquick/nativestyle",
+    "qt6quickdialogs2", "qml/qtquick/dialogs",
+    "qt6quicktemplates2", "qml/qtquick/templates",
+    "qt6quickparticles", "qml/qtquick/particles",
+    "qt6quick3dxr", "qt6quick3dparticles",
+    "qml/qtquick/localstorage",
+    "qml/qtquick/pdf",
 ]
+
+if _ULTRA_SLIM:
+    # Saves ~19.7 MB on Windows; requires hardware OpenGL drivers on the target machine.
+    UNUSED_QT_PATTERNS.append("opengl32sw.dll")
 
 UNWANTED_ASSET_PATTERNS = [
     "speech_recognition/pocketsphinx-data",
@@ -151,6 +206,7 @@ UNWANTED_ASSET_PATTERNS = [
     "tcl86t.dll",
     "tk86t.dll",
     "nikki/assets/art/",
+    "nikki/assets/logo/nikki-logo-master.png",
     "nikki/assets/3d/clonex",
     "nikki/assets/3d/mira",
     "nikki/assets/3d/michelle",
@@ -163,7 +219,11 @@ UNWANTED_ASSET_PATTERNS = [
 ]
 
 if sys.platform == "win32":
-    UNWANTED_ASSET_PATTERNS += ["speech_recognition/flac-linux", "speech_recognition/flac-mac"]
+    UNWANTED_ASSET_PATTERNS += ["speech_recognition/flac-linux", "speech_recognition/flac-mac", "nikki/assets/nikki.icns"]
+elif sys.platform == "darwin":
+    UNWANTED_ASSET_PATTERNS += ["nikki/assets/nikki.ico"]
+else:
+    UNWANTED_ASSET_PATTERNS += ["nikki/assets/nikki.icns", "nikki/assets/nikki.ico"]
 
 a = Analysis(
     [str(ROOT / "main.py")],

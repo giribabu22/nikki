@@ -567,7 +567,9 @@ class InterviewPage(QWidget):
         is only defaulted once, so a level the user picked here sticks."""
         try:
             profile = user_profile.reload()
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ui.ui_interview_dashboard:570", _nikki_exc)
             return
         self._profile_hint.setText(profile_hint(profile))
         if not self._defaults_loaded and profile.default_level in LEVELS:

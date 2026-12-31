@@ -223,8 +223,9 @@ def refresh(state, now: float | None = None) -> Situation | None:
         from nikki.mind import day_recap
 
         current = replace(current, today=day_recap.totals_line(day_recap.gather(state, now=now)))
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("mind.situation:226", _nikki_exc)
     state.situation = current
     queue = getattr(state, "agenda", None)
     if store is None or queue is None or current.focus_state in ("away", "idle", "unknown"):

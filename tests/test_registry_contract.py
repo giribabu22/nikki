@@ -113,7 +113,7 @@ def test_all_offer_sources_have_matching_schema_keys(monkeypatch):
 
 def test_discovery_includes_extended_specs_and_has_no_duplicates():
     specs = reg.all_specs()
-    assert len(specs) == len(reg.names()) == len(reg.SPECS) + len(reg.PHASE1_SPECS)
+    assert len(specs) == len(reg.names()) == len(reg.SPECS) + len(reg.PHASE1_SPECS) + len(reg.OFFICE_SPECS)
     assert set(reg.names()) == set(specs)
     assert reg.names("shell") == ["shell_exec"]
     assert "write_file" in reg.by_class(ActionClass.INPUT)

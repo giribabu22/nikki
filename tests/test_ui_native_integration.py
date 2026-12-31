@@ -198,7 +198,10 @@ def test_save_asks_and_never_claims_the_file_was_saved(native):
     assert "can't confirm the file was saved" in native.spoken[-1]
 
 
-def test_an_ai_chosen_window_command_needs_approval(native):
+def test_an_ai_chosen_window_command_needs_approval(native, monkeypatch):
+    from nikki.agent import policy_file
+
+    monkeypatch.setattr(policy_file, "load", lambda *_a, **_kw: policy_file.AgentPolicy(desktop_needs_approval=True))
     result = native.dispatch("minimize notepad", source="ai_planner")
     assert result.data["status"] == "asked" and native.rust.calls == []
     native.broker.decide(native.pending()["id"], False, "dialog")
@@ -219,7 +222,7 @@ def test_unverified_window_change_is_not_claimed(native):
 
 
 @pytest.mark.parametrize("text,words", [
-    ("open blender", "isn't on the list of apps"),
+    ("open regedit", "protected"),
     ("open powershell", "protected"),
     ("snap paint to the left", "couldn't find an open window for paint"),
 ])
@@ -266,7 +269,7 @@ def test_open_then_snap_runs_both_steps(native):
 
 def test_a_failed_step_stops_the_later_ones(native, monkeypatch):
     monkeypatch.setattr(everyday, "_escalate_workflow", lambda *a: False)
-    results = everyday.run_steps(native.state, [("OPEN_APP", "open blender"),
+    results = everyday.run_steps(native.state, [("OPEN_APP", "open regedit"),
                                                 ("WINDOW_SNAP", "snap notepad to the right")])
     assert [r.status for r in results] == ["failed"] and native.rust.calls == []
 
@@ -1081,3 +1084,48 @@ def test_button_lookup_needs_a_checked_window_first(monkeypatch):
     driver, asked = _scene_driver(monkeypatch, [_node("Pencil")])
     driver._scene = None
     assert driver.scene_control("Untitled - Paint", "Pencil") is None and asked == []
+
+
+def test_scene_control_prefers_cached_scene_nodes_without_requerying(monkeypatch):
+    from nikki.agent.drivers import rust_ctl
+
+    driver, asked = _scene_driver(monkeypatch, [])
+    now = rust_ctl.time.monotonic()
+    driver._scene = (77, 88, "Untitled - Paint", now)
+    driver._scene_nodes = (77, 88, "Untitled - Paint", now, -1, [_node("Pencil", "btn"), _node("Pencil", "item")])
+    node = driver.scene_control("Untitled - Paint", "Pencil")
+    assert (node or {}).get("id") == "btn-Pencil"
+    assert asked == []
+    driver.query_controls("77", name_hint="Pencil")
+    assert driver._scene_nodes is None
+
+
+def test_rebind_scene_control_matches_strict_identity_after_validate(monkeypatch):
+    from nikki.agent.drivers import rust_ctl
+
+    driver, _ = _scene_driver(monkeypatch, [])
+    now = rust_ctl.time.monotonic()
+    pencil = {
+        "id": "e23",
+        "role": "btn",
+        "name": "Pencil",
+        "rect": {"left": 10, "top": 20, "right": 40, "bottom": 50},
+        "runtime_id": [42, 7],
+        "is_enabled": True,
+        "is_protected": False,
+    }
+    driver._scene_nodes = (77, 88, "Untitled - Paint", now, -1, [pencil])
+    target = {
+        "hwnd": 77,
+        "pid": 88,
+        "element_id": "e1",
+        "role": "btn",
+        "name": "Pencil",
+        "rect": [10, 20, 40, 50],
+        "runtime_id": [42, 7],
+    }
+    assert driver.rebind_scene_control(target) == "e23"
+    assert driver.rebind_scene_control({**target, "rect": [11, 20, 40, 50]}) is None
+    assert driver.rebind_scene_control({**target, "runtime_id": [42, 8]}) is None
+    assert driver.rebind_scene_control({**target, "pid": 99}) is None
+    assert driver.rebind_scene_control({**target, "role": "item"}) is None

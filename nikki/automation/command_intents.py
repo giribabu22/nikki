@@ -1325,8 +1325,9 @@ def register_all_intents(cmd_mod: Any) -> None:
                 action=action,
                 step=step,
             )
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("automation.command_intents:1328", _nikki_exc)
 
     def _handle_open_app(state, text, **_kw):
         t_l = text.lower()
@@ -1545,17 +1546,13 @@ def register_all_intents(cmd_mod: Any) -> None:
         from nikki.automation import window_controller
 
         if target in ("window", "this window", "current window", "the window", "active window"):
-            try:
-                import win32gui
-                hwnd = win32gui.GetForegroundWindow()
-                if hwnd and win32_windows.close_window(hwnd):
-                    tts.say("Closed the window.")
-                    cmd_mod._action_done(state, "close_window", "window")
-                    return ActionResult(intent="WINDOW_CLOSE", detail="window", is_action=True, ok=True)
-            except Exception:
-                pass
-            tts.say("I couldn't close the current window.")
-            return ActionResult(intent="WINDOW_CLOSE", ok=False)
+            ok, msg = window_controller.close_target("window")
+            if ok:
+                tts.say(msg)
+                cmd_mod._action_done(state, "close_window", "window")
+                return ActionResult(intent="WINDOW_CLOSE", detail="window", is_action=True, ok=True, speech=msg)
+            tts.say(msg)
+            return ActionResult(intent="WINDOW_CLOSE", detail="window", is_action=True, ok=False, speech=msg)
         ok, msg = window_controller.close_target(target)
         if ok:
             _track_app_session(target, closed=True)
@@ -1573,17 +1570,13 @@ def register_all_intents(cmd_mod: Any) -> None:
         from nikki.automation import window_controller
 
         if target in ("window", "this window", "current window", "the window", "active window"):
-            try:
-                import win32gui
-                hwnd = win32gui.GetForegroundWindow()
-                if hwnd and win32_windows.minimize_window(hwnd):
-                    tts.say("Minimized the window.")
-                    cmd_mod._action_done(state, "minimize_window", "window")
-                    return ActionResult(intent="WINDOW_MINIMIZE", detail="window", is_action=True, ok=True)
-            except Exception:
-                pass
-            tts.say("I couldn't minimize the current window.")
-            return ActionResult(intent="WINDOW_MINIMIZE", ok=False)
+            ok, msg = window_controller.minimize_target("window")
+            if ok:
+                tts.say(msg)
+                cmd_mod._action_done(state, "minimize_window", "window")
+                return ActionResult(intent="WINDOW_MINIMIZE", detail="window", is_action=True, ok=True, speech=msg)
+            tts.say(msg)
+            return ActionResult(intent="WINDOW_MINIMIZE", detail="window", is_action=True, ok=False, speech=msg)
         ok, msg = window_controller.minimize_target(target)
         if ok:
             tts.say(msg)
@@ -1638,6 +1631,16 @@ def register_all_intents(cmd_mod: Any) -> None:
             session, status = tracker.resolve_window(label)
 
         if session is not None and status in ("alive", "rebound") and session.hwnd:
+            from nikki.agent import window_guard
+
+            guard_status = window_guard.classify_window(
+                {"title": session.title or "", "process": session.process or session.display_name},
+                block_private=True,
+            )
+            if guard_status.blocked:
+                msg = guard_status.reason or f"I can't control {session.display_name}."
+                tts.say(msg)
+                return ActionResult(intent="OPEN_AND_CONTINUE", detail=session.display_name, ok=False, speech=msg)
             if drivers.native_selected():
                 ok = window_controller.focus_handle(session.hwnd)
             else:
@@ -1654,6 +1657,12 @@ def register_all_intents(cmd_mod: Any) -> None:
                 return ActionResult(intent="OPEN_AND_CONTINUE", detail=session.display_name, is_action=True, ok=True, speech=msg)
 
         # App is closed or not open yet — open cleanly via the selected backend.
+        from nikki.agent import policy as agent_policy
+
+        if agent_policy._is_sensitive_launch_app(label):
+            msg = f"{label} is a protected system, shell, or credential tool, so I won't open it."
+            tts.say(msg)
+            return ActionResult(intent="OPEN_AND_CONTINUE", detail=label, ok=False, speech=msg)
         opened = False
         if drivers.native_selected():
             try:
@@ -1784,17 +1793,13 @@ def register_all_intents(cmd_mod: Any) -> None:
         from nikki.automation import window_controller
 
         if target in ("window", "this window", "current window", "the window", "active window", ""):
-            try:
-                import win32gui
-                hwnd = win32gui.GetForegroundWindow()
-                if hwnd and win32_windows.maximize_window(hwnd):
-                    tts.say("Maximized the window.")
-                    cmd_mod._action_done(state, "maximize_window", "window")
-                    return ActionResult(intent="WINDOW_MAXIMIZE", detail="window", is_action=True, ok=True)
-            except Exception:
-                pass
-            tts.say("I couldn't maximize the current window.")
-            return ActionResult(intent="WINDOW_MAXIMIZE", ok=False)
+            ok, msg = window_controller.maximize_target("window")
+            if ok:
+                tts.say(msg)
+                cmd_mod._action_done(state, "maximize_window", "window")
+                return ActionResult(intent="WINDOW_MAXIMIZE", detail="window", is_action=True, ok=True, speech=msg)
+            tts.say(msg)
+            return ActionResult(intent="WINDOW_MAXIMIZE", detail="window", is_action=True, ok=False, speech=msg)
         ok, msg = window_controller.maximize_target(target)
         if ok:
             wins = win32_windows.find_windows(target)
@@ -1973,7 +1978,9 @@ def register_all_intents(cmd_mod: Any) -> None:
     def _browser_for(state, text: str) -> str:
         try:
             found = preferences.for_state(state, text)
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("automation.command_intents:1976", _nikki_exc)
             return "chrome"
         return preferences.browser_app(found.value("browser")) or "chrome"
 
@@ -2172,8 +2179,9 @@ def register_all_intents(cmd_mod: Any) -> None:
                     if resolved and len(resolved.strip()) > 1 and "sorry" not in resolved.lower():
                         clean_resolved = resolved.strip().strip('"\'')
                         return f"play {clean_resolved}"
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("automation.command_intents:2175", _nikki_exc)
         return text
 
     def _music_refused(intent, speech=""):
@@ -2796,8 +2804,9 @@ def register_all_intents(cmd_mod: Any) -> None:
         known = set(preferences.project_names(state))
         try:
             known |= {f["scope"] for f in memory.facts() if f.get("scope")} if memory is not None else set()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("automation.command_intents:2799", _nikki_exc)
         conv = getattr(state, "conversation", None)
         recent = conv.recent_user_text(8) if conv is not None and hasattr(conv, "recent_user_text") else []
         for said in reversed([t for t in recent if t.strip() != text.strip()]):
@@ -3033,7 +3042,9 @@ def register_all_intents(cmd_mod: Any) -> None:
         try:
             ws, created = work_state.start_work(store, info["title"], info.get("steps") or (), project=project,
                                                 session_id=work_state.session_of(state), description=text)
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("automation.command_intents:3036", _nikki_exc)
             return _say_work("I couldn't save that task right now.", "WORK_START", ok=False)
         if not created:
             return _say_work("We already have that one open. Picking up " + work_state.describe(ws, brief=True),
@@ -3071,8 +3082,9 @@ def register_all_intents(cmd_mod: Any) -> None:
             ws = hits[0][0]
         try:
             ws = work_state.to_running(store, ws, "you reported progress")
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("automation.command_intents:3074", _nikki_exc)
         if failed:
             step = work_state.fail_step(store, ws, step_text, why)
             if step is None:
@@ -3106,7 +3118,9 @@ def register_all_intents(cmd_mod: Any) -> None:
             pending = [st.brief for st in pool[0].pending]
             try:
                 ws = work_state.complete_task(store, pool[0], evidence="user")
-            except Exception:
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("automation.command_intents:3109", _nikki_exc)
                 return _say_work("I couldn't mark that finished right now.", "WORK_PROGRESS", ok=False)
             tail = f" These steps were never confirmed, so I left them unchecked: {', '.join(pending)}." if pending else ""
             cmd_mod._action_done(state, "work_done", ws.title)
@@ -3132,7 +3146,9 @@ def register_all_intents(cmd_mod: Any) -> None:
             work_state.set_active_step(store, ws, info["step"])
         try:
             ws = work_state.pause(store, ws)
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("automation.command_intents:3135", _nikki_exc)
             return _say_work("I couldn't pause that right now.", "WORK_PAUSE", ok=False)
         nxt = f" Next time we start with {ws.next_step}." if ws.next_step else ""
         return _say_work(f"Paused '{ws.title}'.{nxt}", "WORK_PAUSE", detail=ws.task_id)
@@ -3156,7 +3172,9 @@ def register_all_intents(cmd_mod: Any) -> None:
             return _say_work(f"Stopping '{ws.title}'.", "WORK_CANCEL", detail=ws.task_id)
         try:
             work_state.cancel(store, ws)
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("automation.command_intents:3159", _nikki_exc)
             return _say_work("I couldn't cancel that right now.", "WORK_CANCEL", ok=False)
         return _say_work(f"Dropped '{ws.title}'. I've kept its history.", "WORK_CANCEL", detail=ws.task_id)
 

@@ -251,10 +251,13 @@ def _validate_planned_strokes(raw_plan: Any) -> list[dict[str, Any]]:
         pts: list[tuple[float, float]] = []
         bad = False
         for pt in raw_pts:
-            if not isinstance(pt, (list, tuple)) or len(pt) != 2:
+            if isinstance(pt, dict) and "x" in pt and "y" in pt:
+                ux, uy = pt["x"], pt["y"]
+            elif isinstance(pt, (list, tuple)) and len(pt) == 2:
+                ux, uy = pt[0], pt[1]
+            else:
                 bad = True
                 break
-            ux, uy = pt[0], pt[1]
             if not (_is_finite_number(ux) and _is_finite_number(uy)):
                 bad = True
                 break
@@ -645,7 +648,9 @@ def _paint_session_active(session: Any = None) -> bool:
 
         s = session_tracker.shared().get("paint")
         return s is not None and s.status != "closed"
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.skills.paint:648", _nikki_exc)
         return False
 
 
@@ -920,6 +925,7 @@ def understand(
         rf"(?:(?P<size>{_BRUSH_SIZE_WORD_PATTERN}|\d{{1,2}}\s*px) )?"
         rf"(?:(?P<colour>{_COLOUR_WORDS}) )?"
         rf"(?P<shape>{_SHAPE_WORDS})(?: drawing)?"
+        rf"(?: in (?P<tail_colour>{_COLOUR_WORDS}))?"
         rf"(?: (?:with|using) (?:the |a )?(?:(?P<last_size>{_BRUSH_SIZE_WORD_PATTERN}|\d{{1,2}}\s*px) )?(?P<last>pencil|brush|line|rectangle|oval|triangle)(?: tool)?)?"
         rf"(?P<save> (?:and )?(?:save|export)(?: it| the drawing)?(?: as (?P<name>[a-z0-9][a-z0-9_-]{{0,59}}(?:\.{_EXT_PATTERN})?))?"
         rf"(?: (?:on|to) (?:the )?desktop)?)?",
@@ -942,6 +948,7 @@ def understand(
             rf"(?:(?P<size>{_BRUSH_SIZE_WORD_PATTERN}|\d{{1,2}}\s*px) )?"
             rf"(?:(?P<colour>{_COLOUR_WORDS}) )?"
             rf"(?P<subject>[a-z0-9][a-z0-9 -]{{0,48}}?)"
+            rf"(?: in (?P<tail_colour>{_COLOUR_WORDS}))?"
             rf"(?: (?:with|using) (?:the |a )?(?:(?P<last_size>{_BRUSH_SIZE_WORD_PATTERN}|\d{{1,2}}\s*px) )?(?P<last>pencil|brush)(?: tool)?)?"
             rf"(?P<save> (?:and )?(?:save|export)(?: it| the drawing)?(?: as (?P<name>[a-z0-9][a-z0-9_-]{{0,59}}(?:\.{_EXT_PATTERN})?))?"
             rf"(?: (?:on|to) (?:the )?desktop)?)?",
@@ -962,7 +969,7 @@ def understand(
             raise Blocked("Please give a single drawing subject for Paint.")
         if freeform["first"] and freeform["last"]:
             raise Blocked("Please specify one compatible Paint tool.")
-        colour_val = (colour or freeform["colour"] or "").lower()
+        colour_val = (colour or freeform["colour"] or freeform["tail_colour"] or "").lower()
         resolved_tool = (tool or freeform["first"] or freeform["last"] or "Pencil").title()
         if resolved_tool == "Brush":
             resolved_tool = "Brushes"
@@ -993,7 +1000,7 @@ def understand(
             prompt=raw,
         )
     shape = match["shape"].lower()
-    colour_val = (colour or match["colour"] or "").lower()
+    colour_val = (colour or match["colour"] or match["tail_colour"] or "").lower()
     resolved_tool = (tool or match["first"] or match["last"] or "").title()
     if resolved_tool == "Brush":
         resolved_tool = "Brushes"
@@ -1831,8 +1838,31 @@ class Paint:
                 tracker.record_artifact("paint", "colours", colours)
             if self.path:
                 tracker.record_artifact("paint", "saved_path", str(self.path))
-        except Exception:
-            pass
+            tracker.record_artifact("paint", "tool", self.tool)
+            if self._active_colour:
+                tracker.record_artifact("paint", "active_colour", self._active_colour)
+            if getattr(self.goal, "brush_size", 0):
+                tracker.record_artifact("paint", "brush_size", int(self.goal.brush_size))
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.skills.paint:1834", _nikki_exc)
+
+    def _remember_drawing(self, data: Any, pid: int, hwnd: int) -> None:
+        from nikki.agent import app_work
+
+        rect = (data.get("active_window") or {}).get("rect")
+        shown = data.get("screenshot_size") or ()
+        if not self.box or not isinstance(rect, (list, tuple)) or len(rect) != 4 or len(shown) != 2 or not shown[0]:
+            return
+        x, y, wide = self.box[:3]
+        high = self.box[3] if len(self.box) > 3 else wide
+        scale = (rect[2] - rect[0]) / shown[0]
+        what = self.goal.shape
+        mark = {"what": what, "box": [round(v * scale) for v in (x, y, x + wide, y + high)]}
+        if what not in SHAPES:
+            mark["lines"] = [[[px * 100, py * 100] for px, py in line] for line in getattr(self.goal, "strokes", None) or ()]
+        app_work.add_mark(int(hwnd), int(pid), "Paint", mark, request=self.goal.intent, did=f"drew a {what}",
+                          changes=max(1, len(self.lines) if not self.single_shape else 1))
 
     def _tracked_box(self, element: str):
         try:
@@ -1847,7 +1877,9 @@ class Paint:
             if element in ("roof", "house", "door"):
                 return tuple(boxes.get("house") or session.artifacts.get("drawing_box") or ()) or None
             return tuple(session.artifacts.get("drawing_box") or ()) or None
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.skills.paint:1850", _nikki_exc)
             return None
 
     def destination(self):
@@ -1904,7 +1936,22 @@ class Paint:
                 tools = matches
                 break
         if len(tools) != 1:
+            diag = [
+                (e.get("name"), e.get("control_type"), e.get("enabled"), e.get("states"), e.get("rect"))
+                for e in elements
+                if e.get("name") in candidates
+            ]
+            print(
+                f"[Nikki STEP] paint.toolbar_action: missing_tool wanted={tool_override or self.tool!r} "
+                f"kind={kind} candidates={diag[:6]}",
+                flush=True,
+            )
             raise Pending(f"Cannot verify the {tool_override or self.tool} tool in Paint.")
+        print(
+            f"[Nikki STEP] paint.toolbar_action: tool={tool_name!r} kind={kind} wanted_state={wanted!r} "
+            f"actual_states={tools[0].get('states')} id={tools[0].get('id')} colour={wanted_colour!r}",
+            flush=True,
+        )
         if wanted not in tools[0]["states"]:
             name = tool_name
             expected = f"{name} selected"
@@ -1917,9 +1964,20 @@ class Paint:
                 for e in elements
                 if e.get("control_type") == "RadioButton"
                 and re.match(r"Colou?r 1:", e.get("name", ""))
-                and "selected" in e.get("states", ())
+                and any(s in e.get("states", ()) for s in ("selected", "checked"))
             ]
             if len(primary) != 1:
+                candidates_diag = [
+                    (e.get("name"), e.get("control_type"), e.get("states"))
+                    for e in elements
+                    if re.search(r"colou?r\s*1", str(e.get("name", "")), re.I)
+                ]
+                log.warning(
+                    "Paint primary colour check failed: matches=%d elements=%d candidates=%r",
+                    len(primary),
+                    len(elements),
+                    candidates_diag[:6],
+                )
                 raise Pending("Paint's primary colour is not selected.")
             if primary[0].split(":", 1)[1].strip() == name:
                 if getattr(self.goal, "brush_size", 0) and not self._size_selected:
@@ -1932,6 +1990,11 @@ class Paint:
                 return size_action(data, target, self.goal.brush_size, stage=stage, menu_open=self._size_menu_open)
             return None
         identity = control(data, name, kind)
+        print(
+            f"[Nikki STEP] paint.toolbar_action: propose app_click window={target[2]!r} control={name!r} "
+            f"kind={kind} expected={expected!r}",
+            flush=True,
+        )
         return Proposal(stage, "app_click", {"window": target[2], "control": name}, expected, target + (identity,))
 
     def _is_continuing_session(self) -> bool:
@@ -1968,8 +2031,9 @@ class Paint:
                             doc = parts[0].lstrip("*").strip().lower()
                             if doc in {Path(saved).stem.lower(), Path(saved).name.lower()}:
                                 return True
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("agent.skills.paint:1971", _nikki_exc)
         # Locale-resilient confirmation when process is mspaint and a single active canvas is verified.
         if data is not None and self.main and hwnd == self.main[1]:
             if len(_canvas_element_regions(data)) == 1:
@@ -1987,14 +2051,30 @@ class Paint:
                 and _is_paint_window_title(w.get("title", ""), w.get("process", ""))
             ]
             if self.existing:
-                if len(windows) != 1 or not self._title_allowed(
-                    windows[0]["title"],
-                    hwnd=windows[0]["hwnd"],
-                    process=windows[0].get("process", ""),
+                picked = None
+                if len(windows) > 1:
+                    try:
+                        from nikki.agent import session_tracker
+
+                        sess = session_tracker.shared().get("paint")
+                        if sess is not None and sess.hwnd:
+                            picked = next(
+                                (w for w in windows if int(w.get("hwnd") or 0) == int(sess.hwnd)
+                                 and (not sess.pid or int(w.get("pid") or 0) == int(sess.pid))),
+                                None,
+                            )
+                    except Exception:
+                        picked = None
+                elif len(windows) == 1:
+                    picked = windows[0]
+                if picked is None or not self._title_allowed(
+                    picked["title"],
+                    hwnd=picked["hwnd"],
+                    process=picked.get("process", ""),
                 ):
                     raise Blocked("Expected one active Paint window. No input sent.")
                 return Proposal(
-                    "focus", "app_focus", {"app": "mspaint"}, "Existing drawing visible", (windows[0]["hwnd"],)
+                    "focus", "app_focus", {"app": "mspaint"}, "Existing drawing visible", (picked["hwnd"],)
                 )
             if not self.path and len(windows) == 1 and _is_untitled_paint_title(windows[0]["title"]):
                 return Proposal(
@@ -2333,6 +2413,12 @@ class Paint:
 
     def verify(self, action, data, outcome):
         pid, hwnd, title = self.window(data)
+        print(
+            f"[Nikki STEP] paint.verify: stage={action.stage} tool={action.tool} "
+            f"control={action.args.get('control')!r} outcome_ok={outcome.ok} "
+            f"error={outcome.error!r} window={title!r}",
+            flush=True,
+        )
         if action.stage == "focus":
             if (hwnd,) != action.target or not self._title_allowed(title, hwnd=hwnd, process="mspaint.exe", data=data):
                 raise Blocked("Paint changed during focus.")
@@ -2538,6 +2624,7 @@ class Paint:
                 label = " ".join(filter(None, (self.goal.colour, self.goal.shape)))
                 step_msg = f"Added {label}" if self.mode == "add" else f"Drew {label}"
                 self._sync_session(pid, hwnd, title, step=step_msg)
+                self._remember_drawing(data, pid, hwnd)
             return done
         line, box = action.target[-2:]
         gray = frame(data, self.goal.colour)
@@ -2550,4 +2637,5 @@ class Paint:
             label = " ".join(filter(None, (self.goal.colour, self.goal.shape)))
             step_msg = f"Added {label}" if self.mode == "add" else f"Drew {label}"
             self._sync_session(pid, hwnd, title, step=step_msg)
+            self._remember_drawing(data, pid, hwnd)
         return done

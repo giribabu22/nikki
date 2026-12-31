@@ -295,7 +295,9 @@ def _measure_head_top(view) -> float | None:
         rows = np.frombuffer(image.constBits(), np.uint8, count=image.sizeInBytes()).reshape(h, image.bytesPerLine())
         alpha = rows[:, 3: w * 4: 4][:, w // 5: w - w // 5]
         solid = np.nonzero((alpha > 40).any(axis=1))[0]
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ui.ui_speech:298", _nikki_exc)
         return None
     if solid.size == 0 or solid[0] <= h * 0.02:
         return None

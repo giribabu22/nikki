@@ -44,3 +44,37 @@ def test_unwritable_location_does_not_raise(tmp_path):
     blocker.write_text("x")
     app_log.setup(blocker / "sub" / "nikki.log")
     _cleanup()
+
+
+def test_report_error_prints_to_stderr_and_logs(tmp_path, capsys, monkeypatch):
+    _cleanup()
+    path = tmp_path / "nikki.log"
+    monkeypatch.delenv("NIKKI_ERROR_PRINTS", raising=False)
+    try:
+        app_log.setup(path)
+        app_log.report_error("agent.control:10", RuntimeError("boom sk-1234567890abcdef"))
+        for h in logging.getLogger("nikki").handlers:
+            h.flush()
+        err = capsys.readouterr().err
+        text = path.read_text(encoding="utf-8")
+        assert "[Nikki ERROR] agent.control:10: RuntimeError:" in err
+        assert "sk-1234567890abcdef" not in err
+        assert "agent.control:10: RuntimeError:" in text
+        assert "sk-1234567890abcdef" not in text
+    finally:
+        _cleanup()
+
+
+def test_report_error_respects_quiet_env(tmp_path, capsys, monkeypatch):
+    _cleanup()
+    path = tmp_path / "nikki.log"
+    monkeypatch.setenv("NIKKI_ERROR_PRINTS", "false")
+    try:
+        app_log.setup(path)
+        app_log.report_error("ui.bubble:42", ValueError("bad value"))
+        for h in logging.getLogger("nikki").handlers:
+            h.flush()
+        assert capsys.readouterr().err == ""
+        assert "ui.bubble:42: ValueError: bad value" in path.read_text(encoding="utf-8")
+    finally:
+        _cleanup()

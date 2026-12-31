@@ -428,7 +428,7 @@ def test_acceptance_failure_recovery_and_help_routing(tmp_path, monkeypatch, _fr
         adapters={"windows": screen2},
         store=store2,
         broker=broker2,
-        policy_loader=AgentPolicy,
+        policy_loader=lambda: AgentPolicy(desktop_needs_approval=True),
     )
     monkeypatch.setattr(runner2, "_preflight_sensitive_window", lambda: None)
     try:

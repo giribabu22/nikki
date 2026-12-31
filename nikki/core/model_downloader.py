@@ -112,8 +112,9 @@ def _mark_model_ready(key: str) -> None:
                 "models": models,
             },
         )
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.model_downloader:115", _nikki_exc)
 
 
 def _bootstrap_missing_packages(
@@ -165,8 +166,9 @@ def _default_download_stt(progress_cb: Callable[[int, str], None]) -> None:
         try:
             _bootstrap_missing_packages(progress_cb, 60, "Speech recognition")
             result = stt.warmup(blocking=True, force_retry=True)
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("core.model_downloader:168", _nikki_exc)
 
     if not result:
         raise RuntimeError(

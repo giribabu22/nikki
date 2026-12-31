@@ -350,8 +350,9 @@ def _log_attempt(reason: str, best: float | None, faces_seen: int) -> None:
             "face_auth", reason=reason, faces_seen=faces_seen,
             best_distance=None if best is None else round(best, 1), threshold=_CONFIDENCE_THRESHOLD,
         )
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("interaction.face_auth:353", _nikki_exc)
 
 
 def failure_line(reason: str) -> str:

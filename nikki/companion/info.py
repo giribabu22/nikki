@@ -116,7 +116,9 @@ def _local_zone(place: str):
         return None
     try:
         zones = available_timezones()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("companion.info:119", _nikki_exc)
         return None
     exact = [z for z in zones if z.lower() == key]
     by_city = [z for z in zones if z.lower().rsplit("/", 1)[-1] == key]
@@ -125,7 +127,9 @@ def _local_zone(place: str):
         return None
     try:
         return ZoneInfo(found[0])
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("companion.info:128", _nikki_exc)
         return None
 
 

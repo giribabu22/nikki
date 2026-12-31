@@ -56,7 +56,9 @@ def handoff_is_a_task(user_prompt: str, args: Any) -> bool:
         return True
     try:
         return goals.wants_action(user_prompt) or goals.wants_action(goal)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.planner:59", _nikki_exc)
         return True
 
 
@@ -1091,8 +1093,9 @@ def tool_definitions(user_query: str = "") -> list[dict]:
     try:
         from nikki.agent import control as agent_control
         tools.extend(agent_control.planner_tools(user_query))
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.planner:1094", _nikki_exc)
     if ui_automation.enabled():
         tools.extend(_ui_tool_definitions())
     try:
@@ -1106,8 +1109,9 @@ def tool_definitions(user_query: str = "") -> list[dict]:
                 if name and name not in seen:
                     tools.append(t)
                     seen.add(name)
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.planner:1109", _nikki_exc)
     permitted = _permitted(tools)
     return _shortlist_tools(user_query, permitted)
 
@@ -1239,7 +1243,9 @@ def _parse_kwarg_call(raw: str, start: int) -> tuple[dict, int] | None:
             return None
         try:
             args[kw.arg] = _eval_literal(kw.value)
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ai.planner:1242", _nikki_exc)
             return None
     return args, pos + 1
 
@@ -1365,7 +1371,9 @@ def _parse_tool_args(raw_args: Any) -> dict[str, Any]:
         try:
             parsed = json.loads(raw_args)
             return parsed if isinstance(parsed, dict) else {}
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ai.planner:1368", _nikki_exc)
             return {}
     return {}
 

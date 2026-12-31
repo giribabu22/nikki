@@ -10,6 +10,13 @@ from pathlib import Path
 from typing import Optional
 
 
+# Canonical browser process stems (kept in sync with native/crates/nikki-browser/src/lib.rs).
+BROWSER_PROCESS_STEMS = frozenset({
+    "chrome", "msedge", "brave", "firefox", "opera", "vivaldi",
+    "arc", "chromium", "waterfox", "librewolf", "zen", "dia", "helium",
+})
+PRIVATE_BROWSER_STEMS = BROWSER_PROCESS_STEMS | frozenset({"tor"})
+
 _WIN_PROGIDS = {
     "chromehtml": ("Google Chrome", "chrome"),
     "chromebhtml": ("Google Chrome Beta", "chrome-beta"),
@@ -176,5 +183,7 @@ def detect() -> Optional[DefaultBrowser]:
         if sys.platform == "darwin":
             return _mac()
         return _linux()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.default_browser:179", _nikki_exc)
         return None

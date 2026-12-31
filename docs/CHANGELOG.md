@@ -640,3 +640,34 @@ managed it once in 4, so web tasks on-device need e4b. The design is in
   hidden from the AI model on the Rust route too.
 - **Fixed:** clicks in web tasks were refused as an unknown window, and pinning
   the floating task bar failed.
+
+## 2026-12-30: v5.0.1, redacted error reporting & quieter expected warnings
+
+- **Centralized redacted error reporting.** Added `report_error()`,
+  `error_prints_enabled()`, `install_qt_message_handler()`, and
+  `install_asyncio_exception_handler()` in `nikki/core/app_log.py`. Caught
+  broad exceptions and uncaught `sys`/`threading`/`asyncio`/`Qt` errors now
+  print redacted `[Nikki ERROR] ...` lines to `stderr` and write to
+  `data/nikki.log` (set `NIKKI_ERROR_PRINTS=false` to quiet console output).
+- **Broader visibility across the app.** Instrumented 555 previously silent
+  `except Exception` / `except BaseException` handlers across 133 modules to
+  route through `report_error()` without risking circular imports or leaking
+  secrets.
+- **Quieter expected platform conditions.** Missing optional `winrt`/`winsdk`
+  bindings in `nikki/perception/ocr.py` and non-admin `Access is denied`
+  (`EvtQuery` error 5) on the Windows `Security` event log in
+  `nikki/companion/session_watch.py` no longer spam error output.
+- **Updated docs.** Refreshed `README.md` release links (`v5.0.1`), reference
+  tables (`scripts/update_readme_reference.py`), and `.env.example`
+  (`NIKKI_ERROR_PRINTS`).
+
+## 2026-12-30: v5.0.2, native UIA scene/reach & README refresh
+
+- **Native engine updates.** Added scene/reach/action modules in
+  `native/crates/nikki-uia` and `native/nikki-ctl` (`scene_types.rs`,
+  `windows/reach.rs`, `windows/scene.rs`, `act.rs`) and corresponding updates
+  in `nikki/agent/drivers/rust_ctl.py`.
+- **README refresh.** Updated platform badges, added a "What's New in v5.0 /
+  v5.0.2" summary, updated packaging notes (`nikki_slim.spec`,
+  `installer_slim.iss`, `--slim`), and updated the project layout tree
+  (`agent/`, `api/`, `mind/`, `native/`, `packaging/`).

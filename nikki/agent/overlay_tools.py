@@ -432,8 +432,9 @@ class OverlayAdapter:
                 self._publish("coaching_overlay_clear", id=clean_id)
             else:
                 self._publish("coaching_overlay_clear")
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.overlay_tools:435", _nikki_exc)
 
     def close(self) -> None:
         self.clear()
@@ -459,6 +460,8 @@ class OverlayAdapter:
         try:
             return self._execute(tool, raw_args)
         except Exception as exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.overlay_tools:461", exc)
             return ToolOutcome(False, f"{tool} failed ({type(exc).__name__}).", {}, "publish_failed")
 
     def _execute(self, tool: str, args: Mapping[str, Any]) -> ToolOutcome:

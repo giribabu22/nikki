@@ -61,8 +61,9 @@ def acquire_or_exit() -> None:
                 try:
                     import ctypes
                     ctypes.windll.user32.MessageBoxW(0, msg, "Nikki Already Running", 0x40)
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("core.single_instance:64", _nikki_exc)
             sys.exit(1)
 
     LOCK_FILE.write_text(str(os.getpid()), encoding="utf-8")

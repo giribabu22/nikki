@@ -37,7 +37,9 @@ def validate_remote_mcp_url(url: str, *, allow_insecure_http: bool = False) -> T
         return False, "A non-empty remote MCP URL is required."
     try:
         parsed = urllib.parse.urlsplit(raw)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.server_config:40", _nikki_exc)
         return False, f"Malformed remote MCP URL: '{raw}'"
     scheme = (parsed.scheme or "").strip().lower()
     if scheme not in ("https", "http"):

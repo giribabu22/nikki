@@ -89,5 +89,6 @@ class WindowMoveWatcher:
         while not self._stop.wait(self._poll_s):
             try:
                 self.check()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("perception.window_watch:92", _nikki_exc)

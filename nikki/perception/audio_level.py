@@ -103,8 +103,9 @@ class LevelMeter:
                     if stream is not None:
                         try:
                             stream.close(ignore_errors=True)
-                        except Exception:
-                            pass
+                        except Exception as _nikki_exc:
+                            from nikki.core.app_log import report_error as _nikki_report_error
+                            _nikki_report_error("perception.audio_level:106", _nikki_exc)
             self._stream = None
 
     def stop(self) -> None:
@@ -114,8 +115,9 @@ class LevelMeter:
                 try:
                     stream.stop()
                     stream.close()
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("perception.audio_level:117", _nikki_exc)
         with self._lock:
             self._level = 0.0
 

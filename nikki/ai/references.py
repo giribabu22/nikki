@@ -256,7 +256,9 @@ def _log(state: Any, name: str, size: int) -> _Log | None:
             created = _Log(size)
             setattr(state, name, created)
             return created
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ai.references:259", _nikki_exc)
             return None
 
 
@@ -296,8 +298,9 @@ def note_reading(state: Any, reading: Reading) -> None:
         log.add((reading.text.strip(), reading.rewritten))
     try:
         state.last_references = reading
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.references:299", _nikki_exc)
 
 
 def _readings(state: Any) -> dict[str, str]:
@@ -626,8 +629,9 @@ def read(state: Any, text: str, *, now: float | None = None, projects: Iterable[
     try:
         if memory is not None:
             known |= {f["scope"] for f in memory.facts() if f.get("scope")}
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.references:629", _nikki_exc)
     project = preferences.detect_project(text, known)
     reading.project = project
     win = window(state, text, now=now, projects=known)
@@ -742,7 +746,9 @@ def _decision(state: Any, expression: str, span: tuple[int, int], win: Window, p
         except TypeError:
             rows = [f for f in memory.facts() if f.get("predicate") == "decision"]
         history = memory.history(predicate="decision") if callable(getattr(memory, "history", None)) else []
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.references:745", _nikki_exc)
         return _result(expression, span, "decision", UNAVAILABLE, project=project)
     rows = [r for r in rows if r.get("status") != "proposed" and (not project or not r.get("scope") or r.get("scope") == project)]
     said = " ".join(str(t.text) for t in win.turns)
@@ -919,7 +925,9 @@ def unfinished_tasks(store: Any, info: dict, now: float | None = None, limit: in
             rows = store.list_open_tasks(limit=limit, statuses=_OPEN_STATUSES)
         else:
             rows = store.list_tasks(limit=limit)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.references:922", _nikki_exc)
         return UNAVAILABLE, []
     open_rows = [r for r in rows if str(r.get("status") or "") in _OPEN_STATUSES and r.get("id")]
     if info.get("project"):

@@ -63,6 +63,8 @@ def get_open_browser_tabs() -> str:
             lines.append(f"- {t}")
         return "\n".join(lines)
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.browser_mcp_server:65", exc)
         return f"Could not inspect open browser tabs: {exc}"
 
 
@@ -123,6 +125,8 @@ def fetch_webpage_summary(url: str, max_chars: int = 2500) -> str:
     except requests.Timeout:
         return f"Timed out trying to read '{target}'."
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.browser_mcp_server:125", exc)
         return f"Could not read webpage '{target}': {exc}"
 
 
@@ -139,6 +143,8 @@ def open_url_in_browser(url: str) -> str:
         opened = webbrowser.open(target)
         return f"Opened {target} in your browser." if opened else f"Requested browser open for {target}."
     except Exception as exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.browser_mcp_server:141", exc)
         return f"Could not open '{target}' in browser: {exc}"
 
 

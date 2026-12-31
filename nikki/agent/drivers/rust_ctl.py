@@ -17,6 +17,8 @@ Operations implemented on `nikki-ctl` (protocol version 1):
   - `native_action` (guarded Win32 focus/click/move/scroll/drag/type/hotkey/manage/clipboard/screenshot/screen_info/launch)
   - staged `native_action` kinds: `browser` (tabs, history, zoom, navigate) and `find`, plus `system_key`
   - `find_browser`, `read_page`, `page_input` (the browser window the user has open)
+  - `scene`, `find_control`, `act` (an app with its own dialogs and menus: what is on
+    screen, the control a person means, and one checked action on it)
   - `pointer` (the user's own gesture and hand control; never offered to a task)
   - `stop_release_inputs` (cancel active ops & emergency-release held inputs)
   - `ping` / `shutdown` (sidecar lifecycle)
@@ -34,6 +36,8 @@ import asyncio
 import atexit
 import base64
 import collections
+import contextlib
+import contextvars
 import ctypes
 import json
 import logging
@@ -46,7 +50,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Optional
+from typing import Any, Iterator, Mapping, Optional
 
 from nikki.agent.agent_common import AgentError
 from nikki.agent.drivers.base import DRIVER_OPERATIONS, ComputerDriver, NotSupported, Observation
@@ -90,10 +94,14 @@ _ALLOWED_OPS = frozenset({
     "page_input",
     "ping",
     "observe",
+    "observe_and_capture",
     "list_windows",
     "query_controls",
     "query_focused",
     "element_from_point",
+    "scene",
+    "find_control",
+    "act",
     "list_browser_tabs",
     "activate_browser_tab",
     "verify_target",
@@ -179,6 +187,34 @@ def default_sidecar_path() -> Path:
     if debug.is_file():
         return debug
     return release
+
+
+def _warn_if_sidecar_stale(exe_path: Path) -> None:
+    """Warn in dev checkouts when Rust sources are newer than `nikki-ctl.exe`."""
+    if getattr(sys, "frozen", False):
+        return
+    try:
+        resolved = exe_path.resolve()
+        native_dir = _repo_root() / "native"
+        if native_dir.resolve() not in resolved.parents:
+            return
+        exe_mtime = resolved.stat().st_mtime
+        newest_src = 0.0
+        for rs in native_dir.rglob("*.rs"):
+            if "target" in rs.parts:
+                continue
+            mt = rs.stat().st_mtime
+            if mt > newest_src:
+                newest_src = mt
+        if newest_src > exe_mtime + 1.0:
+            log.warning(
+                "nikki-ctl.exe (%s) is older than Rust source files under %s; rebuild with "
+                "'cargo build --release -p nikki-ctl --manifest-path native/Cargo.toml'.",
+                exe_path,
+                native_dir,
+            )
+    except OSError:
+        return
 
 
 class _KillOnCloseJob:
@@ -271,8 +307,9 @@ class _KillOnCloseJob:
         if handle and sys.platform == "win32":
             try:
                 ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(handle))
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("agent.drivers.rust_ctl:274", _nikki_exc)
 
 
 @dataclass
@@ -382,7 +419,24 @@ _RUN_STEPS_ALLOWED_KINDS = frozenset({
     "click", "move", "drag", "draw_strokes", "scroll", "type", "hotkey",
     "paste_text", "wait_ms", "wait_window_event", "focus", "manage",
 })
-MAX_PASTE_TEXT_BYTES = 64_000
+DEFAULT_SCENE_NODES = 60
+MAX_SETTLE_MS = 6_000
+MAX_FIND_LEN = 160
+MAX_ACT_TEXT_LEN = 12_000
+MAX_SCROLL_STEPS = 20
+MAX_ACT_WAIT_MS = 6_000
+ACT_VERBS = frozenset({
+    "click", "double_click", "right_click", "hover", "open", "focus", "type", "toggle", "on", "off", "select",
+    "expand", "collapse", "choose", "set", "scroll", "drag",
+})
+FIND_PURPOSES = frozenset({
+    "", "click", "open", "double_click", "right_click", "hover", "drag", "focus", "type", "toggle", "select", "choose",
+    "expand", "collapse", "scroll", "set",
+})
+_LOOK_TIMEOUT_S = 9.0
+_ACT_TIMEOUT_S = 9.8
+_watching: contextvars.ContextVar[bool] = contextvars.ContextVar("nikki_watched_input", default=False)
+MAX_PASTE_TEXT_BYTES = 40_000
 MAX_RUN_STEPS = 32
 MAX_WAIT_MS = 500
 _MAX_RELATIVE_DELTA = 100_000
@@ -401,6 +455,15 @@ POINTER_EVENTS = frozenset({
 })
 SCREENSHOT_MODES = frozenset({"inline_jpeg", "full_png_file", "full_jpeg_file", "auto_file"})
 _SCREENSHOT_OPTIONAL_KEYS = frozenset({"mode", "out_dir", "max_edge", "quality", "region"})
+
+
+@contextlib.contextmanager
+def watched_input() -> Iterator[None]:
+    token = _watching.set(True)
+    try:
+        yield
+    finally:
+        _watching.reset(token)
 
 
 def _validate_modifiers(raw: Any) -> list[str]:
@@ -597,7 +660,7 @@ def _validate_native_action_object(action: Any, *, inside_run_steps: bool = Fals
         text = out.get("text")
         # Never echo pasted text in error messages or logs.
         if not isinstance(text, str) or not text or "\0" in text or len(text.encode("utf-8")) > MAX_PASTE_TEXT_BYTES:
-            raise AgentError("invalid_args", "paste_text requires non-empty UTF-8 text <= 64000 bytes without NUL bytes.")
+            raise AgentError("invalid_args", f"paste_text requires non-empty UTF-8 text <= {MAX_PASTE_TEXT_BYTES} bytes without NUL bytes.")
         if "restore_clipboard" in out:
             if out["restore_clipboard"] is None:
                 del out["restore_clipboard"]
@@ -625,7 +688,7 @@ def _validate_native_action_object(action: Any, *, inside_run_steps: bool = Fals
         raise AgentError("invalid_args", "Unsupported window action.")
     if kind == "browser" and (out["command"] not in BROWSER_COMMANDS or not isinstance(out["text"], str) or len(out["text"]) > 2000):
         raise AgentError("invalid_args", "Unsupported browser command.")
-    if kind == "find" and (not isinstance(out["text"], str) or not out["text"].strip() or len(out["text"]) > 200):
+    if kind == "find" and (not isinstance(out["text"], str) or not out["text"].strip() or len(out["text"]) > 200 or _has_control_chars(out["text"])):
         raise AgentError("invalid_args", "Expected short plain text to find.")
     if kind == "system_key" and (out["key"] not in SYSTEM_KEYS or type(out["presses"]) is not int or not 1 <= out["presses"] <= 50):
         raise AgentError("invalid_args", "Unsupported system key.")
@@ -671,6 +734,71 @@ def _validate_native_action_object(action: Any, *, inside_run_steps: bool = Fals
     return out
 
 
+def _is_window_id(value: Any) -> bool:
+    return type(value) is int and 0 < value <= 2**63 - 1
+
+
+def _validate_scene_args(clean: dict[str, Any]) -> dict[str, Any]:
+    nodes, settle = clean.get("max_nodes", DEFAULT_SCENE_NODES), clean.get("settle_ms", 0)
+    if set(clean) - {"hwnd", "max_nodes", "settle_ms"} or not _is_non_negative_int(clean.get("hwnd", 0)):
+        raise AgentError("invalid_args", "scene takes a window, a node count and a settle time.")
+    if type(nodes) is not int or not 1 <= nodes <= MAX_NODES_CAP or type(settle) is not int or not 0 <= settle <= MAX_SETTLE_MS:
+        raise AgentError("invalid_args", "The scene request is out of range.")
+    return {"hwnd": clean.get("hwnd", 0), "max_nodes": nodes, "settle_ms": settle}
+
+
+def _validate_find_args(clean: dict[str, Any]) -> dict[str, Any]:
+    text, role = clean.get("text"), clean.get("role")
+    if set(clean) - {"hwnd", "text", "role", "purpose", "reveal"} or not _is_non_negative_int(clean.get("hwnd", 0)):
+        raise AgentError("invalid_args", "find_control takes a window and the words for one control.")
+    if not isinstance(text, str) or not text.strip() or len(text) > MAX_FIND_LEN or "\0" in text:
+        raise AgentError("invalid_args", f"Name the control in 1 to {MAX_FIND_LEN} characters.")
+    if role is not None and not (isinstance(role, str) and role.isascii() and role.isalnum() and len(role) <= MAX_EXPECTED_ROLE_LEN):
+        raise AgentError("invalid_args", "Unsupported control role.")
+    if clean.get("purpose", "") not in FIND_PURPOSES or type(clean.get("reveal", False)) is not bool:
+        raise AgentError("invalid_args", "Unsupported way to look for a control.")
+    out = {"hwnd": clean.get("hwnd", 0), "text": text, "purpose": clean.get("purpose", ""), "reveal": clean.get("reveal", False)}
+    return {**out, "role": role} if role else out
+
+
+def _validate_act_args(clean: dict[str, Any]) -> dict[str, Any]:
+    needed = {"hwnd", "pid", "element_id", "verb", "expected_role", "expected_name", "expected_rect"}
+    optional = {"text", "mode", "submit", "direction", "steps", "to", "real_input", "wait_ms"}
+    if not needed <= set(clean) or set(clean) - needed - optional:
+        raise AgentError("invalid_args", "Invalid control action fields.")
+    verb, text = clean["verb"], clean.get("text", "")
+    if not _is_window_id(clean["hwnd"]) or type(clean["pid"]) is not int or not 0 < clean["pid"] <= 2**32 - 1:
+        raise AgentError("stale_target", "The control's window is unknown.")
+    if verb not in ACT_VERBS:
+        raise AgentError("invalid_args", "Unsupported control action.")
+    if not all(isinstance(clean[k], str) for k in ("element_id", "expected_role", "expected_name")):
+        raise AgentError("invalid_args", "Invalid control identity.")
+    if not clean["element_id"] or len(clean["element_id"]) > MAX_ELEMENT_ID_LEN or not clean["expected_role"] or len(clean["expected_name"]) > MAX_EXPECTED_NAME_LEN:
+        raise AgentError("invalid_args", "Invalid control identity.")
+    rect = clean["expected_rect"]
+    if not isinstance(rect, (list, tuple)) or len(rect) != 4 or any(type(v) is not int or not _I32_MIN <= v <= _I32_MAX for v in rect):
+        raise AgentError("invalid_args", "Invalid control position.")
+    if not isinstance(text, str) or "\0" in text or len(text) > MAX_ACT_TEXT_LEN:
+        raise AgentError("invalid_args", f"Text for a control is limited to {MAX_ACT_TEXT_LEN} characters.")
+    if clean.get("mode", "replace") not in ("replace", "append", "insert"):
+        raise AgentError("invalid_args", "Unsupported way to enter text.")
+    if any(type(clean[k]) is not bool for k in ("submit", "real_input") if k in clean):
+        raise AgentError("invalid_args", "submit and real_input must be true or false.")
+    if (verb == "scroll") != (clean.get("direction") in _ALLOWED_SCROLL_DIRECTIONS):
+        raise AgentError("invalid_args", "Scrolling needs up, down, left or right.")
+    if "steps" in clean and (type(clean["steps"]) is not int or not 1 <= clean["steps"] <= MAX_SCROLL_STEPS):
+        raise AgentError("invalid_args", f"steps must be 1 to {MAX_SCROLL_STEPS}.")
+    to = clean.get("to")
+    if (verb == "drag") != (to is not None):
+        raise AgentError("invalid_args", "Only a drag needs somewhere to drop.")
+    if to is not None and (not isinstance(to, (list, tuple)) or len(to) != 2 or any(type(v) is not int or abs(v) > 100_000 for v in to)):
+        raise AgentError("invalid_args", "Invalid place to drop.")
+    if "wait_ms" in clean and (type(clean["wait_ms"]) is not int or not 0 <= clean["wait_ms"] <= MAX_ACT_WAIT_MS):
+        raise AgentError("invalid_args", "wait_ms is out of range.")
+    out = {**clean, "expected_rect": list(rect)}
+    return {**out, "to": list(to)} if to is not None else out
+
+
 def _validate_args(op: str, args: Mapping[str, Any]) -> dict[str, Any]:
     if op not in _ALLOWED_OPS:
         raise AgentError("invalid_request", f"Unsupported sidecar operation: {op!r}.")
@@ -681,7 +809,9 @@ def _validate_args(op: str, args: Mapping[str, Any]) -> dict[str, Any]:
     if op == "native_action":
         if "activate" in clean and type(clean["activate"]) is not bool:
             raise AgentError("invalid_args", "activate must be a boolean.")
-        if set(clean) - {"activate"} != {"hwnd", "pid", "action"}:
+        if "evidence" in clean and type(clean["evidence"]) is not bool:
+            raise AgentError("invalid_args", "evidence must be a boolean.")
+        if set(clean) - {"activate", "evidence"} != {"hwnd", "pid", "action"}:
             raise AgentError("invalid_args", "Native actions require hwnd, pid and action.")
         action = _validate_native_action_object(clean["action"], inside_run_steps=False)
         kind = action["kind"]
@@ -697,6 +827,15 @@ def _validate_args(op: str, args: Mapping[str, Any]) -> dict[str, Any]:
                 "Target window handle and process identity must both be provided or both be zero.",
             )
         return {**clean, "action": action}
+
+    if op == "scene":
+        return _validate_scene_args(clean)
+
+    if op == "find_control":
+        return _validate_find_args(clean)
+
+    if op == "act":
+        return _validate_act_args(clean)
 
     if op == "find_browser":
         browser = clean.get("browser", "")
@@ -888,6 +1027,30 @@ def _validate_args(op: str, args: Mapping[str, Any]) -> dict[str, Any]:
         out["direction"] = direction
         return out
 
+    if op == "observe_and_capture":
+        extra = set(clean) - {"hwnd", "max_nodes", "mode", "out_dir", "max_edge", "quality", "region"}
+        if extra:
+            raise AgentError("invalid_args", f"Unknown observe_and_capture arg(s): {sorted(extra)}.")
+        hwnd = clean.get("hwnd", 0)
+        max_nodes = clean.get("max_nodes", MAX_NODES_CAP)
+        if not _is_non_negative_int(hwnd):
+            raise AgentError("invalid_args", "observe_and_capture 'hwnd' must be a non-negative integer.")
+        if type(max_nodes) is not int or not 1 <= max_nodes <= MAX_NODES_CAP:
+            raise AgentError("invalid_args", f"observe_and_capture 'max_nodes' must be an int in 1..{MAX_NODES_CAP}.")
+        return clean
+
+    if op == "observe_and_capture":
+        extra = set(clean) - {"hwnd", "max_nodes", "mode", "out_dir", "max_edge", "quality", "region"}
+        if extra:
+            raise AgentError("invalid_args", f"Unknown observe_and_capture arg(s): {sorted(extra)}.")
+        hwnd = clean.get("hwnd", 0)
+        max_nodes = clean.get("max_nodes", MAX_NODES_CAP)
+        if not _is_non_negative_int(hwnd):
+            raise AgentError("invalid_args", "observe_and_capture 'hwnd' must be a non-negative integer.")
+        if type(max_nodes) is not int or not 1 <= max_nodes <= MAX_NODES_CAP:
+            raise AgentError("invalid_args", f"observe_and_capture 'max_nodes' must be an int in 1..{MAX_NODES_CAP}.")
+        return clean
+
     if op == "cv_wait_transition":
         extra = set(clean) - {"timeout_ms", "settle_ms"}
         if extra:
@@ -999,6 +1162,7 @@ class RustControlClient:
                     f"Rust sidecar executable not found at '{self.exe_path}'. "
                     "Reinstall Nikki, or run 'cargo build --release -p nikki-ctl' in the native folder.",
                 )
+            _warn_if_sidecar_stale(self.exe_path)
             self._closed = False
             t0 = time.perf_counter()
             creationflags = _CREATE_NO_WINDOW if sys.platform == "win32" else 0
@@ -1062,8 +1226,9 @@ class RustControlClient:
                 text = line.rstrip()
                 if text:
                     self._stderr_tail.append(redact_text(text)[:400])
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.drivers.rust_ctl:1065", _nikki_exc)
 
     def _stdout_loop(self, proc: subprocess.Popen[str]) -> None:
         stream = proc.stdout
@@ -1133,13 +1298,15 @@ class RustControlClient:
                     self._fail_all_pending(
                         AgentError("sidecar_protocol_error", "nikki-ctl emitted malformed JSON.")
                     )
-                    continue
+                    self.terminate_force()
+                    return
                 if not isinstance(data, dict):
                     self.protocol_error_count += 1
                     self._fail_all_pending(
                         AgentError("sidecar_protocol_error", "nikki-ctl emitted non-object JSON.")
                     )
-                    continue
+                    self.terminate_force()
+                    return
                 req_id = data.get("id")
                 if not isinstance(req_id, str) or not req_id:
                     self.protocol_error_count += 1
@@ -1147,7 +1314,8 @@ class RustControlClient:
                     code = str(err_obj.get("code") or "sidecar_protocol_error")
                     msg = str(err_obj.get("message") or "nikki-ctl protocol error without request id.")
                     self._fail_all_pending(AgentError(code, msg))
-                    continue
+                    self.terminate_force()
+                    return
                 with self._pending_lock:
                     entry = self._pending.pop(req_id, None)
                 if entry is None:
@@ -1185,7 +1353,8 @@ class RustControlClient:
 
         if auto_start and not self.is_running:
             self.start()
-        proc = self._proc
+        with self._lifecycle_lock:
+            proc = self._proc
         if proc is None or proc.poll() is not None or proc.stdin is None:
             raise AgentError("sidecar_crashed", "nikki-ctl is not running.")
 
@@ -1268,15 +1437,17 @@ class RustControlClient:
                 try:
                     proc.kill()
                     proc.wait(timeout=0.5)
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("agent.drivers.rust_ctl:1271", _nikki_exc)
         if proc is not None:
             for stream in (proc.stdin, proc.stdout, proc.stderr):
                 if stream is not None:
                     try:
                         stream.close()
-                    except Exception:
-                        pass
+                    except Exception as _nikki_exc:
+                        from nikki.core.app_log import report_error as _nikki_report_error
+                        _nikki_report_error("agent.drivers.rust_ctl:1278", _nikki_exc)
         if job is not None:
             job.close()
         self._fail_all_pending(AgentError("sidecar_stopped", "nikki-ctl was stopped."))
@@ -1304,8 +1475,9 @@ class RustControlClient:
                 pass
             try:
                 proc.wait(timeout=SHUTDOWN_WAIT_S)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("agent.drivers.rust_ctl:1307", _nikki_exc)
 
         self.terminate_force()
 
@@ -1401,6 +1573,8 @@ class RustControlDriver(ComputerDriver):
     ) -> None:
         self._client = client or RustControlClient(exe_path, default_timeout_s=default_timeout_s)
         self._scene: Optional[tuple[int, int, str, float]] = None
+        self._scene_nodes: Optional[tuple[int, int, str, float, int, list[dict[str, Any]]]] = None
+        self._features: tuple[int, frozenset[str]] = (-1, frozenset())
 
     @property
     def client(self) -> RustControlClient:
@@ -1415,6 +1589,43 @@ class RustControlDriver(ComputerDriver):
     def ping(self, timeout_s: Optional[float] = None) -> dict[str, Any]:
         return self._client.call("ping", {}, timeout_s=timeout_s)
 
+    def supports(self, feature: str) -> bool:
+        client = self._client
+        declared = getattr(client, "features", None)
+        if isinstance(declared, (set, frozenset, tuple, list)):
+            return feature in declared
+        if not isinstance(client, RustControlClient):
+            return False
+        if not client.is_running or self._features[0] != client.restart_epoch:
+            try:
+                found = client.call("ping", {}).get("features")
+            except AgentError:
+                return False
+            self._features = (client.restart_epoch, frozenset(str(f) for f in found or ()))
+        return feature in self._features[1]
+
+    def scene(self, hwnd: int = 0, *, max_nodes: int = DEFAULT_SCENE_NODES, settle_ms: int = 0) -> dict[str, Any]:
+        self._scene_nodes = None
+        return self._client.call(
+            "scene", {"hwnd": int(hwnd), "max_nodes": int(max_nodes), "settle_ms": int(settle_ms)}, timeout_s=_LOOK_TIMEOUT_S,
+        )
+
+    def find_control(
+        self, hwnd: int, text: str, *, role: Optional[str] = None, purpose: str = "", reveal: bool = True,
+    ) -> dict[str, Any]:
+        self._scene_nodes = None
+        args = {"hwnd": int(hwnd), "text": text, "purpose": purpose, "reveal": bool(reveal)}
+        return self._client.call("find_control", {**args, "role": role} if role else args, timeout_s=_LOOK_TIMEOUT_S)
+
+    def act(self, target: Mapping[str, Any], verb: str, **options: Any) -> dict[str, Any]:
+        args = {
+            "hwnd": target.get("hwnd"), "pid": target.get("pid"), "element_id": str(target.get("element_id") or ""),
+            "verb": verb, "expected_role": str(target.get("role") or ""), "expected_name": str(target.get("name") or ""),
+            "expected_rect": list(target.get("rect") or ()),
+        }
+        given = {key: value for key, value in options.items() if value is not None}
+        return self._client.call("act", {**args, **given}, timeout_s=_ACT_TIMEOUT_S)
+
     def _resolve_hwnd(self, window: str) -> int:
         raw = str(window or "").strip()
         if not raw:
@@ -1427,6 +1638,7 @@ class RustControlDriver(ComputerDriver):
         raise AgentError("window_not_found", f"I couldn't find an open window for '{raw}'.")
 
     def observe(self, window: str = "", screenshot: bool = False) -> Observation:
+        self._scene_nodes = None
         hwnd = self._resolve_hwnd(window)
         snap = self._client.call("observe", {"hwnd": hwnd, "max_nodes": 60})
         win = snap.get("window") or {}
@@ -1472,6 +1684,7 @@ class RustControlDriver(ComputerDriver):
         name_hint: Optional[str] = None,
         limit: int = 30,
     ) -> dict[str, Any]:
+        self._scene_nodes = None
         hwnd = self._resolve_hwnd(window)
         args: dict[str, Any] = {"hwnd": hwnd, "limit": int(limit)}
         if roles is not None:
@@ -1696,8 +1909,13 @@ class RustControlDriver(ComputerDriver):
     ) -> dict:
         action = {"kind": kind, **fields}
         activate = {"activate": True} if kind in _ACTIVATED_KINDS or fields.get("action") == "close" else {}
+        watched = kind in _ACTIVATED_KINDS and _watching.get() and self.supports("evidence")
+        if watched:
+            activate["evidence"] = True
         if ipc_timeout_s is not None:
             call_options = {"timeout_s": float(ipc_timeout_s)}
+        elif watched:
+            call_options = {"timeout_s": _ACT_TIMEOUT_S}
         elif kind in _STAGED_KINDS:
             call_options = {"timeout_s": _STAGED_TIMEOUT_S}
         else:
@@ -1875,21 +2093,33 @@ class RustControlDriver(ComputerDriver):
             "role": str(node.get("role") or ""),
             "name": str(node.get("name") or ""),
             "rect": list(node.get("rect") or ()),
+            "runtime_id": list(node.get("runtime_id") or ()),
             "state": current,
             "states": [current] if current else [],
             "desired_state": want,
         }
         if inspect_only:
             return target_info
+
+        def check_identity(expected, actual_win, actual_node):
+            for key in ("hwnd", "pid"):
+                if expected.get(key) and actual_win.get(key) != expected[key]:
+                    raise AgentError("stale_target", "Control window or process changed.")
+            # Snapshot-local e1/e2 IDs can be reassigned on every observation.
+            # Compare the UIA runtime identity and geometry instead.
+            for key in ("name", "role", "rect", "runtime_id"):
+                before, after = expected.get(key), actual_node.get(key)
+                if key in ("rect", "runtime_id"):
+                    before, after = list(before or ()), list(after or ())
+                if before and before != after:
+                    raise AgentError("stale_target", "The control changed during the action.")
+
         if expected_target is not None:
-            exp_hwnd = expected_target.get("hwnd")
-            if exp_hwnd and win.get("hwnd") and int(exp_hwnd) != int(win["hwnd"]):
-                raise AgentError("stale_target", "Control window changed before action.")
-            exp_pid = expected_target.get("pid")
-            if exp_pid and win.get("pid") and int(exp_pid) != int(win["pid"]):
-                raise AgentError("stale_target", "Control process changed before action.")
+            check_identity(expected_target, win, node)
         if node.get("is_protected"):
             raise AgentError("protected_field", "Refused to access protected credential field.")
+        if node.get("is_enabled") is False:
+            raise AgentError("disabled_control", "The control is disabled.")
         if current == want:
             return {
                 **target_info,
@@ -1912,7 +2142,8 @@ class RustControlDriver(ComputerDriver):
         else:
             self.expand_control(**verify_kwargs, expand=(want == "expanded"))
 
-        _, after_node = _locate()
+        after_win, after_node = _locate()
+        check_identity(target_info, after_win, after_node)
         after_state = str(after_node.get("state") or "").strip().lower()
         verified = after_state == want
         return {
@@ -2375,7 +2606,7 @@ class RustControlDriver(ComputerDriver):
             return {**self.list_windows(), "captured_at": time.time()}
         foreground = window_guard.foreground_window()
         if not foreground or foreground.process.lower() != process:
-            raise Pending("The requested application is not in front.")
+            raise Pending("The requested application is not in front.", reason="not_foreground")
         if window_guard.classify_window(foreground, block_private=True).blocked:
             raise Blocked("A protected window is in front.")
         # P0.1: Prefer Rust-only observation + file-mode screenshot (zero Python ImageGrab / UIA duplicate walk).
@@ -2385,35 +2616,63 @@ class RustControlDriver(ComputerDriver):
         rust_shot: dict[str, Any] = {}
         rust_monitors: list[dict[str, Any]] = []
         shot_path = ""
+        shot_dir = default_shot_dir()
+        combined_ok = False
         try:
-            rust_snap = self._client.call("observe", {"hwnd": int(foreground.hwnd), "max_nodes": 120})
+            combined = self._client.call(
+                "observe_and_capture",
+                {
+                    "hwnd": int(foreground.hwnd),
+                    "max_nodes": MAX_NODES_CAP,
+                    "mode": "auto_file",
+                    "out_dir": str(shot_dir),
+                    "max_edge": 1280,
+                },
+                timeout_s=_LOOK_TIMEOUT_S,
+            )
+            if isinstance(combined, Mapping) and isinstance(combined.get("screenshot"), Mapping):
+                rust_snap = dict(combined)
+                rust_shot = dict(combined["screenshot"])
+                rust_monitors = _monitors_for_adaptive(combined.get("monitors"))
+                shot_path = str(rust_shot.get("path") or "")
+                t_uia_ms = (time.perf_counter() - t_obs0) * 1000.0
+                t_cap_ms = float(rust_shot.get("capture_ms") or 0.0)
+                combined_ok = True
         except AgentError:
-            rust_snap = self._client.call("observe", {"hwnd": int(foreground.hwnd), "max_nodes": 1})
+            combined_ok = False
+        if not combined_ok:
+            try:
+                rust_snap = self._client.call("observe", {"hwnd": int(foreground.hwnd), "max_nodes": MAX_NODES_CAP})
+            except AgentError:
+                rust_snap = self._client.call("observe", {"hwnd": int(foreground.hwnd), "max_nodes": 1})
+            rust_win = rust_snap.get("window") or {}
+            if rust_win.get("hwnd") and int(rust_win["hwnd"]) != int(foreground.hwnd):
+                raise Pending("Focus changed during native observation.")
+
+            t_uia_ms = (time.perf_counter() - t_obs0) * 1000.0
+            try:
+                si = self.screen_info()
+                rust_monitors = _monitors_for_adaptive(si.get("monitors"))
+            except AgentError:
+                pass
+            t_cap0 = time.perf_counter()
+            try:
+                rust_shot = self.screenshot(
+                    str(foreground.title),
+                    expected_hwnd=int(foreground.hwnd),
+                    expected_pid=int(foreground.pid),
+                    mode="auto_file",
+                    out_dir=str(shot_dir),
+                    max_edge=1280,
+                )
+                shot_path = str(rust_shot.get("path") or "")
+            except AgentError:
+                rust_shot = {}
+            t_cap_ms = (time.perf_counter() - t_cap0) * 1000.0
         rust_win = rust_snap.get("window") or {}
         if rust_win.get("hwnd") and int(rust_win["hwnd"]) != int(foreground.hwnd):
+            _cleanup_shot_file(shot_path)
             raise Pending("Focus changed during native observation.")
-
-        t_uia_ms = (time.perf_counter() - t_obs0) * 1000.0
-        try:
-            si = self.screen_info()
-            rust_monitors = _monitors_for_adaptive(si.get("monitors"))
-        except AgentError:
-            pass
-        t_cap0 = time.perf_counter()
-        try:
-            shot_dir = default_shot_dir()
-            rust_shot = self.screenshot(
-                str(foreground.title),
-                expected_hwnd=int(foreground.hwnd),
-                expected_pid=int(foreground.pid),
-                mode="auto_file",
-                out_dir=str(shot_dir),
-                max_edge=1280,
-            )
-            shot_path = str(rust_shot.get("path") or "")
-        except AgentError:
-            rust_shot = {}
-        t_cap_ms = (time.perf_counter() - t_cap0) * 1000.0
 
         def _rust_elements_to_adaptive(nodes: Any) -> list[dict[str, Any]]:
             role_map = {
@@ -2436,7 +2695,9 @@ class RustControlDriver(ComputerDriver):
                 else:
                     rect_val = None
                 st = n.get("state")
-                states = (str(st),) if st else ()
+                # Native UIA toggle states use on/off; adaptive skills share
+                # the checked/unchecked vocabulary of the Python driver.
+                states = ({"on": "checked", "off": "unchecked"}.get(str(st), str(st)),) if st else ()
                 raw_role = str(n.get("role") or "")
                 out.append({
                     "id": str(n.get("id") or ""),
@@ -2504,7 +2765,24 @@ class RustControlDriver(ComputerDriver):
                 "rust_verified": True,
                 "rust_only_scene": True,
             }
-            self._scene = (int(foreground.hwnd), int(foreground.pid), str(foreground.title), time.monotonic())
+            now_ts = time.monotonic()
+            epoch = int(getattr(self._client, "restart_epoch", -1))
+            self._scene = (int(foreground.hwnd), int(foreground.pid), str(foreground.title), now_ts)
+            self._scene_nodes = (
+                int(foreground.hwnd),
+                int(foreground.pid),
+                str(foreground.title),
+                now_ts,
+                epoch,
+                [dict(n) for n in rust_nodes if isinstance(n, Mapping)],
+            )
+            print(
+                f"[Nikki STEP] rust_ctl.adaptive_scene: mode={'observe_and_capture' if combined_ok else 'observe_fallback'} "
+                f"hwnd={foreground.hwnd} pid={foreground.pid} title={foreground.title!r} "
+                f"nodes={len(elements)} shot={bool(shot_path)} uia_ms={round(t_uia_ms, 1)} cap_ms={round(t_cap_ms, 1)} "
+                f"cached_ids={len(self._scene_nodes[5])}",
+                flush=True,
+            )
             return data
 
         data = apps.app_snapshot("")
@@ -2537,6 +2815,13 @@ class RustControlDriver(ComputerDriver):
         data["uia"] = ui_automation.available()
         data["rust_verified"] = True
         self._scene = (int(foreground.hwnd), int(foreground.pid), str(foreground.title), time.monotonic())
+        self._scene_nodes = None
+        print(
+            f"[Nikki STEP] rust_ctl.adaptive_scene: mode=python_fallback hwnd={foreground.hwnd} "
+            f"pid={foreground.pid} title={foreground.title!r} elements={len(data.get('elements') or ())} "
+            f"uia_ms={round(t_uia_ms, 1)}",
+            flush=True,
+        )
         if foreground.class_name == "#32770" and foreground.title == "Save As":
             result = ui_automation.read_control(foreground, "File name:")
             if result.ok and not result.data.get("truncated"):
@@ -2549,20 +2834,120 @@ class RustControlDriver(ComputerDriver):
 
         scene, wanted = self._scene, str(control or "").strip()
         if scene is None or not wanted or str(window or "").strip() != scene[2]:
+            print(
+                f"[Nikki STEP] rust_ctl.scene_control: miss_window window={window!r} wanted={wanted!r} "
+                f"scene_title={scene[2] if scene else None!r}",
+                flush=True,
+            )
             return None
-        if time.monotonic() - scene[3] > _SCENE_FRESH_S:
+        age = time.monotonic() - scene[3]
+        if age > _SCENE_FRESH_S:
+            print(
+                f"[Nikki STEP] rust_ctl.scene_control: stale_scene wanted={wanted!r} age_s={age:.2f}",
+                flush=True,
+            )
             return None
         front = window_guard.foreground_window()
         if not front or (int(front.hwnd), int(front.pid)) != scene[:2]:
+            print(
+                f"[Nikki STEP] rust_ctl.scene_control: foreground_changed wanted={wanted!r} "
+                f"expected={scene[:2]} actual={(front.hwnd, front.pid) if front else None}",
+                flush=True,
+            )
             return None
-        found = self._client.call("query_controls", {"hwnd": scene[0], "limit": 30, "name_hint": wanted})
-        usable = [
-            node for node in found.get("controls") or found.get("elements") or ()
-            if node.get("name") == wanted and node.get("is_enabled") and not node.get("is_protected") and node.get("id")
-        ]
-        direct = [node for node in usable if node.get("role") != "item"]
-        matches = direct or usable
-        return dict(matches[0]) if len(matches) == 1 else None
+
+        def _pick(raw_nodes: Any, source: str) -> Optional[dict[str, Any]]:
+            usable = [
+                node for node in raw_nodes or ()
+                if isinstance(node, Mapping)
+                and node.get("name") == wanted
+                and node.get("is_enabled")
+                and not node.get("is_protected")
+                and node.get("id")
+            ]
+            direct = [node for node in usable if node.get("role") != "item"]
+            matches = direct or usable
+            if len(matches) == 1:
+                chosen = dict(matches[0])
+                print(
+                    f"[Nikki STEP] rust_ctl.scene_control: hit source={source} wanted={wanted!r} "
+                    f"id={chosen.get('id')} role={chosen.get('role')} state={chosen.get('state')} rect={chosen.get('rect')}",
+                    flush=True,
+                )
+                return chosen
+            exact_all = [
+                (n.get("id"), n.get("role"), n.get("is_enabled"), n.get("state"), n.get("rect"))
+                for n in raw_nodes or ()
+                if isinstance(n, Mapping) and not n.get("is_protected") and n.get("name") == wanted
+            ]
+            print(
+                f"[Nikki STEP] rust_ctl.scene_control: miss source={source} wanted={wanted!r} "
+                f"matches={len(matches)} exact_all={exact_all[:6]}",
+                flush=True,
+            )
+            return None
+
+        # Prefer the exact snapshot nodes already fetched by adaptive_scene() so we do
+        # not wipe Rust's element cache or pay for a second UIA tree walk.
+        cached = self._scene_nodes
+        epoch = int(getattr(self._client, "restart_epoch", -1))
+        if (
+            cached is not None
+            and cached[:3] == scene[:3]
+            and cached[4] == epoch
+            and (time.monotonic() - cached[3]) <= _SCENE_FRESH_S
+        ):
+            return _pick(cached[5], "scene_cache")
+
+        found = self._client.call("query_controls", {"hwnd": scene[0], "limit": 100, "name_hint": wanted})
+        return _pick(found.get("controls") or found.get("elements") or (), "query_controls")
+
+    def rebind_scene_control(self, target: Mapping[str, Any]) -> Optional[str]:
+        """Return the fresh element_id from the latest adaptive_scene() snapshot matching target strictly."""
+        cached = self._scene_nodes
+        if cached is None:
+            return None
+        hwnd, pid, _title, ts, epoch, nodes = cached
+        if epoch != int(getattr(self._client, "restart_epoch", -1)):
+            return None
+        if (time.monotonic() - ts) > _SCENE_FRESH_S:
+            return None
+        try:
+            t_hwnd = int(target.get("hwnd") or 0)
+            t_pid = int(target.get("pid") or 0)
+        except (TypeError, ValueError):
+            return None
+        if t_hwnd != hwnd or t_pid != pid:
+            return None
+        t_role = str(target.get("role") or "").strip()
+        t_name = str(target.get("name") or "")
+        raw_rect = target.get("rect")
+        if not isinstance(raw_rect, (list, tuple)) or len(raw_rect) != 4:
+            return None
+        t_rect = [int(v) for v in raw_rect]
+        t_rid = list(target.get("runtime_id") or ())
+
+        def _rect_of(raw: Any) -> Optional[list[int]]:
+            if isinstance(raw, Mapping):
+                return [int(raw.get("left", 0)), int(raw.get("top", 0)), int(raw.get("right", 0)), int(raw.get("bottom", 0))]
+            if isinstance(raw, (list, tuple)) and len(raw) == 4:
+                return [int(v) for v in raw]
+            return None
+
+        matches: list[str] = []
+        for node in nodes:
+            if not isinstance(node, Mapping) or node.get("is_protected") or not node.get("is_enabled", True):
+                continue
+            nid = str(node.get("id") or "").strip()
+            if not nid or str(node.get("role") or "").strip() != t_role or str(node.get("name") or "") != t_name:
+                continue
+            if _rect_of(node.get("rect")) != t_rect:
+                continue
+            n_rid = list(node.get("runtime_id") or ())
+            if t_rid and n_rid and n_rid != t_rid:
+                continue
+            matches.append(nid)
+        return matches[0] if len(matches) == 1 else None
 
     def element_from_point(
         self,

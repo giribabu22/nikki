@@ -90,7 +90,9 @@ def total_ram_gb() -> float:
         import psutil
 
         return psutil.virtual_memory().total / _GB
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.resources:93", _nikki_exc)
         return 0.0
 
 
@@ -100,7 +102,9 @@ def available_ram_gb() -> float:
         import psutil
 
         return psutil.virtual_memory().available / _GB
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.resources:103", _nikki_exc)
         return 0.0
 
 
@@ -212,7 +216,9 @@ def detect_gpu_memory_mb() -> tuple[int, int]:
         if not gpus:
             return (0, 0)
         return max(gpus, key=lambda pair: (pair[1], pair[0]))
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.resources:215", _nikki_exc)
         return (0, 0)
 
 

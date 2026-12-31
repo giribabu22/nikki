@@ -114,8 +114,11 @@ def _in_process_available() -> bool:
         try:
             if pkg in sys.modules or importlib.util.find_spec(pkg) is not None:
                 return True
-        except Exception:
-            pass
+        except (ImportError, ValueError):
+            continue
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("perception.ocr:117", _nikki_exc)
     return False
 
 

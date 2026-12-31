@@ -66,7 +66,9 @@ class ConfirmationManager:
             title = f"Confirm Action: {tool_name.replace('_', ' ').title()}"
             msg = self.create_confirmation_prompt(tool_name, arguments, risk_mode)
             return bool(request_ui_confirmation(title=title, message=msg, details=arguments, is_destructive=True))
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("core.mcp.security.confirmation_manager:69", _nikki_exc)
             return False
 
     def register_pending(

@@ -40,7 +40,11 @@ def _another_instance_running() -> bool:
 
         pid = int(single_instance.LOCK_FILE.read_text(encoding="utf-8").strip())
         return pid != os.getpid() and single_instance._pid_is_this_app(pid)
-    except Exception:
+    except FileNotFoundError:
+        return False
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.supervisor:43", _nikki_exc)
         return False
 
 
@@ -52,7 +56,9 @@ def is_child() -> bool:
         import psutil
 
         return any(p.pid == int(raw) for p in psutil.Process().parents()[:4])
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.supervisor:55", _nikki_exc)
         return raw == str(os.getppid())
 
 

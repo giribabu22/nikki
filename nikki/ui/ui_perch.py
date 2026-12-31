@@ -211,8 +211,9 @@ class PerchMixin:
                     try:
                         from PySide6.QtCore import QTimer
                         QTimer.singleShot(1800, lambda: self._set_action("idle", sprites.IDLE))
-                    except Exception:
-                        pass
+                    except Exception as _nikki_exc:
+                        from nikki.core.app_log import report_error as _nikki_report_error
+                        _nikki_report_error("ui.ui_perch:214", _nikki_exc)
                 self._pause_before_wandering()
 
             self._start_hop(landing, _landed)

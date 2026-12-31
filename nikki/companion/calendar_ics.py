@@ -92,7 +92,9 @@ def _resolve_tz(tzid: str | None, fallback_tz):
         return timezone.utc
     try:
         return ZoneInfo(tzid)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("companion.calendar_ics:95", _nikki_exc)
         return fallback_tz
 
 
@@ -386,7 +388,9 @@ def read_ics_text(source: str | None = None, *, cache_ttl_s: float = _CACHE_TTL_
 
     try:
         return path.read_text(encoding="utf-8") if path.is_file() else ""
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("companion.calendar_ics:389", _nikki_exc)
         return ""
 
 

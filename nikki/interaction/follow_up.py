@@ -112,8 +112,9 @@ def is_question_utterance(text: str, state: Any = None) -> bool:
                 active_thread = threads.active()
                 if active_thread is not None:
                     return True
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("interaction.follow_up:115", _nikki_exc)
 
     parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", cleaned) if p.strip()]
     if not parts:

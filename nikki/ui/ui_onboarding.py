@@ -736,8 +736,9 @@ class OnboardingWizard(QDialog):
         if self._level_meter is not None:
             try:
                 self._level_meter.stop()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("ui.ui_onboarding:739", _nikki_exc)
         self._mic_meter.setValue(0)
 
     def _poll_level(self) -> None:

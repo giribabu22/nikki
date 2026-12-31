@@ -252,7 +252,8 @@ def test_can_batch_followup_pins_by_hwnd():
     assert task_runner._can_batch_followup("app_click", {"window": "Notepad"}, "app_click", {"window": "notepad"})
 
 
-def test_adaptive_scene_keeps_rust_only_on_empty_non_uia_window(monkeypatch, tmp_path: Path):
+@pytest.mark.parametrize("native_state, expected", [(None, ()), ("on", ("checked",)), ("off", ("unchecked",)), ("selected", ("selected",)), ("indeterminate", ("indeterminate",))])
+def test_adaptive_scene_keeps_rust_only_on_empty_non_uia_window(monkeypatch, tmp_path: Path, native_state, expected):
     from nikki.agent import apps, window_guard
 
     shot_file = tmp_path / "shot.jpg"
@@ -268,7 +269,8 @@ def test_adaptive_scene_keeps_rust_only_on_empty_non_uia_window(monkeypatch, tmp
 
         def call(self, op, args, **_kw):
             if op == "observe":
-                return {"window": {"hwnd": 555, "pid": 666, "title": "CanvasGame", "process": "game.exe", "rect": [0, 0, 800, 600]}, "nodes": []}
+                nodes = [] if native_state is None else [{"name": "Pencil", "role": "btn", "state": native_state, "rect": [10, 10, 40, 40]}]
+                return {"window": {"hwnd": 555, "pid": 666, "title": "CanvasGame", "process": "game.exe", "rect": [0, 0, 800, 600]}, "nodes": nodes}
             return {}
 
     drv = RustControlDriver(client=_FakeClient())
@@ -277,7 +279,10 @@ def test_adaptive_scene_keeps_rust_only_on_empty_non_uia_window(monkeypatch, tmp
 
     scene = drv.adaptive_scene("game.exe")
     assert scene["rust_only_scene"] is True
-    assert scene["elements"] == []
+    if native_state is None:
+        assert scene["elements"] == []
+    else:
+        assert scene["elements"][0]["states"] == expected
     assert scene["screenshot_path"] == str(shot_file)
 
 

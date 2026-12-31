@@ -230,7 +230,9 @@ def log() -> AuditLog:
 def record(kind: str, name: str, **fields: Any) -> Optional[int]:
     try:
         return log().record(kind, name, **fields)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.audit:233", _nikki_exc)
         return None
 
 

@@ -49,6 +49,8 @@ def test_browsers_are_handed_off(monkeypatch):
 
 def test_unlisted_app_explains_how_to_allow_it(monkeypatch):
     monkeypatch.delenv("NIKKI_UI_APPS", raising=False)
+    assert ui_policy.check(_win("mspaint.exe")) is None
+    monkeypatch.setenv("NIKKI_UI_APPS", "notepad")
     code, message = ui_policy.check(_win("mspaint.exe"))
     assert code == "not_allowed"
     assert "NIKKI_UI_APPS" in message and "mspaint" in message
@@ -140,6 +142,9 @@ def test_policy_allowed_apps_and_agent_scope(monkeypatch):
     assert "spotify" in stems and "calculatorapp" in stems
     assert "chrome" not in stems and "consent" not in stems
 
+    monkeypatch.delenv("NIKKI_UI_APPS", raising=False)
+    assert ui_policy.check(_win("spotify.exe")) is None
+    monkeypatch.setenv("NIKKI_UI_APPS", "notepad")
     assert ui_policy.check(_win("spotify.exe"))[0] == "not_allowed"
     with ui_policy.agent_policy_scope(pol):
         assert ui_policy.check(_win("spotify.exe")) is None

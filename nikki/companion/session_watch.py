@@ -86,7 +86,9 @@ def _foreground_process_name() -> str | None:
         import psutil
 
         return psutil.Process(pid).name().lower()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("companion.session_watch:89", _nikki_exc)
         return None
 
 
@@ -107,7 +109,9 @@ def _idle_seconds() -> float | None:
             return None
         millis_since = ctypes.windll.kernel32.GetTickCount() - info.dwTime
         return max(0.0, millis_since / 1000.0)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("companion.session_watch:110", _nikki_exc)
         return None
 
 
@@ -148,7 +152,9 @@ def _boot_time() -> float:
         import psutil
 
         return float(psutil.boot_time())
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("companion.session_watch:151", _nikki_exc)
         return 0.0
 
 
@@ -170,7 +176,16 @@ def _latest_event_time(channel: str, xpath: str) -> float | None:
             return None
         stamp = re.sub(r"(\.\d{6})\d*", r"\1", match.group(1)).replace("Z", "+00:00")
         return datetime.fromisoformat(stamp).timestamp()
-    except Exception:
+    except Exception as _nikki_exc:
+        if getattr(_nikki_exc, "winerror", None) == 5 or (
+            isinstance(_nikki_exc, OSError) and getattr(_nikki_exc, "errno", None) == 13
+        ):
+            return None
+        args = getattr(_nikki_exc, "args", ())
+        if len(args) >= 2 and args[0] == 5 and args[1] == "EvtQuery":
+            return None
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("companion.session_watch:173", _nikki_exc)
         return None
 
 
@@ -230,8 +245,9 @@ def get_last_unlocked_time(fallback_fn=None) -> float:
 
                         fn = psutil.boot_time
                     boot_ts = fn()
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("companion.session_watch:233", _nikki_exc)
                 if boot_ts is None or saved_ts >= boot_ts:
                     _last_unlocked_at = float(saved_ts)
                     _is_locked = False
@@ -240,13 +256,16 @@ def get_last_unlocked_time(fallback_fn=None) -> float:
     if fallback_fn is not None:
         try:
             return float(fallback_fn())
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("companion.session_watch:243", _nikki_exc)
     try:
         import psutil
 
         return float(psutil.boot_time())
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("companion.session_watch:249", _nikki_exc)
         return time.time()
 
 
@@ -374,5 +393,6 @@ class SessionWatcher:
         while not self._stop.wait(self._poll_s):
             try:
                 self.check()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("companion.session_watch:377", _nikki_exc)

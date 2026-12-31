@@ -284,8 +284,9 @@ def _upsert_vector(conn, memory_id: str, text: str, ts: float) -> None:
                 "vec=excluded.vec, updated_at=excluded.updated_at",
                 (memory_id, _embed_model_name(), int(vec.size), vec.tobytes(), ts),
             )
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.semantic_memory:287", _nikki_exc)
 
 
 def _row_to_fact(row: dict, history: bool = False) -> dict:

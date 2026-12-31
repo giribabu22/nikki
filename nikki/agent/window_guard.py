@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any, Iterable, Mapping, Optional
 
 from nikki.automation import ui_policy
+from nikki.core.default_browser import PRIVATE_BROWSER_STEMS
 from nikki.perception import win32_windows
 
 _PASSWORD_MANAGER_STEMS = frozenset({
@@ -42,9 +43,7 @@ _BROWSER_PRIVATE_MARKER_RE = re.compile(
     r"(?:\(\s*private\s*\)|\[\s*private\s*\]|[-–—]\s*private\b|\bprivate\s*[-–—]\s*(?:brave|opera)\b)",
     re.IGNORECASE,
 )
-_BROWSER_STEMS = frozenset({
-    "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", "dia", "zen", "chromium", "tor",
-})
+_BROWSER_STEMS = PRIVATE_BROWSER_STEMS
 _SECRET_FILE_RE = re.compile(
     r"(?:(?<![a-z0-9_])\.env(?:\.[a-z0-9_-]+)?(?![a-z0-9_])|"
     r"\b(?:secrets?\.(?:json|ya?ml|toml|txt)|credentials(?:\.json)?|id_rsa|id_ed25519)\b|"
@@ -205,7 +204,9 @@ def foreground_window() -> Optional[win32_windows.WindowInfo]:
         return _unreadable_window() if os.name == "nt" else None
     try:
         hwnd = int(win32gui.GetForegroundWindow() or 0)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.window_guard:208", _nikki_exc)
         return _unreadable_window()
     return window_by_handle(hwnd) if hwnd else None
 
@@ -251,7 +252,9 @@ def inspect_target_window(target: Any, *, block_private: bool = False) -> Sensit
         return _as_target(named)
     try:
         windows = _windows_named(name)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("agent.window_guard:254", _nikki_exc)
         return unverified()
     if not windows:
         return SensitiveStatus(

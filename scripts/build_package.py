@@ -314,7 +314,10 @@ def populate_bundle_extras(
         if src.is_file():
             shutil.copy2(src, dist_dir / f)
 
-    for asset_name in ("nikki.ico", "nikki.png", "nikki.icns"):
+    _icon_names = ("nikki.png", "nikki.ico") if sys.platform == "win32" else (
+        ("nikki.png", "nikki.icns") if sys.platform == "darwin" else ("nikki.png",)
+    )
+    for asset_name in _icon_names:
         asset_src = root / "nikki" / "assets" / asset_name
         if asset_src.is_file():
             shutil.copy2(asset_src, dist_dir / asset_name)
@@ -524,7 +527,16 @@ def _platform_tag() -> str:
     return f"{os_name}_{arch}"
 
 
-def build_zip(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> int:
+def _sanitize_release_name(release_name: str | None) -> str:
+    """Return a filesystem-safe release tag for artifact filenames."""
+    raw = (release_name or "").strip()
+    if not raw:
+        return f"v{_get_version_str()}"
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", raw).strip("-._")
+    return cleaned or f"v{_get_version_str()}"
+
+
+def build_zip(root: Path = ROOT, rebuild: bool = False, slim: bool = False, release_name: str | None = None) -> int:
     dist_name = "Nikki_Slim" if slim else "Nikki_App"
     dist_dir = root / "dist" / dist_name
     if rebuild or not dist_dir.is_dir():
@@ -536,7 +548,7 @@ def build_zip(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> i
         rc = _slim_dist_ok(dist_dir, slim)
         if rc != 0:
             return rc
-    version_str = f"v{_get_version_str()}"
+    version_str = _sanitize_release_name(release_name)
     suffix = "_Slim" if slim else ""
     out_zip = root / "dist" / f"Nikki_{version_str}{suffix}_Portable_{_platform_tag()}"
     app_bundle = root / "dist" / "Nikki.app"
@@ -552,7 +564,7 @@ def build_zip(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> i
     return 0
 
 
-def build_targz(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> int:
+def build_targz(root: Path = ROOT, rebuild: bool = False, slim: bool = False, release_name: str | None = None) -> int:
     """Create a .tar.gz archive preserving executable permissions (for Ubuntu/Linux & macOS)."""
     dist_name = "Nikki_Slim" if slim else "Nikki_App"
     dist_dir = root / "dist" / dist_name
@@ -565,7 +577,7 @@ def build_targz(root: Path = ROOT, rebuild: bool = False, slim: bool = False) ->
         rc = _slim_dist_ok(dist_dir, slim)
         if rc != 0:
             return rc
-    version_str = f"v{_get_version_str()}"
+    version_str = _sanitize_release_name(release_name)
     suffix = "_Slim" if slim else ""
     out_tar = root / "dist" / f"Nikki_{version_str}{suffix}_{_platform_tag()}.tar.gz"
     print(f"Creating tar.gz archive: {out_tar}")
@@ -575,7 +587,7 @@ def build_targz(root: Path = ROOT, rebuild: bool = False, slim: bool = False) ->
     return 0
 
 
-def build_deb(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> int:
+def build_deb(root: Path = ROOT, rebuild: bool = False, slim: bool = False, release_name: str | None = None) -> int:
     """Build an Ubuntu/Debian .deb package installing Nikki to /opt/nikki."""
     if not sys.platform.startswith("linux"):
         print("--format deb is only supported on Linux (Ubuntu/Debian).", file=sys.stderr)
@@ -597,10 +609,11 @@ def build_deb(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> i
             return rc
 
     version = _get_version_str()
+    release_label = _sanitize_release_name(release_name)
     machine = platform.machine().lower()
     deb_arch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(machine, "amd64")
     pkg_name = "nikki-slim" if slim else "nikki"
-    stage = root / "dist" / f"{pkg_name}_{version}_{deb_arch}"
+    stage = root / "dist" / f"{pkg_name}_{release_label}_{deb_arch}"
     if stage.exists():
         shutil.rmtree(stage)
 
@@ -657,12 +670,12 @@ def build_deb(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> i
     )
     (debian_dir / "control").write_text(control_text, encoding="utf-8")
 
-    out_deb = root / "dist" / f"{pkg_name}_{version}_{deb_arch}.deb"
+    out_deb = root / "dist" / f"{pkg_name}_{release_label}_{deb_arch}.deb"
     print(f"Building Debian package: {out_deb}")
     return subprocess.call([dpkg_deb, "--build", "--root-owner-group", str(stage), str(out_deb)], cwd=str(root))
 
 
-def build_dmg(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> int:
+def build_dmg(root: Path = ROOT, rebuild: bool = False, slim: bool = False, release_name: str | None = None) -> int:
     """Build a macOS .dmg disk image containing Nikki.app."""
     if sys.platform != "darwin":
         print("--format dmg is only supported on macOS.", file=sys.stderr)
@@ -680,7 +693,7 @@ def build_dmg(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> i
         print(f"Expected macOS app bundle at {app_bundle}, but it was not found.", file=sys.stderr)
         return 1
 
-    version_str = f"v{_get_version_str()}"
+    version_str = _sanitize_release_name(release_name)
     suffix = "_Slim" if slim else ""
     arch = platform.machine().lower() or "universal"
     stage = root / "dist" / "dmg_stage"
@@ -738,7 +751,7 @@ def find_iscc() -> str | None:
     return None
 
 
-def build_inno(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> int:
+def build_inno(root: Path = ROOT, rebuild: bool = False, slim: bool = False, release_name: str | None = None) -> int:
     dist_name = "Nikki_Slim" if slim else "Nikki_App"
     dist_dir = root / "dist" / dist_name
     if rebuild or not dist_dir.is_dir():
@@ -764,7 +777,7 @@ def build_inno(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> 
     print(f"Compiling {label} Windows Installer with: {iscc} packaging/{iss}")
     res = subprocess.call([iscc, f"/DMyAppVersion={_get_version_str()}", str(root / "packaging" / iss)], cwd=str(root))
     if res == 0:
-        version_str = f"v{_get_version_str()}"
+        version_str = _sanitize_release_name(release_name)
         base_name = "Nikki_Slim_Setup" if slim else "Nikki_Setup"
         src_exe = root / "dist" / f"{base_name}.exe"
         versioned_exe = root / "dist" / f"{base_name}_{version_str}.exe"
@@ -801,7 +814,7 @@ def _populate_msix_assets(assets_dir: Path, root: Path = ROOT) -> None:
             shutil.copy2(fallback, assets_dir / name)
 
 
-def build_msix(root: Path = ROOT) -> int:
+def build_msix(root: Path = ROOT, release_name: str | None = None) -> int:
     dist_dir = root / "dist" / "Nikki_App"
     if not dist_dir.is_dir():
         rc = build_pyinstaller(root)
@@ -818,7 +831,7 @@ def build_msix(root: Path = ROOT) -> int:
     shutil.copytree(dist_dir, stage / "Nikki", dirs_exist_ok=True)
     shutil.copy2(root / "packaging" / "Package.appxmanifest", stage / "AppxManifest.xml")
     _populate_msix_assets(stage / "Assets", root)
-    out_msix = root / "dist" / "Nikki.msix"
+    out_msix = root / "dist" / (f"Nikki_{_sanitize_release_name(release_name)}.msix" if release_name else "Nikki.msix")
     return subprocess.call([makeappx, "pack", "/o", "/d", str(stage), "/p", str(out_msix)], cwd=str(root))
 
 
@@ -833,6 +846,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--rebuild", action="store_true", help="Force rebuild pyinstaller binaries even if dist/Nikki exists.")
     parser.add_argument("--slim", action="store_true", help="Build lightweight bundle (add-ons and models download on use); fails if it goes over its size budget.")
+    parser.add_argument("--release-name", default=None, help="Custom release label used in output artifact filenames (defaults to v<APP_VERSION>).")
     args = parser.parse_args(argv)
     errors = validate_packaging_files()
     if errors:
@@ -849,16 +863,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.format == "pyinstaller":
         return build_pyinstaller(slim=args.slim)
     if args.format == "zip":
-        return build_zip(rebuild=args.rebuild, slim=args.slim)
+        return build_zip(rebuild=args.rebuild, slim=args.slim, release_name=args.release_name)
     if args.format == "targz":
-        return build_targz(rebuild=args.rebuild, slim=args.slim)
+        return build_targz(rebuild=args.rebuild, slim=args.slim, release_name=args.release_name)
     if args.format == "deb":
-        return build_deb(rebuild=args.rebuild, slim=args.slim)
+        return build_deb(rebuild=args.rebuild, slim=args.slim, release_name=args.release_name)
     if args.format == "dmg":
-        return build_dmg(rebuild=args.rebuild, slim=args.slim)
+        return build_dmg(rebuild=args.rebuild, slim=args.slim, release_name=args.release_name)
     if args.format == "inno":
-        return build_inno(rebuild=args.rebuild, slim=args.slim)
-    return build_msix()
+        return build_inno(rebuild=args.rebuild, slim=args.slim, release_name=args.release_name)
+    return build_msix(release_name=args.release_name)
 
 
 if __name__ == "__main__":

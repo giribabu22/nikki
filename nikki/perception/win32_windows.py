@@ -108,8 +108,9 @@ def enumerate_windows() -> list[tuple[str, tuple[int, int, int, int]]]:
     for hwnd, title, _pid, _cls, _min in _top_level(include_minimized=False):
         try:
             out.append((title, win32gui.GetWindowRect(hwnd)))
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("perception.win32_windows:111", _nikki_exc)
     return out
 
 
@@ -140,13 +141,16 @@ def _child_windows(hwnd: int) -> list[tuple[int, str, int]]:
         try:
             _, child_pid = win32process.GetWindowThreadProcessId(child)
             found.append((child, win32gui.GetClassName(child), child_pid))
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("perception.win32_windows:143", _nikki_exc)
         return True
 
     try:
         win32gui.EnumChildWindows(hwnd, _cb, None)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.win32_windows:149", _nikki_exc)
         return []
     return found
 
@@ -207,13 +211,16 @@ def visible_rect(hwnd: int) -> tuple[int, int, int, int] | None:
         rect = wintypes.RECT()
         if ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), 9, ctypes.byref(rect), ctypes.sizeof(rect)) == 0:
             return rect.left, rect.top, rect.right, rect.bottom
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.win32_windows:210", _nikki_exc)
     try:
         import win32gui
 
         return tuple(win32gui.GetWindowRect(hwnd))
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.win32_windows:216", _nikki_exc)
         return None
 
 
@@ -237,7 +244,9 @@ def window_geometry(hwnd: int) -> WindowGeometry | None:
             minimized=bool(win32gui.IsIconic(hwnd)),
             maximized=maximized,
         )
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.win32_windows:240", _nikki_exc)
         return None
 
 
@@ -248,7 +257,9 @@ def root_window_at(x: int, y: int) -> int | None:
 
         child = win32gui.WindowFromPoint((int(x), int(y)))
         return win32gui.GetAncestor(child, 2) if child else None
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.win32_windows:251", _nikki_exc)
         return None
 
 
@@ -272,7 +283,9 @@ def window_info(hwnd: int) -> WindowInfo | None:
             bool(win32gui.IsIconic(hwnd)),
             {},
         )
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.win32_windows:275", _nikki_exc)
         return None
 
 
@@ -321,7 +334,9 @@ def window_at_point(x: int, y: int) -> tuple[int, str] | None:
         child = win32gui.WindowFromPoint((int(x), int(y)))
         hwnd = win32gui.GetAncestor(child, 2) if child else 0
         title = win32gui.GetWindowText(hwnd) if hwnd else ""
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.win32_windows:324", _nikki_exc)
         return None
     if not hwnd or not title or title in ("Program Manager",):
         return None
@@ -343,7 +358,9 @@ def focus_window(hwnd: int) -> bool:
         ctypes.windll.user32.ShowWindow(hwnd, 5)
         win32gui.SetForegroundWindow(hwnd)
         return True
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.win32_windows:346", _nikki_exc)
         return False
 
 
@@ -355,7 +372,9 @@ def close_window(hwnd: int) -> bool:
         WM_CLOSE = 0x0010
         ctypes.windll.user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
         return True
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.win32_windows:358", _nikki_exc)
         return False
 
 
@@ -367,7 +386,9 @@ def minimize_window(hwnd: int) -> bool:
         SW_MINIMIZE = 6
         ctypes.windll.user32.ShowWindow(hwnd, SW_MINIMIZE)
         return True
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.win32_windows:370", _nikki_exc)
         return False
 
 
@@ -380,7 +401,9 @@ def maximize_window(hwnd: int) -> bool:
         ctypes.windll.user32.ShowWindow(hwnd, SW_MAXIMIZE)
         ctypes.windll.user32.SetForegroundWindow(hwnd)
         return True
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.win32_windows:383", _nikki_exc)
         return False
 
 
@@ -410,7 +433,9 @@ def _cloaked(hwnd: int) -> bool:
             wintypes.HWND(hwnd), _DWMWA_CLOAKED, ctypes.byref(value), ctypes.sizeof(value)
         )
         return value.value != 0
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.win32_windows:413", _nikki_exc)
         return False
 
 
@@ -440,7 +465,9 @@ def covered_by_other_program(hwnd: int, limit: int = 400) -> bool:
                     if l2 < right and r2 > left and t2 < bottom and b2 > top:
                         return True
             above = win32gui.GetWindow(above, _GW_HWNDPREV)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.win32_windows:443", _nikki_exc)
         return False
     return False
 
@@ -460,8 +487,9 @@ def is_behind(hwnd: int, front: int, limit: int = 400) -> bool:
             if int(above) == int(front):
                 return True
             above = get_window(wintypes.HWND(above), _GW_HWNDPREV)
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.win32_windows:463", _nikki_exc)
     return False
 
 
@@ -475,7 +503,9 @@ def place_behind(hwnd: int, front: int) -> bool:
         return bool(ctypes.windll.user32.SetWindowPos(
             wintypes.HWND(hwnd), wintypes.HWND(front), 0, 0, 0, 0, _SWP_NOSIZE | _SWP_NOMOVE | _SWP_NOACTIVATE,
         ))
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.win32_windows:478", _nikki_exc)
         return False
 
 
@@ -490,5 +520,7 @@ def raise_topmost(hwnd: int) -> bool:
             wintypes.HWND(hwnd), wintypes.HWND(_HWND_TOPMOST), 0, 0, 0, 0,
             _SWP_NOSIZE | _SWP_NOMOVE | _SWP_NOACTIVATE | _SWP_SHOWWINDOW,
         ))
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("perception.win32_windows:493", _nikki_exc)
         return False

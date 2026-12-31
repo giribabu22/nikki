@@ -191,7 +191,9 @@ def _semantic_abilities(text: str, context: str) -> list[tuple[float, set[str]]]
             return []
         ranked = capabilities.scored(text, context)
         offer = capabilities.SEMANTIC_OFFER
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.request_router:194", _nikki_exc)
         return []
     out: list[tuple[float, set[str]]] = []
     for score, ability in ranked[:8]:
@@ -349,7 +351,9 @@ def loaded_models() -> list[str]:
         resp = requests.get(f"{OLLAMA_URL}/api/ps", timeout=1.0)
         resp.raise_for_status()
         return [m.get("name", "") for m in resp.json().get("models", [])]
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.request_router:352", _nikki_exc)
         return []
 
 
@@ -365,7 +369,9 @@ def gpu_free_mb() -> int:
             env=child_env(nikki_settings=False),
         ).stdout
         return max(int(line.strip()) for line in out.splitlines() if line.strip())
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.request_router:368", _nikki_exc)
         return 0
 
 
@@ -514,8 +520,9 @@ def _run_warm(job: WarmJob, key: str) -> None:
             from nikki.ai import capabilities
 
             capabilities.warm()
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("ai.request_router:517", _nikki_exc)
         name = job.model or router_model()
         job.model = name
         if not name:
@@ -1088,7 +1095,9 @@ def _unsure_skill(spoken_text: str, name: str) -> bool:
         return False
     try:
         fit = capabilities.confidence(spoken_text, name)
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.request_router:1091", _nikki_exc)
         return False
     return fit is not None and fit < capabilities.SEMANTIC_SURE
 
@@ -1372,7 +1381,9 @@ def _current_topic(state: Any) -> str:
 
     try:
         return topic.current(conv.recent_user_text(4))
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("ai.request_router:1375", _nikki_exc)
         return ""
 
 

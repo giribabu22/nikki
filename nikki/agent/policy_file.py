@@ -1,10 +1,12 @@
 """data/automation_policy.json: the user's agent policy choices.
 
-The file can only make the agent more careful. It may require approval for
-ordinary fills and clicks, block domains, and choose whether downloads into
-NikkiDownloads and desktop app actions need approval (the two rows the user
-may loosen), and list the apps the agent may open. Keys that try to loosen anything else are ignored and listed in
-`ignored`."""
+The file configures approval and safety preferences. Low-risk desktop UI
+actions default to `desktop_needs_approval=False` (while consequential actions
+such as save/send/delete/terminal/admin always ask, and malformed non-bool
+values fail closed to `True`). It may require approval for ordinary fills and
+clicks, block domains, choose whether downloads into NikkiDownloads need
+approval, and list the apps the agent may open. Keys that try to loosen
+anything else are ignored and listed in `ignored`."""
 from __future__ import annotations
 
 import json
@@ -56,7 +58,7 @@ class AgentPolicy:
     download: str = "approval"
     blocked_domains: frozenset[str] = frozenset()
     allowed_folders: tuple[str, ...] = DEFAULT_ALLOWED_FOLDERS
-    desktop_needs_approval: bool = True
+    desktop_needs_approval: bool = False
     launch_apps: tuple[str, ...] = DEFAULT_LAUNCH_APPS
     ignored: tuple[str, ...] = field(default=(), compare=False)
     ask_once_for_drawing: bool = True
@@ -142,6 +144,7 @@ def parse(data: Any) -> AgentPolicy:
             if isinstance(value, bool):
                 desktop = value
             else:
+                desktop = True
                 ignored.append(key)
         elif key == "ask_once_for_drawing":
             if isinstance(value, bool):

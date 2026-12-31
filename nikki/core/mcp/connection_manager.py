@@ -136,8 +136,9 @@ class ConnectionManager:
                 self._record_failure()
                 try:
                     await stack.aclose()
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("core.mcp.connection_manager:139", _nikki_exc)
                 self._session = None
                 self._exit_stack = None
                 self._is_connected = False
@@ -168,8 +169,9 @@ class ConnectionManager:
         if self._exit_stack:
             try:
                 await self._exit_stack.aclose()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("core.mcp.connection_manager:171", _nikki_exc)
         self._session = None
         self._exit_stack = None
         self._is_connected = False

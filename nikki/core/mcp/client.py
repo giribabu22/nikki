@@ -166,8 +166,9 @@ class RemoteConnectionManager:
                 self._record_failure()
                 try:
                     await stack.aclose()
-                except Exception:
-                    pass
+                except Exception as _nikki_exc:
+                    from nikki.core.app_log import report_error as _nikki_report_error
+                    _nikki_report_error("core.mcp.client:169", _nikki_exc)
                 self._session = None
                 self._exit_stack = None
                 self._is_connected = False
@@ -184,8 +185,9 @@ class RemoteConnectionManager:
         if self._exit_stack:
             try:
                 await self._exit_stack.aclose()
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("core.mcp.client:187", _nikki_exc)
         self._session = None
         self._exit_stack = None
         self._is_connected = False
@@ -332,8 +334,9 @@ class MCPClient:
                 finally:
                     try:
                         loop.close()
-                    except Exception:
-                        pass
+                    except Exception as _nikki_exc:
+                        from nikki.core.app_log import report_error as _nikki_report_error
+                        _nikki_report_error("core.mcp.client:335", _nikki_exc)
 
             thread = threading.Thread(target=_runner, name="nikki-mcp-loop", daemon=True)
             thread.start()
@@ -465,12 +468,14 @@ class MCPClient:
             try:
                 fut = asyncio.run_coroutine_threadsafe(self.close(), loop)
                 fut.result(timeout=5.0)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("core.mcp.client:468", _nikki_exc)
             try:
                 loop.call_soon_threadsafe(loop.stop)
-            except Exception:
-                pass
+            except Exception as _nikki_exc:
+                from nikki.core.app_log import report_error as _nikki_report_error
+                _nikki_report_error("core.mcp.client:472", _nikki_exc)
             thread.join(timeout=2.0)
         self._bg_loop = None
         self._bg_thread = None

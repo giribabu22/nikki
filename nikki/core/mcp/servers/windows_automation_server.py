@@ -49,6 +49,8 @@ def get_wifi_details() -> str:
             f"(State: {state}, Protocol: {radio})."
         )
     except Exception as e:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.windows_automation_server:51", e)
         return f"Error querying WiFi details: {str(e)}"
 
 
@@ -71,6 +73,8 @@ def ping_host(host: str, count: int = 4) -> str:
             return f"Ping results for {host}:\n" + "\n".join(summary)
         return f"Ping response for {host}:\n" + "\n".join(lines[-4:])
     except Exception as e:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.windows_automation_server:73", e)
         return f"Error pinging {host}: {str(e)}"
 
 
@@ -88,6 +92,8 @@ def flush_dns_cache() -> str:
             return "Successfully flushed the Windows DNS Resolver Cache."
         return f"Failed to flush DNS cache:\n{proc.stdout}"
     except Exception as e:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.windows_automation_server:90", e)
         return f"Error flushing DNS cache: {str(e)}"
 
 
@@ -135,8 +141,9 @@ def _is_sensitive_path(candidate: Path) -> bool:
             prot_resolved = protected_root.resolve()
             if candidate == prot_resolved or prot_resolved in candidate.parents:
                 return True
-    except Exception:
-        pass
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.windows_automation_server:138", _nikki_exc)
     return False
 
 
@@ -149,8 +156,9 @@ def _resolve_safe_dir(directory: str) -> Path | None:
         try:
             if p == root or root in p.parents:
                 return p
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("core.mcp.servers.windows_automation_server:152", _nikki_exc)
     return None
 
 
@@ -177,8 +185,9 @@ def _resolve_safe_file(file_path: str) -> Path | None:
             root_resolved = root.resolve()
             if candidate == root_resolved or root_resolved in candidate.parents:
                 return candidate
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("core.mcp.servers.windows_automation_server:180", _nikki_exc)
     return None
 
 
@@ -198,6 +207,8 @@ def read_file(file_path: str, max_chars: int = 6000) -> str:
             header += f" [showing first {limit} chars]"
         return f"{header}\n{snippet}"
     except Exception as e:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.windows_automation_server:200", e)
         return f"Error reading file '{target.name}': {str(e)}"
 
 
@@ -224,6 +235,8 @@ def search_files(pattern: str, directory: str = "Documents", max_results: int = 
         header = f"Found {len(matches)} files matching '{pattern}' in {target_dir.name}:\n"
         return header + "\n".join(f"- {m}" for m in matches)
     except Exception as e:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.windows_automation_server:226", e)
         return f"Error searching files: {str(e)}"
 
 
@@ -256,6 +269,8 @@ def create_folder_backup(source_dir: str, backup_name: str = "") -> str:
         size_mb = archive_path.stat().st_size / (1024 * 1024)
         return f"Backup created successfully: {archive_path.name} ({size_mb:.2f} MB) in Documents/Backups."
     except Exception as e:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.windows_automation_server:258", e)
         return f"Error creating backup: {str(e)}"
 
 
@@ -298,14 +313,19 @@ def organize_downloads(dry_run: bool = True) -> str:
             + "\n\nTo perform the moves, confirm execution."
         )
 
+    from nikki.agent import files as agent_files
+
     moved_count = 0
     for src, dst in planned_moves:
         try:
             dst.parent.mkdir(parents=True, exist_ok=True)
             if not dst.exists():
                 shutil.move(str(src), str(dst))
+                agent_files._record_undo("move", source=str(src), destination=str(dst))
                 moved_count += 1
-        except Exception:
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("core.mcp.servers.windows_automation_server:308", _nikki_exc)
             continue
 
     return f"Successfully organized {moved_count} files in Downloads."
@@ -342,6 +362,8 @@ def detailed_system_summary() -> str:
             f"- Battery: {battery_info}"
         )
     except Exception as e:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.windows_automation_server:344", e)
         return f"Error retrieving system health: {str(e)}"
 
 
@@ -421,6 +443,8 @@ def kill_process(pid: int, process_name: str = "") -> str:
     except psutil.AccessDenied:
         return f"Access denied when trying to terminate PID {pid}. Administrator rights may be required."
     except Exception as e:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.windows_automation_server:423", e)
         return f"Error terminating process: {str(e)}"
 
 
@@ -443,6 +467,8 @@ def set_display_brightness(level: int) -> str:
             return f"Display brightness set to {level}%."
         return "Could not adjust brightness (may be an external monitor or unsupported driver)."
     except Exception as e:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("core.mcp.servers.windows_automation_server:445", e)
         return f"Error setting brightness: {str(e)}"
 
 

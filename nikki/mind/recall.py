@@ -106,7 +106,9 @@ def _candidates(state, query, now, stores, limit):
             db, query, stopwords=_stopwords(), tables=tables, now=now, history=memory is not None,
             limit=max(memory_fts.DEFAULT_LIMIT, limit),
         )
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("mind.recall:109", _nikki_exc)
         return None
 
 
@@ -206,7 +208,9 @@ def _load_sqlite_vector_map(db, model: str, dim: int) -> dict[tuple[str, str], n
             "WHERE mv.model = ? AND mv.dim = ? AND m.superseded_by IS NULL AND m.subject = 'user'",
             (model, dim),
         )
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("mind.recall:209", _nikki_exc)
         return {}
     out: dict[tuple[str, str], np.ndarray] = {}
     for row in rows:
@@ -234,7 +238,9 @@ def upsert_vector(db, memory_id: str, text: str, ts: float | None = None) -> boo
                 (memory_id, _vector_model_name(), int(vec.size), vec.tobytes(), now),
             )
         return True
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("mind.recall:237", _nikki_exc)
         return False
 
 
@@ -339,8 +345,9 @@ def _scan_memory(state, now, historical):
                 (now,),
             ):
                 items.append(_fact_item(row))
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("mind.recall:342", _nikki_exc)
 
     episodic = getattr(state, "episodic_memory", None)
     if episodic is not None:
@@ -363,8 +370,9 @@ def _scan_memory(state, now, historical):
                         float(row.get("importance") if row.get("importance") is not None else 0.4),
                     )
                 )
-        except Exception:
-            pass
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("mind.recall:366", _nikki_exc)
 
     return items
 
@@ -426,7 +434,9 @@ def _reminder_items(state, now: float) -> list[tuple[Recollection, float]]:
         return []
     try:
         rows = reminders.list_active() if hasattr(reminders, "list_active") else reminders.pending()
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("mind.recall:429", _nikki_exc)
         return []
     out = []
     for r in rows or []:
@@ -541,7 +551,9 @@ def _open_work(store, now: float) -> tuple[str, ...]:
         from nikki.mind import work_state
 
         items = [w for w in work_state.candidates(store, limit=10) if now - w.last_activity < TASK_STALE_S]
-    except Exception:
+    except Exception as _nikki_exc:
+        from nikki.core.app_log import report_error as _nikki_report_error
+        _nikki_report_error("mind.recall:544", _nikki_exc)
         return ()
     if not items:
         return ()

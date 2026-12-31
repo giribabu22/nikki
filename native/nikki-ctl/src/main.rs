@@ -92,6 +92,82 @@ impl Drop for CancelGuard {
     }
 }
 
+const LOCK_WAIT_MS: u64 = 5_000;
+
+fn now_epoch_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis().min(u64::MAX as u128) as u64)
+        .unwrap_or(0)
+}
+
+struct InFlightGuard {
+    state: Arc<SidecarState>,
+}
+
+impl InFlightGuard {
+    fn enter(state: Arc<SidecarState>, op_name: &str) -> Self {
+        state
+            .in_flight_started_ms
+            .store(now_epoch_ms(), Ordering::Release);
+        *state.in_flight_op.lock().unwrap_or_else(|e| e.into_inner()) = op_name.to_string();
+        Self { state }
+    }
+}
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        self.state.in_flight_started_ms.store(0, Ordering::Release);
+        self.state
+            .in_flight_op
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+    }
+}
+
+fn operation_name(op: &Operation) -> &'static str {
+    match op {
+        Operation::Ping => "ping",
+        Operation::Observe { .. } => "observe",
+        Operation::ObserveAndCapture { .. } => "observe_and_capture",
+        Operation::ListWindows { .. } => "list_windows",
+        Operation::QueryControls { .. } => "query_controls",
+        Operation::QueryFocused => "query_focused",
+        Operation::ElementFromPoint { .. } => "element_from_point",
+        Operation::ListBrowserTabs { .. } => "list_browser_tabs",
+        Operation::ActivateBrowserTab { .. } => "activate_browser_tab",
+        Operation::VerifyTarget { .. } => "verify_target",
+        Operation::InvokeControl { .. } => "invoke_control",
+        Operation::SetValue { .. } => "set_value",
+        Operation::Toggle { .. } => "toggle",
+        Operation::Select { .. } => "select",
+        Operation::Expand { .. } => "expand",
+        Operation::Focus { .. } => "focus",
+        Operation::Scroll { .. } => "scroll",
+        Operation::CvWaitTransition { .. } => "cv_wait_transition",
+        Operation::NativeAction(_) => "native_action",
+        Operation::Watched(_) => "watched_native_action",
+        Operation::Scene(_) => "scene",
+        Operation::FindControl(_) => "find_control",
+        Operation::Act(_) => "act",
+        Operation::Pointer { .. } => "pointer",
+        Operation::FindBrowser { .. } => "find_browser",
+        Operation::ReadPage { .. } => "read_page",
+        Operation::PageInput { .. } => "page_input",
+        Operation::GridInfo { .. } => "grid_info",
+        Operation::GridCell { .. } => "grid_cell",
+        Operation::WindowPatternState { .. } => "window_pattern_state",
+        Operation::WindowPatternAction { .. } => "window_pattern_action",
+        Operation::ReadTextSelection { .. } => "read_text_selection",
+        Operation::ClipboardFormats => "clipboard_formats",
+        Operation::ClipboardReadFiles { .. } => "clipboard_read_files",
+        Operation::ClipboardWriteFiles { .. } => "clipboard_write_files",
+        Operation::StopReleaseInputs => "stop_release_inputs",
+        Operation::Shutdown => "shutdown",
+    }
+}
+
 struct SidecarState {
     uia: UiaEngine,
     tabs: TabDiscoveryEngine,
@@ -102,6 +178,8 @@ struct SidecarState {
     stdout_lock: Mutex<()>,
     operation_lock: Arc<tokio::sync::Mutex<()>>,
     last_observed_window: Mutex<Option<(isize, Option<u32>)>>,
+    in_flight_started_ms: AtomicU64,
+    in_flight_op: Mutex<String>,
 }
 
 impl SidecarState {
@@ -371,6 +449,7 @@ fn map_op_error(id: String, msg: String) -> ResponseEnvelope {
         ("capture_failed:", "capture_failed"),
         ("invalid_args:", "invalid_args"),
         ("not_supported:", "not_supported"),
+        ("busy:", "busy"),
         ("response_too_large:", "response_too_large"),
     ];
     if let Some(reason) = msg.strip_prefix("blocked_window:") {
@@ -815,16 +894,9 @@ async fn execute_uia_op(
     let timeout = Duration::from_millis(effective_timeout_ms);
 
     let fut = async {
-        // Serialize observation and mutation because UIA element IDs share a cache.
-        let operation_guard = state.operation_lock.clone().lock_owned().await;
-        if state.cancel_gen.load(Ordering::Acquire) != start_gen || state.shutting_down.load(Ordering::Acquire) {
-            return Err(anyhow::anyhow!("cancelled:Operation cancelled before execution."));
-        }
-        let watched = matches!(req.op, Operation::Watched(_));
+        // Read-only metadata ops do not touch the shared UIA element cache and
+        // stay responsive even while another operation is blocked on a frozen app.
         match req.op {
-            Operation::Scene(request) => act::scene(&state, request).await,
-            Operation::FindControl(request) => act::find_control(&state, request).await,
-            Operation::Act(request) => act::act(&state, request, start_gen, operation_guard).await,
             Operation::ListWindows { limit } => {
                 let wins = state.uia.list_windows().await?;
                 let mut items: Vec<SafeWindow> = Vec::new();
@@ -838,10 +910,59 @@ async fn execute_uia_op(
                         break;
                     }
                 }
-                Ok::<Value, anyhow::Error>(json!({
+                return Ok::<Value, anyhow::Error>(json!({
                     "count": items.len(),
                     "windows": items,
-                }))
+                }));
+            }
+            Operation::ClipboardFormats => {
+                let summary = tokio::task::spawn_blocking(nikki_desktop::clipboard_format_summary)
+                    .await
+                    .map_err(|e| anyhow::anyhow!("uia_error:clipboard format task failed: {e}"))?
+                    .map_err(|e| anyhow::anyhow!("{e}"))?;
+                return Ok::<Value, anyhow::Error>(serde_json::to_value(summary)?);
+            }
+            _ => {}
+        }
+
+        // Serialize observation and mutation because UIA element IDs share a cache.
+        let lock_wait_ms = LOCK_WAIT_MS.min(effective_timeout_ms);
+        let operation_guard = match tokio::time::timeout(
+            Duration::from_millis(lock_wait_ms),
+            state.operation_lock.clone().lock_owned(),
+        )
+        .await
+        {
+            Ok(guard) => guard,
+            Err(_) => {
+                let held_op = state
+                    .in_flight_op
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                let started = state.in_flight_started_ms.load(Ordering::Acquire);
+                let elapsed = if started > 0 {
+                    now_epoch_ms().saturating_sub(started)
+                } else {
+                    0
+                };
+                let label = if held_op.is_empty() { "unknown" } else { held_op.as_str() };
+                return Err(anyhow::anyhow!(
+                    "busy:Sidecar is busy with '{label}' ({elapsed}ms); retry or restart sidecar."
+                ));
+            }
+        };
+        let _in_flight = InFlightGuard::enter(Arc::clone(&state), operation_name(&req.op));
+        if state.cancel_gen.load(Ordering::Acquire) != start_gen || state.shutting_down.load(Ordering::Acquire) {
+            return Err(anyhow::anyhow!("cancelled:Operation cancelled before execution."));
+        }
+        let watched = matches!(req.op, Operation::Watched(_));
+        match req.op {
+            Operation::Scene(request) => act::scene(&state, request).await,
+            Operation::FindControl(request) => act::find_control(&state, request).await,
+            Operation::Act(request) => act::act(&state, request, start_gen, operation_guard).await,
+            Operation::ListWindows { .. } | Operation::ClipboardFormats => {
+                unreachable!("read-only metadata ops handled off operation_lock")
             }
             Operation::Observe { hwnd, max_nodes } => {
                 state.set_last_observed_window(None);
@@ -1274,6 +1395,61 @@ async fn execute_uia_op(
                     Some(&format!("Scrolled element {direction} via UIA ScrollPattern.")),
                     "UIA ScrollPattern is unavailable on this element.",
                 )
+            }
+            Operation::GridInfo { element_id } => {
+                verify_observed_window(&state).await?;
+                let info = state.uia.grid_info(&element_id).await?;
+                Ok(serde_json::to_value(info)?)
+            }
+            Operation::GridCell { element_id, row, column } => {
+                verify_observed_window(&state).await?;
+                let cell = state.uia.grid_cell(&element_id, row, column).await?;
+                Ok(serde_json::to_value(cell)?)
+            }
+            Operation::WindowPatternState { element_id } => {
+                verify_observed_window(&state).await?;
+                let win_state = state.uia.window_state(&element_id).await?;
+                Ok(serde_json::to_value(win_state)?)
+            }
+            Operation::WindowPatternAction { element_id, action } => {
+                verify_observed_window(&state).await?;
+                let res = state.uia.window_action(&element_id, action).await?;
+                Ok(json!({
+                    "used_pattern": res.used_pattern,
+                    "message": sanitize_invoke_message(&res.message),
+                    "center": res.center.map(|(x, y)| [x, y]),
+                }))
+            }
+            Operation::ReadTextSelection { element_id, max_chars } => {
+                verify_observed_window(&state).await?;
+                let snap = state.uia.read_text_selection(&element_id, max_chars).await?;
+                Ok(serde_json::to_value(snap)?)
+            }
+            Operation::ClipboardReadFiles { max_files } => {
+                if let Some(owner) = nikki_desktop::clipboard_owner_root_hwnd() {
+                    resolve_clipboard_owner_window(&state, owner).await?;
+                }
+                let paths = tokio::task::spawn_blocking(move || {
+                    nikki_desktop::clipboard_read_files(max_files)
+                })
+                .await
+                .map_err(|e| anyhow::anyhow!("uia_error:clipboard read_files task failed: {e}"))?
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+                Ok(json!({
+                    "count": paths.len(),
+                    "paths": paths,
+                }))
+            }
+            Operation::ClipboardWriteFiles { paths } => {
+                let _ = resolve_target_window(&state, 0).await?;
+                let count = paths.len();
+                tokio::task::spawn_blocking(move || nikki_desktop::clipboard_write_files(&paths))
+                    .await
+                    .map_err(|e| anyhow::anyhow!("uia_error:clipboard write_files task failed: {e}"))?
+                    .map_err(|e| anyhow::anyhow!("{e}"))?;
+                Ok(json!({
+                    "written": count,
+                }))
             }
             Operation::CvWaitTransition {
                 timeout_ms,
@@ -1834,6 +2010,8 @@ fn main() -> Result<()> {
         stdout_lock: Mutex::new(()),
         operation_lock: Arc::new(tokio::sync::Mutex::new(())),
         last_observed_window: Mutex::new(None),
+        in_flight_started_ms: AtomicU64::new(0),
+        in_flight_op: Mutex::new(String::new()),
     });
 
     let stdin = io::stdin();
@@ -1883,15 +2061,41 @@ fn main() -> Result<()> {
         match req.op {
             Operation::Ping => {
                 let (held_keys, held_buttons) = held_inputs_count();
+                let in_flight_op = state
+                    .in_flight_op
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                let started_ms = state.in_flight_started_ms.load(Ordering::Acquire);
+                let in_flight_ms = if started_ms > 0 {
+                    now_epoch_ms().saturating_sub(started_ms)
+                } else {
+                    0
+                };
                 state.write_response(&ResponseEnvelope::ok(
                     req.id,
                     json!({
                         "pong": true,
                         "version": env!("CARGO_PKG_VERSION"),
                         "protocol_version": PROTOCOL_VERSION,
-                        "features": ["scene", "find_control", "act", "evidence", "observe_and_capture"],
+                        "features": [
+                            "scene",
+                            "find_control",
+                            "act",
+                            "evidence",
+                            "observe_and_capture",
+                            "blank_frame_fallback",
+                            "lock_watchdog",
+                            "ime_helper",
+                            "clipboard_formats",
+                            "grid_table",
+                            "window_pattern",
+                            "text_selection",
+                        ],
                         "held_keys": held_keys,
                         "held_buttons": held_buttons,
+                        "in_flight_op": in_flight_op,
+                        "in_flight_ms": in_flight_ms,
                     }),
                 ));
             }
@@ -2044,6 +2248,40 @@ mod tests {
 
         let r11 = map_op_error("11".into(), "pattern_unavailable:ValuePattern missing".into());
         assert_eq!(r11.error.unwrap().code, "pattern_unavailable");
+
+        let r12 = map_op_error("12".into(), "busy:sidecar busy".into());
+        assert_eq!(r12.error.unwrap().code, "busy");
+    }
+
+    #[test]
+    fn parses_phase5d_protocol_ops_and_rejects_bad_args() {
+        assert!(matches!(
+            parse_request_line(r#"{"id":"1","op":"grid_info","args":{"element_id":"e1"}}"#).unwrap().op,
+            Operation::GridInfo { .. }
+        ));
+        assert!(matches!(
+            parse_request_line(r#"{"id":"2","op":"grid_cell","args":{"element_id":"e1","row":1,"column":2}}"#).unwrap().op,
+            Operation::GridCell { row: 1, column: 2, .. }
+        ));
+        assert!(parse_request_line(r#"{"id":"3","op":"grid_cell","args":{"element_id":"e1","row":999,"column":0}}"#).is_err());
+        assert!(matches!(
+            parse_request_line(r#"{"id":"4","op":"window_pattern_action","args":{"element_id":"w1","action":"resize","width":640,"height":480}}"#).unwrap().op,
+            Operation::WindowPatternAction { .. }
+        ));
+        assert!(parse_request_line(r#"{"id":"5","op":"window_pattern_action","args":{"element_id":"w1","action":"resize","width":0,"height":480}}"#).is_err());
+        assert!(matches!(
+            parse_request_line(r#"{"id":"6","op":"read_text_selection","args":{"element_id":"t1","max_chars":200}}"#).unwrap().op,
+            Operation::ReadTextSelection { max_chars: 200, .. }
+        ));
+        assert!(matches!(
+            parse_request_line(r#"{"id":"7","op":"clipboard_formats","args":{}}"#).unwrap().op,
+            Operation::ClipboardFormats
+        ));
+        assert!(parse_request_line(r#"{"id":"8","op":"clipboard_write_files","args":{"paths":["C:\\Users\\me\\bad.exe"]}}"#).is_err());
+        assert!(matches!(
+            parse_request_line(r#"{"id":"9","op":"clipboard_write_files","args":{"paths":["C:\\Users\\me\\report.xlsx"]}}"#).unwrap().op,
+            Operation::ClipboardWriteFiles { .. }
+        ));
     }
 
     #[test]

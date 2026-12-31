@@ -17,15 +17,20 @@ pub use apps::{
     match_app_query, normalize_app_name, AppCatalog, AppSource, InstalledApp,
 };
 pub use clipboard::{
-    clipboard_owner_root_hwnd, clipboard_read, clipboard_sequence_number, clipboard_write_text,
-    decode_utf16_clipboard_slice, encode_utf16_nul_terminated, validate_clipboard_write_text,
-    ClipboardContent, DEFAULT_MAX_CLIPBOARD_CHARS, HARD_MAX_CLIPBOARD_CHARS,
+    clipboard_format_summary, clipboard_owner_root_hwnd, clipboard_read,
+    clipboard_read_files, clipboard_read_image_dib, clipboard_sequence_number,
+    clipboard_write_files, clipboard_write_image_dib, clipboard_write_text,
+    decode_utf16_clipboard_slice, encode_hdrop_utf16_buffer, encode_utf16_nul_terminated,
+    parse_hdrop_utf16_slice, validate_clipboard_file_paths, validate_clipboard_write_text,
+    validate_dib_image_bytes, ClipboardContent, ClipboardFormatSummary,
+    DEFAULT_MAX_CLIPBOARD_CHARS, HARD_MAX_CLIPBOARD_CHARS, MAX_CLIPBOARD_FILES,
+    MAX_CLIPBOARD_IMAGE_BYTES,
 };
 pub use error::DesktopError;
 pub use input::{
-    encode_unicode_text_events, release_raw_button, release_raw_inputs, release_raw_key,
-    send_mouse_button_with_tracker, send_vk_with_tracker, type_unicode_text, UnicodeKeyEvent,
-    VK_RETURN, VK_TAB,
+    encode_unicode_text_events, needs_ime_paste, release_raw_button, release_raw_inputs,
+    release_raw_key, send_mouse_button_with_tracker, send_vk_with_tracker, type_unicode_text,
+    UnicodeKeyEvent, VK_RETURN, VK_TAB,
 };
 pub use tracker::{
     emergency_release_all_inputs, global_tracker, held_inputs_count, is_extended_vk,

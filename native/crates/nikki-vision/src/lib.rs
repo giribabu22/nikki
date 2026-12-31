@@ -16,7 +16,7 @@ pub use fast::{
 };
 pub use luma::{
     CV_H, CV_W, FrameDelta, LumaFrame, TILE_COLS, TILE_ROWS, TOTAL_TILES, bgra_to_cv_luma,
-    compute_edges,
+    compute_edges, is_blank_or_black_bgra,
 };
 pub use transition::{CvTransitionReport, TransitionDetector};
 

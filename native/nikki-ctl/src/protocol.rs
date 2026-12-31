@@ -202,6 +202,11 @@ pub enum Operation {
         name_hint: Option<String>,
         limit: usize,
     },
+    ReadText {
+        hwnd: isize,
+        control_name: Option<String>,
+        max_chars: usize,
+    },
     QueryFocused,
     ElementFromPoint {
         x: i32,
@@ -1314,6 +1319,37 @@ pub fn parse_request_line(line: &str) -> Result<ValidRequest, ProtocolError> {
                 limit,
             }
         }
+        "read_text" => {
+            reject_unknown_keys(args, &["hwnd", "control_name", "max_chars"], "read_text", &id)?;
+            let hwnd = parse_hwnd(args, &id)?;
+            let control_name = match args.get("control_name") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(s)) => {
+                    let trimmed = s.trim();
+                    if trimmed.chars().count() > 120 || trimmed.chars().any(char::is_control) {
+                        return Err(ProtocolError {
+                            id: Some(id),
+                            code: "invalid_args",
+                            message: "control_name must be <= 120 printable characters.".to_string(),
+                        });
+                    }
+                    (!trimmed.is_empty()).then(|| trimmed.to_string())
+                }
+                Some(_) => {
+                    return Err(ProtocolError {
+                        id: Some(id),
+                        code: "invalid_args",
+                        message: "control_name must be a string or null.".to_string(),
+                    });
+                }
+            };
+            let max_chars = parse_u64_bounded(args, "max_chars", 4_096, 1, 16_384, &id)? as usize;
+            Operation::ReadText {
+                hwnd,
+                control_name,
+                max_chars,
+            }
+        }
         "query_focused" => {
             reject_unknown_keys(args, &[], "query_focused", &id)?;
             Operation::QueryFocused
@@ -2107,6 +2143,43 @@ mod tests {
             )
             .unwrap_err()
             .code,
+            "invalid_args"
+        );
+    }
+
+    #[test]
+    fn parses_and_validates_read_text() {
+        let rt = parse_request_line(r#"{"id":"r1","op":"read_text","args":{"hwnd":12}}"#).unwrap();
+        assert_eq!(
+            rt.op,
+            Operation::ReadText {
+                hwnd: 12,
+                control_name: None,
+                max_chars: 4_096,
+            }
+        );
+        let rt2 = parse_request_line(
+            r#"{"id":"r2","op":"read_text","args":{"hwnd":12,"control_name":"File name:","max_chars":512}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            rt2.op,
+            Operation::ReadText {
+                hwnd: 12,
+                control_name: Some("File name:".to_string()),
+                max_chars: 512,
+            }
+        );
+        assert_eq!(
+            parse_request_line(r#"{"id":"r3","op":"read_text","args":{"hwnd":12,"max_chars":0}}"#)
+                .unwrap_err()
+                .code,
+            "invalid_args"
+        );
+        assert_eq!(
+            parse_request_line(r#"{"id":"r4","op":"read_text","args":{"hwnd":12,"control_name":"bad\nname"}}"#)
+                .unwrap_err()
+                .code,
             "invalid_args"
         );
     }

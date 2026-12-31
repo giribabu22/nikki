@@ -2,7 +2,7 @@
 //! `COINIT_MULTITHREADED` COM worker thread.
 
 use crate::types::{
-    DEFAULT_OP_TIMEOUT_MS, MODAL_SAFE_INVOKE_TIMEOUT_MS, PointHit, Rect, ScrollDirection, SetValueOps,
+    DEFAULT_OP_TIMEOUT_MS, MODAL_SAFE_INVOKE_TIMEOUT_MS, PointHit, ReadTextResult, Rect, ScrollDirection, SetValueOps,
     TargetVerification, UiAction, UiLayer, UiNode, UiSnapshot, UiaActionResult, UiaError,
     WindowInfo, execute_set_value, is_default_secret_token, normalize_role_tag,
     run_with_invoke_timeout, verify_live_target,
@@ -26,7 +26,8 @@ use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationCondition,
     IUIAutomationElement, IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
     IUIAutomationLegacyIAccessiblePattern, IUIAutomationScrollPattern,
-    IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern,
+    IUIAutomationSelectionItemPattern, IUIAutomationTextPattern, IUIAutomationTogglePattern,
+    IUIAutomationValuePattern,
     ScrollAmount_LargeDecrement, ScrollAmount_LargeIncrement, ScrollAmount_NoAmount,
     TreeScope_Descendants, TreeScope_Element, UIA_AutomationIdPropertyId,
     UIA_DataGridControlTypeId, UIA_DataItemControlTypeId, UIA_HeaderControlTypeId,
@@ -47,7 +48,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_NamePropertyId, UIA_PaneControlTypeId, UIA_RadioButtonControlTypeId,
     UIA_RuntimeIdPropertyId, UIA_ScrollBarControlTypeId, UIA_ScrollPatternId, UIA_SelectionItemIsSelectedPropertyId,
     UIA_SelectionItemPatternId, UIA_SliderControlTypeId, UIA_TabControlTypeId,
-    UIA_TabItemControlTypeId, UIA_TableControlTypeId, UIA_TextControlTypeId,
+    UIA_TabItemControlTypeId, UIA_TableControlTypeId, UIA_TextControlTypeId, UIA_TextPatternId,
     UIA_TogglePatternId, UIA_ToggleToggleStatePropertyId, UIA_ToolBarControlTypeId,
     UIA_TreeControlTypeId, UIA_TreeItemControlTypeId, UIA_ValuePatternId, UIA_ValueValuePropertyId,
     UIA_WindowControlTypeId,
@@ -672,6 +673,127 @@ impl WorkerState {
             }
         }
         Ok(false)
+    }
+
+    fn handle_read_text(
+        &self,
+        hwnd_raw: isize,
+        control_name: Option<&str>,
+        max_chars: usize,
+    ) -> Result<Option<ReadTextResult>, UiaError> {
+        if hwnd_raw == 0 || !is_valid_hwnd(hwnd_raw) {
+            return Ok(None);
+        }
+        let info = window_info_from_hwnd(hwnd_raw, false);
+        let uia_hwnd = unwrap_uwp_core_window(hwnd_raw, &info);
+        let root_elem = unsafe {
+            self.automation
+                .ElementFromHandle(to_hwnd(uia_hwnd))
+        }
+        .map_err(|e| UiaError::Com(format!("ElementFromHandle failed: {e}")))?;
+
+        let roles = vec!["doc".to_string(), "text".to_string(), "edit".to_string()];
+        let condition = build_role_condition(&self.automation, &roles)?;
+        let arr = unsafe {
+            root_elem.FindAllBuildCache(TreeScope_Descendants, &condition, &self.cache_request)
+        }
+        .map_err(|e| UiaError::Com(format!("FindAllBuildCache(read_text) failed: {e}")))?;
+        let len = unsafe { arr.Length() }.unwrap_or(0).max(0) as usize;
+        let cap = max_chars.clamp(1, 16_384);
+        let wanted = control_name.map(str::trim).filter(|s| !s.is_empty());
+
+        let read_elem = |elem: &IUIAutomationElement, prefer_value: bool| -> Option<(String, &'static str, bool)> {
+            let try_text = || -> Option<(String, &'static str, bool)> {
+                let pat = unsafe {
+                    elem.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+                }
+                .ok()?;
+                let range = unsafe { pat.DocumentRange() }.ok()?;
+                let raw = unsafe { range.GetText((cap + 1).min(i32::MAX as usize) as i32) }
+                    .ok()?
+                    .to_string();
+                let mut chars = raw.chars();
+                let taken: String = chars.by_ref().take(cap).collect();
+                let truncated = chars.next().is_some();
+                Some((taken, "text_pattern", truncated))
+            };
+            let try_value = || -> Option<(String, &'static str, bool)> {
+                let pat = unsafe {
+                    elem.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                }
+                .ok()?;
+                let raw = unsafe { pat.CurrentValue() }.ok()?.to_string();
+                let mut chars = raw.chars();
+                let taken: String = chars.by_ref().take(cap).collect();
+                let truncated = chars.next().is_some();
+                Some((taken, "value_pattern", truncated))
+            };
+            if prefer_value {
+                try_value().or_else(try_text)
+            } else {
+                try_text().or_else(try_value)
+            }
+        };
+
+        if let Some(target_name) = wanted {
+            let mut matches: Vec<(IUIAutomationElement, bool)> = Vec::new();
+            for idx in 0..len.min(512) {
+                let Ok(elem) = (unsafe { arr.GetElement(idx as i32) }) else {
+                    continue;
+                };
+                let raw_name = unsafe { elem.CachedName() }.map(|b| b.to_string()).unwrap_or_default();
+                if raw_name.trim() != target_name {
+                    continue;
+                }
+                let raw_aid = unsafe { elem.CachedAutomationId() }.map(|b| b.to_string()).unwrap_or_default();
+                let is_pw = unsafe { elem.CachedIsPassword() }.map(|b| b.as_bool()).unwrap_or(false);
+                let is_protected = is_pw || is_default_secret_token(&raw_name) || is_default_secret_token(&raw_aid);
+                matches.push((elem, is_protected));
+            }
+            if matches.len() != 1 {
+                return Ok(None);
+            }
+            let (elem, is_protected) = &matches[0];
+            if *is_protected {
+                return Err(UiaError::ProtectedField);
+            }
+            let (val, source, truncated) = read_elem(elem, true).unwrap_or((String::new(), "none", false));
+            return Ok(Some(ReadTextResult {
+                text: val.clone(),
+                value: val,
+                truncated,
+                source: source.to_string(),
+            }));
+        }
+
+        // Window-wide read (e.g. terminal output check): never reads password/secret fields.
+        for idx in 0..len.min(256) {
+            let Ok(elem) = (unsafe { arr.GetElement(idx as i32) }) else {
+                continue;
+            };
+            let is_pw = unsafe { elem.CachedIsPassword() }.map(|b| b.as_bool()).unwrap_or(false);
+            let raw_name = unsafe { elem.CachedName() }.map(|b| b.to_string()).unwrap_or_default();
+            let raw_aid = unsafe { elem.CachedAutomationId() }.map(|b| b.to_string()).unwrap_or_default();
+            if is_pw || is_default_secret_token(&raw_name) || is_default_secret_token(&raw_aid) {
+                continue;
+            }
+            if let Some((text, source, truncated)) = read_elem(&elem, false)
+                && !text.is_empty()
+            {
+                return Ok(Some(ReadTextResult {
+                    value: text.clone(),
+                    text,
+                    truncated,
+                    source: source.to_string(),
+                }));
+            }
+        }
+        Ok(Some(ReadTextResult {
+            text: String::new(),
+            value: String::new(),
+            truncated: false,
+            source: "empty".to_string(),
+        }))
     }
 
     fn handle_query_focused(&mut self) -> Result<Option<UiNode>, UiaError> {
@@ -1823,6 +1945,12 @@ enum UiaCommand {
         limit: usize,
         reply: oneshot::Sender<Result<Vec<UiNode>, UiaError>>,
     },
+    ReadText {
+        hwnd: isize,
+        control_name: Option<String>,
+        max_chars: usize,
+        reply: oneshot::Sender<Result<Option<ReadTextResult>, UiaError>>,
+    },
     QueryFocused {
         reply: oneshot::Sender<Result<Option<UiNode>, UiaError>>,
     },
@@ -1913,6 +2041,14 @@ fn dispatch_command(state: &mut WorkerState, cmd: UiaCommand) {
                 name_hint.as_deref(),
                 limit,
             ));
+        }
+        UiaCommand::ReadText {
+            hwnd,
+            control_name,
+            max_chars,
+            reply,
+        } => {
+            let _ = reply.send(state.handle_read_text(hwnd, control_name.as_deref(), max_chars));
         }
         UiaCommand::QueryFocused { reply } => {
             let _ = reply.send(state.handle_query_focused());
@@ -2135,6 +2271,21 @@ impl UiaEngine {
 
     pub async fn read_page(&self, hwnd: isize, max_nodes: usize) -> Result<Option<crate::types::PageSnapshot>, UiaError> {
         self.call(|reply| UiaCommand::ReadPage { hwnd, max_nodes, reply }).await
+    }
+
+    pub async fn read_text(
+        &self,
+        hwnd: isize,
+        control_name: Option<String>,
+        max_chars: usize,
+    ) -> Result<Option<ReadTextResult>, UiaError> {
+        self.call(|reply| UiaCommand::ReadText {
+            hwnd,
+            control_name,
+            max_chars,
+            reply,
+        })
+        .await
     }
 
     pub async fn query_focused(&self) -> Result<Option<UiNode>, UiaError> {

@@ -4,9 +4,32 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::str::FromStr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 use thiserror::Error;
+
+/// Maximum concurrent detached UIA invoke threads allowed when target apps hang on modals.
+pub const MAX_INFLIGHT_INVOKE_THREADS: usize = 8;
+
+static INFLIGHT_INVOKE_THREADS: AtomicUsize = AtomicUsize::new(0);
+
+impl InvokeThreadSlot {
+    fn try_acquire_on(counter: &'static AtomicUsize, limit: usize) -> Option<Self> {
+        counter
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < limit).then_some(n + 1))
+            .ok()
+            .map(|_| Self(counter))
+    }
+}
+
+struct InvokeThreadSlot(&'static AtomicUsize);
+
+impl Drop for InvokeThreadSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 /// Default timeout for asynchronous `UiaEngine` requests.
 pub const DEFAULT_OP_TIMEOUT_MS: u64 = 2_500;
@@ -474,16 +497,43 @@ pub fn execute_set_value<T: SetValueOps>(ops: &T, value: &str) -> Result<UiaActi
     })
 }
 
+/// Result of a read-only `TextPattern` / `ValuePattern` read from a window or named control.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadTextResult {
+    pub text: String,
+    pub value: String,
+    pub truncated: bool,
+    pub source: String,
+}
+
 /// Runs a potentially blocking invoke operation on a dedicated thread with a
 /// bounded timeout so synchronous modal dialogs cannot stall the UIA worker.
 pub fn run_with_invoke_timeout<F>(timeout: Duration, f: F) -> Result<UiaActionResult, UiaError>
 where
     F: FnOnce() -> Result<UiaActionResult, UiaError> + Send + 'static,
 {
+    run_with_invoke_timeout_on(&INFLIGHT_INVOKE_THREADS, MAX_INFLIGHT_INVOKE_THREADS, timeout, f)
+}
+
+fn run_with_invoke_timeout_on<F>(
+    counter: &'static AtomicUsize,
+    limit: usize,
+    timeout: Duration,
+    f: F,
+) -> Result<UiaActionResult, UiaError>
+where
+    F: FnOnce() -> Result<UiaActionResult, UiaError> + Send + 'static,
+{
+    let slot = InvokeThreadSlot::try_acquire_on(counter, limit).ok_or_else(|| {
+        UiaError::Com(format!(
+            "Too many pending UIA invoke threads ({limit} active); wait for hung dialogs to close."
+        ))
+    })?;
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
         .name("nikki-uia-invoke".to_string())
         .spawn(move || {
+            let _slot = slot;
             let _ = tx.send(f());
         })
         .map_err(|err| UiaError::Com(format!("failed to spawn invoke thread: {err}")))?;
@@ -501,5 +551,38 @@ where
         Err(RecvTimeoutError::Disconnected) => Err(UiaError::Com(
             "invoke worker thread disconnected before replying".to_string(),
         )),
+    }
+}
+
+#[cfg(test)]
+mod invoke_slot_tests {
+    use super::*;
+
+    #[test]
+    fn invoke_thread_cap_rejects_when_saturated_and_releases_on_drop() {
+        static TEST_COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let mut held = Vec::new();
+        for _ in 0..MAX_INFLIGHT_INVOKE_THREADS {
+            held.push(InvokeThreadSlot::try_acquire_on(&TEST_COUNTER, MAX_INFLIGHT_INVOKE_THREADS).expect("slot"));
+        }
+        assert!(InvokeThreadSlot::try_acquire_on(&TEST_COUNTER, MAX_INFLIGHT_INVOKE_THREADS).is_none());
+        let err = run_with_invoke_timeout_on(&TEST_COUNTER, MAX_INFLIGHT_INVOKE_THREADS, Duration::from_millis(50), || {
+            Ok(UiaActionResult {
+                used_pattern: true,
+                message: "nope".to_string(),
+                center: None,
+            })
+        });
+        assert!(err.is_err());
+        held.clear();
+        let ok = run_with_invoke_timeout_on(&TEST_COUNTER, MAX_INFLIGHT_INVOKE_THREADS, Duration::from_millis(200), || {
+            Ok(UiaActionResult {
+                used_pattern: true,
+                message: "ok".to_string(),
+                center: None,
+            })
+        })
+        .expect("should run after slots drop");
+        assert_eq!(ok.message, "ok");
     }
 }

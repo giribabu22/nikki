@@ -207,6 +207,15 @@ def _terminal_text(win: Any) -> Optional[str]:
     if win is None:
         return None
     try:
+        from nikki.agent import drivers
+
+        if drivers.native_selected():
+            drv = drivers.get_driver()
+            hwnd = getattr(win, "hwnd", None)
+            if callable(getattr(drv, "read_text", None)) and hwnd:
+                res = drv.read_text(str(hwnd), max_chars=4096) or {}
+                return str(res.get("text") or "")
+            return None
         from nikki.automation import ui_automation
 
         if not ui_automation.available():

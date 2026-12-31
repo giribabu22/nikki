@@ -2619,7 +2619,7 @@ class Paint:
             if not all(ink_present(gray, segment(s, box)) for s in expected):
                 raise Pending("Could not confirm all batched strokes. Input will not be repeated.")
             self.confirmed.update(batch_lines)
-            done = len(self.confirmed) == len(self.lines)
+            done = self.confirmed.issuperset(self.lines)
             if done:
                 label = " ".join(filter(None, (self.goal.colour, self.goal.shape)))
                 step_msg = f"Added {label}" if self.mode == "add" else f"Drew {label}"
@@ -2632,7 +2632,7 @@ class Paint:
         if not all(ink_present(gray, segment(s, box)) for s in expected):
             raise Pending("Could not confirm the new stroke. Input will not be repeated.")
         self.confirmed.update(expected)
-        done = len(self.confirmed) == len(self.lines)
+        done = self.confirmed.issuperset(self.lines)
         if done:
             label = " ".join(filter(None, (self.goal.colour, self.goal.shape)))
             step_msg = f"Added {label}" if self.mode == "add" else f"Drew {label}"

@@ -344,11 +344,11 @@ enum TabCmd {
 
 #[derive(Clone)]
 pub struct TabDiscoveryEngine {
-    tx: mpsc::Sender<TabCmd>,
+    tx: Arc<std::sync::Mutex<mpsc::Sender<TabCmd>>>,
 }
 
 impl TabDiscoveryEngine {
-    pub fn start() -> Result<Self> {
+    fn spawn_worker() -> Result<mpsc::Sender<TabCmd>> {
         let (tx, rx) = mpsc::channel::<TabCmd>();
         let (ready_tx, ready_rx) = mpsc::channel::<Result<()>>();
 
@@ -375,7 +375,11 @@ impl TabDiscoveryEngine {
                                 class_name,
                                 reply,
                             } => {
-                                let _ = reply.send(backend.list(hwnd, &process_name, &class_name));
+                                let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                    backend.list(hwnd, &process_name, &class_name)
+                                }))
+                                .unwrap_or_else(|_| Err(anyhow!("tab_worker_panic:Tab listing panicked.")));
+                                let _ = reply.send(out);
                             }
                             TabCmd::Activate {
                                 hwnd,
@@ -387,15 +391,19 @@ impl TabDiscoveryEngine {
                                 exclude_pids,
                                 reply,
                             } => {
-                                let _ = reply.send(backend.activate(
-                                    hwnd,
-                                    expected_pid,
-                                    &process_name,
-                                    &class_name,
-                                    &queries,
-                                    &cancel_flag,
-                                    &exclude_pids,
-                                ));
+                                let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                    backend.activate(
+                                        hwnd,
+                                        expected_pid,
+                                        &process_name,
+                                        &class_name,
+                                        &queries,
+                                        &cancel_flag,
+                                        &exclude_pids,
+                                    )
+                                }))
+                                .unwrap_or_else(|_| Err(anyhow!("tab_worker_panic:Tab activation panicked.")));
+                                let _ = reply.send(out);
                             }
                         }
                     }
@@ -419,7 +427,28 @@ impl TabDiscoveryEngine {
         ready_rx
             .recv_timeout(Duration::from_millis(2500))
             .map_err(|_| anyhow!("Tab discovery worker failed or timed out during startup"))??;
-        Ok(Self { tx })
+        Ok(tx)
+    }
+
+    pub fn start() -> Result<Self> {
+        Ok(Self {
+            tx: Arc::new(std::sync::Mutex::new(Self::spawn_worker()?)),
+        })
+    }
+
+    fn send_with_restart(&self, cmd: TabCmd) -> Result<()> {
+        let mut guard = self.tx.lock().unwrap_or_else(|e| e.into_inner());
+        match guard.send(cmd) {
+            Ok(()) => Ok(()),
+            Err(mpsc::SendError(unsent)) => {
+                let fresh = Self::spawn_worker()?;
+                fresh
+                    .send(unsent)
+                    .map_err(|_| anyhow!("Tab discovery worker disconnected after restart"))?;
+                *guard = fresh;
+                Ok(())
+            }
+        }
     }
 
     pub async fn list_browser_tabs(
@@ -429,14 +458,12 @@ impl TabDiscoveryEngine {
         class_name: String,
     ) -> Result<Vec<BrowserTab>> {
         let (reply, rx) = oneshot::channel();
-        self.tx
-            .send(TabCmd::List {
-                hwnd,
-                process_name,
-                class_name,
-                reply,
-            })
-            .map_err(|_| anyhow!("Tab discovery worker disconnected"))?;
+        self.send_with_restart(TabCmd::List {
+            hwnd,
+            process_name,
+            class_name,
+            reply,
+        })?;
         match tokio::time::timeout(Duration::from_millis(2500), rx).await {
             Ok(Ok(res)) => res,
             Ok(Err(_)) => Err(anyhow!("Tab discovery cancelled")),
@@ -456,18 +483,16 @@ impl TabDiscoveryEngine {
         exclude_pids: HashSet<u32>,
     ) -> Result<Option<BrowserTab>> {
         let (reply, rx) = oneshot::channel();
-        self.tx
-            .send(TabCmd::Activate {
-                hwnd,
-                expected_pid,
-                process_name,
-                class_name,
-                queries,
-                cancel_flag,
-                exclude_pids,
-                reply,
-            })
-            .map_err(|_| anyhow!("Tab discovery worker disconnected"))?;
+        self.send_with_restart(TabCmd::Activate {
+            hwnd,
+            expected_pid,
+            process_name,
+            class_name,
+            queries,
+            cancel_flag,
+            exclude_pids,
+            reply,
+        })?;
         match tokio::time::timeout(Duration::from_millis(2500), rx).await {
             Ok(Ok(res)) => res,
             Ok(Err(_)) => Err(anyhow!("Tab activation cancelled")),
@@ -516,7 +541,7 @@ mod win {
         automation: IUIAutomation,
         cache_req: IUIAutomationCacheRequest,
         true_cond: IUIAutomationCondition,
-        woken_hwnds: HashSet<isize>,
+        woken_hwnds: HashSet<(isize, u32)>,
         _com: ComGuard,
     }
 
@@ -686,11 +711,15 @@ mod win {
             if h.0.is_null() || !unsafe { IsWindow(h) }.as_bool() {
                 return Err(anyhow!("target_not_found:window hwnd {hwnd} is invalid"));
             }
-            if self.woken_hwnds.insert(hwnd) {
+            let mut pid: u32 = 0;
+            unsafe {
+                let _ = windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(h, Some(&mut pid));
+            }
+            if self.woken_hwnds.insert((hwnd, pid)) {
                 let _ = wake_chromium_accessibility(hwnd);
                 if self.woken_hwnds.len() > 64 {
                     self.woken_hwnds.clear();
-                    self.woken_hwnds.insert(hwnd);
+                    self.woken_hwnds.insert((hwnd, pid));
                 }
             }
             let root = unsafe {

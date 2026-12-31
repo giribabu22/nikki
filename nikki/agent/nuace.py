@@ -342,7 +342,9 @@ class AdaptiveTask:
             action = self.skill.choose(data)
         self.move(P.ACTION_SELECTION)
         done = {s.id for s in self.steps if s.status == "done"}
-        node = next(n for n in self.skill.graph if n.id == action.stage)
+        node = next((n for n in self.skill.graph if n.id == action.stage), None)
+        if node is None:
+            raise Blocked(f"The next step ('{action.stage}') isn't part of this task.")
         if node.id in done or not done.issuperset(node.depends_on):
             raise Blocked("The action dependencies are incomplete.")
         step = next(s for s in self.steps if s.id == node.id)

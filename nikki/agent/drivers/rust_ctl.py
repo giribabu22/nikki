@@ -98,6 +98,7 @@ _ALLOWED_OPS = frozenset({
     "list_windows",
     "query_controls",
     "query_focused",
+    "read_text",
     "element_from_point",
     "scene",
     "find_control",
@@ -875,6 +876,27 @@ def _validate_args(op: str, args: Mapping[str, Any]) -> dict[str, Any]:
         if clean:
             raise AgentError("invalid_args", f"Operation '{op}' accepts no arguments.")
         return {}
+
+    if op == "read_text":
+        extra = set(clean) - {"hwnd", "control_name", "max_chars"}
+        if extra:
+            raise AgentError("invalid_args", f"Unknown read_text arg(s): {sorted(extra)}.")
+        hwnd = clean.get("hwnd", 0)
+        if not _is_non_negative_int(hwnd):
+            raise AgentError("invalid_args", "read_text 'hwnd' must be a non-negative int.")
+        out: dict[str, Any] = {"hwnd": hwnd}
+        if clean.get("control_name") is not None:
+            cname = clean["control_name"]
+            if not isinstance(cname, str) or len(cname.strip()) > 120 or any(ord(c) < 32 or ord(c) == 127 for c in cname):
+                raise AgentError("invalid_args", "read_text 'control_name' must be <= 120 printable chars.")
+            if cname.strip():
+                out["control_name"] = cname.strip()
+        if "max_chars" in clean and clean["max_chars"] is not None:
+            mc = clean["max_chars"]
+            if type(mc) is not int or not (1 <= mc <= 16_384):
+                raise AgentError("invalid_args", "read_text 'max_chars' must be an int in 1..=16384.")
+            out["max_chars"] = mc
+        return out
 
     if op == "list_windows":
         extra = set(clean) - {"limit"}
@@ -1692,6 +1714,19 @@ class RustControlDriver(ComputerDriver):
         if name_hint is not None:
             args["name_hint"] = name_hint
         return self._client.call("query_controls", args)
+
+    def read_text(
+        self,
+        window: str = "",
+        *,
+        control_name: Optional[str] = None,
+        max_chars: int = 4096,
+    ) -> dict[str, Any]:
+        hwnd = self._resolve_hwnd(window)
+        args: dict[str, Any] = {"hwnd": hwnd, "max_chars": int(max_chars)}
+        if control_name is not None and str(control_name).strip():
+            args["control_name"] = str(control_name).strip()
+        return self._client.call("read_text", _validate_args("read_text", args))
 
     def query_focused(self) -> dict[str, Any]:
         return self._client.call("query_focused", {})
@@ -2823,9 +2858,12 @@ class RustControlDriver(ComputerDriver):
             flush=True,
         )
         if foreground.class_name == "#32770" and foreground.title == "Save As":
-            result = ui_automation.read_control(foreground, "File name:")
-            if result.ok and not result.data.get("truncated"):
-                data["filename"] = result.data.get("value")
+            try:
+                res = self.read_text(str(foreground.hwnd), control_name="File name:", max_chars=512)
+                if not res.get("truncated"):
+                    data["filename"] = res.get("value")
+            except AgentError:
+                pass
         return data
 
     def scene_control(self, window: str, control: str) -> Optional[dict[str, Any]]:

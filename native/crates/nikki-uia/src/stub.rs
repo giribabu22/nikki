@@ -108,6 +108,15 @@ impl UiaEngine {
         Err(UiaError::NotSupported)
     }
 
+    pub async fn read_text(
+        &self,
+        _hwnd: isize,
+        _control_name: Option<String>,
+        _max_chars: usize,
+    ) -> Result<Option<crate::types::ReadTextResult>, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
     pub async fn query_focused(&self) -> Result<Option<UiNode>, UiaError> {
         Err(UiaError::NotSupported)
     }

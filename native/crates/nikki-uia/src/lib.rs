@@ -17,7 +17,7 @@ pub mod stub;
 
 pub use types::{
     DEFAULT_OP_TIMEOUT_MS, DEFAULT_SECRET_KEYWORDS, DESTRUCTIVE_KEYWORDS,
-    MAX_CENTER_DRIFT_PX, MODAL_SAFE_INVOKE_TIMEOUT_MS, PageSnapshot, PointHit, Rect, ScrollDirection, SetValueOps,
+    MAX_CENTER_DRIFT_PX, MODAL_SAFE_INVOKE_TIMEOUT_MS, PageSnapshot, PointHit, ReadTextResult, Rect, ScrollDirection, SetValueOps,
     TargetVerification, UiAction, UiLayer, UiNode, UiSnapshot, UiaActionResult, UiaError,
     WindowInfo, execute_set_value, is_default_secret_token, normalize_role_tag,
     run_with_invoke_timeout, verify_live_target,

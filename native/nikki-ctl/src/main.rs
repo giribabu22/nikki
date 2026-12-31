@@ -816,7 +816,15 @@ async fn execute_uia_op(
 
     let fut = async {
         // Serialize observation and mutation because UIA element IDs share a cache.
-        let operation_guard = state.operation_lock.clone().lock_owned().await;
+        // Fail cleanly with `busy` rather than silently hanging behind a stuck prior call.
+        let operation_guard = match tokio::time::timeout(timeout, state.operation_lock.clone().lock_owned()).await {
+            Ok(guard) => guard,
+            Err(_) => {
+                return Err(anyhow::anyhow!(
+                    "busy:Previous desktop operation is still finishing."
+                ));
+            }
+        };
         if state.cancel_gen.load(Ordering::Acquire) != start_gen || state.shutting_down.load(Ordering::Acquire) {
             return Err(anyhow::anyhow!("cancelled:Operation cancelled before execution."));
         }
@@ -971,6 +979,29 @@ async fn execute_uia_op(
                     "window": sanitize_window(&target_info, target_pid),
                     "count": safe_nodes.len(),
                     "controls": safe_nodes,
+                }))
+            }
+            Operation::ReadText {
+                hwnd,
+                control_name,
+                max_chars,
+            } => {
+                let (target_info, target_pid) = resolve_target_window(&state, hwnd).await?;
+                let result = state
+                    .uia
+                    .read_text(target_info.hwnd, control_name, max_chars)
+                    .await?;
+                let Some(read) = result else {
+                    return Err(anyhow::anyhow!(
+                        "target_not_found:Could not read unique requested text control."
+                    ));
+                };
+                Ok(json!({
+                    "window": sanitize_window(&target_info, target_pid),
+                    "text": read.text,
+                    "value": read.value,
+                    "truncated": read.truncated,
+                    "source": read.source,
                 }))
             }
             Operation::QueryFocused => {
@@ -1889,7 +1920,7 @@ fn main() -> Result<()> {
                         "pong": true,
                         "version": env!("CARGO_PKG_VERSION"),
                         "protocol_version": PROTOCOL_VERSION,
-                        "features": ["scene", "find_control", "act", "evidence", "observe_and_capture"],
+                        "features": ["scene", "find_control", "act", "evidence", "observe_and_capture", "read_text"],
                         "held_keys": held_keys,
                         "held_buttons": held_buttons,
                     }),

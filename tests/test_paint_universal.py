@@ -646,6 +646,45 @@ def test_freeform_city_drawing_via_stroke_planner_no_9shape_refusal():
     assert skill.verify(prop, _paint_scene(image=after_img, elements=els), ToolOutcome(True, "delivered", {"hwnd": 200})) is True
 
 
+def test_freeform_drawing_finishes_when_strokes_share_a_segment():
+    plan = (
+        '{"strokes": ['
+        '{"colour": "black", "points": [[0.1, 0.9], [0.4, 0.4], [0.6, 0.4], [0.9, 0.9]]},'
+        '{"colour": "black", "points": [[0.2, 0.2], [0.4, 0.4], [0.6, 0.4], [0.8, 0.2]]}'
+        "]}"
+    )
+    skill = Paint(understand("open paint draw a forest"), DEFAULT, stroke_planner=lambda p, a: plan)
+    skill.started = True
+    skill.main = (100, 200)
+    skill.native_coords = True
+
+    prop = skill.choose(_paint_scene())
+    assert prop.tool == "draw_strokes"
+    assert len(set(skill.lines)) < len(skill.lines)
+
+    after_img = Image.new("RGB", (600, 500), "white")
+    draw = ImageDraw.Draw(after_img)
+    for g_item in skill._stroke_groups:
+        draw.line(map_normalized_stroke(g_item["points"], skill.box), fill="black", width=4)
+    assert skill.verify(prop, _paint_scene(image=after_img), ToolOutcome(True, "delivered", {"hwnd": 200})) is True
+
+
+def test_step_outside_the_task_graph_is_blocked_not_a_crash(monkeypatch):
+    from types import SimpleNamespace
+
+    from nikki.agent import nuace
+
+    skill = Paint(understand("Draw a house in Paint"), DEFAULT)
+    assert "save" not in {n.id for n in skill.graph}
+    monkeypatch.setattr(skill, "choose", lambda data: nuace.Proposal("save", "app_hotkey", {}, "Saved"))
+    driver = SimpleNamespace(name="rust", available=True, adaptive_scene=lambda process: None, check_target=lambda *a: None)
+    runtime = nuace.AdaptiveTask(driver, lambda *a, **k: None)
+    runtime.plan(skill)
+    monkeypatch.setattr(runtime, "capture", _paint_scene)
+    with pytest.raises(Blocked, match="isn't part of this task"):
+        runtime.select()
+
+
 def test_freeform_rejects_compound_multi_app_prompt():
     for bad in (
         "Draw a city in Paint then email it",

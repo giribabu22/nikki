@@ -413,22 +413,41 @@ def test_verify_terminal_execute_checks_terminal_and_output(monkeypatch, state, 
     assert res_missing.status == "failed"
     assert "terminal" in res_missing.detail
 
-    # Open terminal with observable UIA buffer change -> ok
+    # Open terminal with observable Rust read_text buffer change -> ok
+    from nikki.agent import drivers
+
     term_win = SimpleNamespace(hwnd=303, title="PowerShell", process="powershell.exe", pid=12, class_name="CASCADIA", minimized=False)
     monkeypatch.setattr(win32_windows, "find_windows", lambda q: [term_win] if q == "powershell" else [])
-    monkeypatch.setattr(ui_automation, "available", lambda: True)
     outputs = iter([
-        SimpleNamespace(ok=True, data={"text": "PS> "}),
-        SimpleNamespace(ok=True, data={"text": "PS> pytest\n1 passed"}),
+        {"text": "PS> "},
+        {"text": "PS> pytest\n1 passed"},
     ])
-    monkeypatch.setattr(ui_automation, "inspect_window", lambda _w: next(outputs))
+
+    class _FakeDriver:
+        def read_text(self, window, max_chars=4096):
+            assert window == "303"
+            return next(outputs)
+
+    monkeypatch.setattr(drivers, "native_selected", lambda: True)
+    monkeypatch.setattr(drivers, "get_driver", lambda: _FakeDriver())
+    monkeypatch.setattr(ui_automation, "inspect_window", lambda _w: pytest.fail("should use Rust read_text on Windows"))
     res_ok = everyday.dispatch_checked(state, "in terminal run pytest", dispatch=lambda *a, **k: _result(detail="pytest"))
     assert res_ok.status == "ok"
 
-    # Open terminal without readable UIA output -> unknown (not silently ok)
-    monkeypatch.setattr(ui_automation, "available", lambda: False)
+    # Open terminal without readable Rust output -> unknown (not silently ok)
+    class _BrokenDriver:
+        def read_text(self, window, max_chars=4096):
+            raise RuntimeError("blocked_window")
+
+    monkeypatch.setattr(drivers, "get_driver", lambda: _BrokenDriver())
     status_unk, _ = everyday.verify("TERMINAL_EXECUTE", {}, _result(detail="pytest"), state)
     assert status_unk == "unknown"
+
+    # Non-Windows fallback still uses ui_automation
+    monkeypatch.setattr(drivers, "native_selected", lambda: False)
+    monkeypatch.setattr(ui_automation, "available", lambda: True)
+    monkeypatch.setattr(ui_automation, "inspect_window", lambda _w: SimpleNamespace(ok=True, data={"text": "fallback"}))
+    assert everyday._terminal_text(term_win) == "fallback"
 
     # Explicit exit_code in result data
     assert everyday.verify("TERMINAL_EXECUTE", {}, SimpleNamespace(ok=True, detail="pytest", data={"exit_code": 0}), state) == ("ok", "")

@@ -332,17 +332,35 @@ class WorkflowStore:
             elif trigger and trigger in goal_norm:
                 score = 0.9
             else:
-                wf_tokens = _tokens(wf["goal_template"]) | _tokens(wf["trigger"]) | _tokens(wf["name"])
-                if not wf_tokens or not goal_tokens:
-                    score = 0.0
+                tmpl_matched = False
+                if _PLACEHOLDER_RE.search(wf["goal_template"]) or _PLACEHOLDER_RE.search(wf["trigger"]):
+                    try:
+                        from nikki.agent.workflow_procedures import extract_template_params
+
+                        if (
+                            "{" in wf["goal_template"]
+                            and extract_template_params(wf["goal_template"], goal) is not None
+                        ) or (
+                            "{" in wf["trigger"]
+                            and extract_template_params(wf["trigger"], goal) is not None
+                        ):
+                            tmpl_matched = True
+                    except Exception:
+                        tmpl_matched = False
+                if tmpl_matched:
+                    score = 0.95
                 else:
-                    overlap = len(wf_tokens & goal_tokens)
-                    if overlap == 0:
+                    wf_tokens = _tokens(wf["goal_template"]) | _tokens(wf["trigger"]) | _tokens(wf["name"])
+                    if not wf_tokens or not goal_tokens:
                         score = 0.0
                     else:
-                        template_cov = overlap / len(wf_tokens)
-                        goal_cov = overlap / len(goal_tokens)
-                        score = 0.65 * template_cov + 0.35 * goal_cov
+                        overlap = len(wf_tokens & goal_tokens)
+                        if overlap == 0:
+                            score = 0.0
+                        else:
+                            template_cov = overlap / len(wf_tokens)
+                            goal_cov = overlap / len(goal_tokens)
+                            score = 0.65 * template_cov + 0.35 * goal_cov
             if score < min_score:
                 continue
             reliability = wf["success_count"] - wf["failure_count"]
@@ -434,6 +452,7 @@ class WorkflowStore:
         self,
         procedure: Any,
         *,
+        goal_template: str = "",
         trigger: str = "",
         tags: Sequence[str] = (),
         enabled: bool = True,
@@ -448,7 +467,7 @@ class WorkflowStore:
             raise ValueError("Only user-reviewed procedures can be persisted.")
         if not procedure.steps:
             raise ValueError("Procedure must contain at least one step.")
-        if contains_secret(procedure.name) or contains_secret(procedure.expected_result):
+        if contains_secret(procedure.name) or contains_secret(procedure.expected_result) or contains_secret(goal_template):
             raise ValueError("Procedure metadata contains secret-like data.")
 
         step_rows: list[dict[str, Any]] = []
@@ -457,16 +476,25 @@ class WorkflowStore:
                 raise ValueError(f"Step '{s.id}' contains secret-like data.")
             if str(s.risk_class or "").lower() in {"forbidden", "destructive"}:
                 raise ValueError(f"Step '{s.id}' has blocked risk class '{s.risk_class}'.")
+            if s.tool.startswith("mybrowser_"):
+                adapter = "user_browser"
+            elif s.tool.startswith("browser_"):
+                adapter = "browser"
+            elif s.tool.startswith(("file_", "read_file", "write_file", "move_file", "copy_file", "list_dir")):
+                adapter = "files"
+            else:
+                adapter = "windows"
             step_rows.append({
                 "id": s.id,
                 "brief": f"{s.tool}: {s.expected_label or s.expected_app or procedure.app}",
-                "adapter": "windows",
+                "adapter": adapter,
                 "exec": asdict(s),
             })
 
         all_tags = list(dict.fromkeys(["procedure_v2", f"app:{procedure.app}", *(str(t).strip() for t in tags if str(t).strip())]))
         steps_json = json.dumps(step_rows, ensure_ascii=False)
         tags_json = json.dumps(all_tags, ensure_ascii=False)
+        stored_goal = (goal_template or procedure.expected_result or procedure.name).strip()
         now = self._now()
         with self.db.transaction() as conn:
             existing = conn.execute(
@@ -478,8 +506,8 @@ class WorkflowStore:
                 conn.execute(
                     "UPDATE workflows SET name = ?, goal_template = ?, steps_json = ?, "
                     "trigger_phrase = ?, tags_json = ?, enabled = ?, updated_at = ? WHERE id = ?",
-                    (procedure.name, procedure.expected_result or procedure.name, steps_json,
-                     (trigger or procedure.name).strip(), tags_json, 1 if enabled else 0, now, wf_id),
+                    (procedure.name, stored_goal, steps_json,
+                     (trigger or stored_goal).strip(), tags_json, 1 if enabled else 0, now, wf_id),
                 )
             else:
                 wf_id = procedure.id
@@ -487,8 +515,8 @@ class WorkflowStore:
                     "INSERT INTO workflows "
                     "(id, name, goal_template, steps_json, trigger_phrase, tags_json, enabled, created_at, updated_at) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (wf_id, procedure.name, procedure.expected_result or procedure.name, steps_json,
-                     (trigger or procedure.name).strip(), tags_json, 1 if enabled else 0, now, now),
+                    (wf_id, procedure.name, stored_goal, steps_json,
+                     (trigger or stored_goal).strip(), tags_json, 1 if enabled else 0, now, now),
                 )
         res = self.get_workflow(wf_id)
         assert res is not None

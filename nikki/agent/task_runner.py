@@ -584,6 +584,24 @@ def _can_batch_followup(tool: str, args: Mapping[str, Any], prev_tool: str, prev
     return True
 
 
+def _active_window_key(desktop_data: Mapping[str, Any] | None) -> Optional[tuple[int, str]]:
+    """Return (hwnd, title_lower) for the active window in a desktop snapshot, or None."""
+    if not isinstance(desktop_data, Mapping):
+        return None
+    win = desktop_data.get("active_window")
+    if not isinstance(win, Mapping):
+        return None
+    raw_hwnd = win.get("hwnd")
+    try:
+        hwnd = int(raw_hwnd) if raw_hwnd is not None else 0
+    except (TypeError, ValueError):
+        hwnd = 0
+    title = str(win.get("title") or win.get("name") or "").strip().lower()
+    if hwnd <= 0 and not title:
+        return None
+    return (hwnd, title)
+
+
 def _validate_tool_args(tool: str, args: Mapping[str, Any], schemas_by_name: Mapping[str, dict]) -> Optional[str]:
     schema = schemas_by_name.get(tool)
     params = (schema or {}).get("function", {}).get("parameters") or {}
@@ -1014,6 +1032,12 @@ class TaskRunner:
         self._matched_workflow_name = ""
         self._saw_secret_in_task = False
         self._workflow_recorded = False
+        self._recorded_exec_steps: list[dict[str, Any]] = []
+        self._replay_queue: deque[Any] = deque()
+        self._replay_active = False
+        self._replay_fallback = False
+        self._replay_fallback_reason = ""
+        self._batch_baseline_win: Optional[tuple[int, str]] = None
         self._replan_count = 0
         self.step_count = 0
         self.budget = 0
@@ -1618,6 +1642,34 @@ class TaskRunner:
         except Exception:
             pass
         if verdict == Verdict.VERIFIED.value:
+            if (
+                not self._saw_secret_in_task
+                and tool != FINISH_TOOL
+                and not str(tool).startswith("overlay_")
+                and cls not in ("read", "forbidden", "destructive")
+            ):
+                try:
+                    from nikki.agent.workflow_procedures import sanitize_args_for_recording
+                    from nikki.agent.workflow_store import args_contain_secret
+
+                    clean_args = sanitize_args_for_recording(args)
+                    if not args_contain_secret(clean_args):
+                        expected_app = str(
+                            clean_args.get("app") or clean_args.get("window") or ""
+                        ).strip().lower()
+                        if expected_app.endswith(".exe"):
+                            expected_app = expected_app[:-4]
+                        self._recorded_exec_steps.append({
+                            "tool": str(tool),
+                            "args": clean_args,
+                            "expected_app": expected_app[:64],
+                            "expected_role": str(clean_args.get("role") or "").strip().lower()[:32],
+                            "expected_label": str(clean_args.get("control") or clean_args.get("label") or "").strip()[:120],
+                            "risk_class": str(cls or "input").strip().lower(),
+                            "requires_approval": str(cls or "").strip().lower() in ("consequential", "system"),
+                        })
+                except Exception:
+                    pass
             try:
                 from nikki.agent import session_tracker
 
@@ -1735,7 +1787,87 @@ class TaskRunner:
             log.exception("workflow store unavailable; continuing without replay")
             return None
 
-    def _lookup_workflow_plan(self, goal: str, plan_domain: str) -> Optional[dict[str, Any]]:
+    def _clear_batch(self) -> None:
+        self._pending_batch.clear()
+        self._last_batch_tool = ""
+        self._last_batch_args = {}
+        self._batch_baseline_win = None
+
+    def _abort_replay(self, reason: str, plan_notes: Optional[list[str]] = None) -> None:
+        self._replay_queue.clear()
+        if not self._replay_fallback:
+            self._replay_fallback = True
+            self._replay_fallback_reason = reason
+            if plan_notes is not None:
+                plan_notes.append(f"replay fallback: {reason}")
+            log.info("Workflow replay falling back to LLM planning: %s", reason)
+
+    def _batch_guard_reason(
+        self,
+        desktop_data: Mapping[str, Any] | None,
+        tool: str,
+        args: Mapping[str, Any],
+        policy: AgentPolicy,
+        offered: set[str],
+    ) -> str:
+        """Stop a queued batch immediately on focus shift, dialog open, or approval requirement."""
+        if tool not in offered or tool == FINISH_TOOL:
+            return f"tool '{tool}' unavailable"
+        if desktop_data:
+            cur_win = _active_window_key(desktop_data)
+            base_win = self._batch_baseline_win
+            if base_win is not None and cur_win is not None:
+                if (base_win[0] and cur_win[0] and cur_win[0] != base_win[0]) or (
+                    not base_win[0] and not cur_win[0] and base_win[1] and cur_win[1] and cur_win[1] != base_win[1]
+                ):
+                    return "focus shifted"
+            try:
+                from nikki.agent.dialog_guard import detect_dialog
+
+                if detect_dialog(desktop_data).get("is_modal"):
+                    return "dialog opened"
+            except Exception:
+                pass
+        adapter = self._adapter_for(tool)
+        if adapter is None:
+            return f"no adapter for '{tool}'"
+        try:
+            from nikki.agent import policy as policy_mod
+
+            step_policy = policy
+            if (
+                bool(getattr(policy, "ask_once_per_task", True))
+                and tool in _ONCE_SAFE_TOOLS
+                and getattr(self, "_task_safe_grant_approved", False)
+            ):
+                step_policy = replace(
+                    policy,
+                    desktop_needs_approval=False,
+                    click_needs_approval=False,
+                    fill_needs_approval=False,
+                )
+            decision = policy_mod.classify(
+                AgentAction(adapter=adapter.name, tool=tool, args=dict(args or {})),
+                policy=step_policy,
+            )
+            if not decision.allowed:
+                return "step not allowed"
+            if decision.needs_approval:
+                return "step requires approval"
+        except Exception:
+            return "approval check failed"
+        return ""
+
+    def _lookup_workflow_plan(
+        self,
+        goal: str,
+        plan_domain: str,
+        *,
+        desktop_data: Optional[Mapping[str, Any]] = None,
+        has_windows: bool = False,
+        has_browser: bool = False,
+        has_user_browser: bool = False,
+    ) -> Optional[dict[str, Any]]:
         if plan_domain not in ("apps", "files", "mixed", "hybrid", "dev"):
             return None
         wf_store = self._get_workflow_store()
@@ -1765,7 +1897,65 @@ class TaskRunner:
                     PlanStep(id=ps.id, brief=ps.brief, adapter=adp, status="pending")  # type: ignore[arg-type]
                 )
             clean_steps[0].status = "in_progress"
-            return {"id": match["id"], "name": match["name"], "plan_steps": clean_steps}
+            result: dict[str, Any] = {
+                "id": match["id"],
+                "name": match["name"],
+                "plan_steps": clean_steps,
+                "exec_steps": [],
+            }
+            get_proc = getattr(wf_store, "get_procedure", None)
+            if callable(get_proc):
+                proc = get_proc(match["id"])
+                if proc is not None and getattr(proc, "steps", ()):
+                    from nikki.agent import visual_grounding
+                    from nikki.agent.workflow_procedures import (
+                        extract_template_params,
+                        instantiate_procedure,
+                        validate_procedure_for_replay,
+                    )
+
+                    first_tool = str(proc.steps[0].tool or "").lower()
+                    cur_app = ""
+                    if isinstance(desktop_data, Mapping):
+                        win = desktop_data.get("active_window") or {}
+                        cur_app = str(
+                            win.get("process") or win.get("app") or win.get("title") or ""
+                        ).strip().lower()
+                        if cur_app.endswith(".exe"):
+                            cur_app = cur_app[:-4]
+                    if first_tool in ("app_open", "launch_app", "browser_open", "mybrowser_navigate"):
+                        active_app = proc.app
+                    else:
+                        active_app = cur_app or proc.app
+                    live_screen = None
+                    if isinstance(desktop_data, Mapping) and (
+                        desktop_data.get("elements") or desktop_data.get("controls")
+                    ):
+                        live_screen = visual_grounding.build_screen_representation(
+                            desktop_data, min_uia_controls=0
+                        )
+                    granted_perms: list[str] = []
+                    if has_windows:
+                        granted_perms.append("win_control")
+                    if has_browser or has_user_browser:
+                        granted_perms.append("web_control")
+                    req_perm = "win_control" if has_windows else ""
+                    check = validate_procedure_for_replay(
+                        proc,
+                        active_app=active_app,
+                        live_screen=live_screen,
+                        granted_permissions=granted_perms,
+                        required_permission=req_perm,
+                    )
+                    if check.ok:
+                        params = extract_template_params(match.get("goal_template") or "", goal)
+                        if params is None and match.get("trigger"):
+                            params = extract_template_params(match.get("trigger") or "", goal)
+                        if params is not None:
+                            bound = instantiate_procedure(proc, params)
+                            if bound:
+                                result["exec_steps"] = list(bound)
+            return result
         except Exception:
             log.exception("workflow lookup failed; falling back to planner")
             return None
@@ -1786,6 +1976,15 @@ class TaskRunner:
             return
         try:
             if self._matched_workflow_id:
+                if self._replay_fallback:
+                    wf_store.record_run(
+                        self._matched_workflow_id,
+                        "failed",
+                        task_id=self.task_id,
+                        verdict=Verdict.FAILED.value,
+                        detail=_first_line(self._replay_fallback_reason or summary, 160),
+                    )
+                    return
                 wf_store.record_run(
                     self._matched_workflow_id,
                     "completed" if (success and verified) else "failed",
@@ -1821,14 +2020,57 @@ class TaskRunner:
             if not is_safe_to_store(goal_clean, clean_steps, executed_steps=self.steps):
                 return
             slug = re.sub(r"[^a-z0-9]+", "-", goal_clean.lower()).strip("-")[:64] or f"auto-{str(self.task_id or '')[:8]}"
-            wf = wf_store.save_workflow(
-                name=f"auto:{slug}",
-                goal_template=goal_clean,
-                steps=clean_steps,
-                trigger=goal_clean.lower(),
-                tags=[plan_domain, "auto"],
-                enabled=True,
-            )
+            save_proc = getattr(wf_store, "save_procedure", None)
+            wf = None
+            if len(self._recorded_exec_steps) >= 2 and callable(save_proc):
+                from nikki.agent.workflow_procedures import (
+                    ExecutableStep,
+                    WorkflowProcedure,
+                    parameterize_goal_and_steps,
+                )
+
+                exec_models = [
+                    ExecutableStep(
+                        id=f"step_{idx}",
+                        tool=str(rec["tool"]),
+                        args=dict(rec.get("args") or {}),
+                        expected_app=str(rec.get("expected_app") or plan_domain).lower()[:64],
+                        expected_role=str(rec.get("expected_role") or "").lower()[:32],
+                        expected_label=str(rec.get("expected_label") or "")[:120],
+                        risk_class=str(rec.get("risk_class") or "input"),
+                        requires_approval=bool(rec.get("requires_approval", False)),
+                    )
+                    for idx, rec in enumerate(self._recorded_exec_steps, start=1)
+                ]
+                template_goal, param_steps = parameterize_goal_and_steps(goal_clean, exec_models)
+                primary_app = param_steps[0].expected_app or plan_domain
+                proc = WorkflowProcedure(
+                    id=f"wp-auto-{slug[:40]}",
+                    name=f"auto:{slug}",
+                    app=primary_app,
+                    context_version="auto_verified_v1",
+                    steps=param_steps,
+                    preconditions=(f"app:{primary_app}",),
+                    expected_result=template_goal[:160],
+                    verification="verified_multi_step",
+                    user_reviewed=True,
+                )
+                wf = save_proc(
+                    proc,
+                    goal_template=template_goal,
+                    trigger=template_goal.lower(),
+                    tags=[plan_domain, "auto"],
+                    enabled=True,
+                )
+            else:
+                wf = wf_store.save_workflow(
+                    name=f"auto:{slug}",
+                    goal_template=goal_clean,
+                    steps=clean_steps,
+                    trigger=goal_clean.lower(),
+                    tags=[plan_domain, "auto"],
+                    enabled=True,
+                )
             wf_store.record_run(
                 wf["id"],
                 "completed",
@@ -2501,6 +2743,12 @@ class TaskRunner:
         self._pending_batch: deque[tuple[str, dict]] = deque()
         self._last_batch_tool = ""
         self._last_batch_args: dict[str, Any] = {}
+        self._batch_baseline_win: Optional[tuple[int, str]] = None
+        self._recorded_exec_steps: list[dict[str, Any]] = []
+        self._replay_queue: deque[Any] = deque()
+        self._replay_active = False
+        self._replay_fallback = False
+        self._replay_fallback_reason = ""
         started = self.clock()
         self._set(TaskStatus.PLANNING)
         policy = self._preference_policy(self.policy_loader())
@@ -2700,11 +2948,22 @@ class TaskRunner:
             plan_state = self._save_plan(goal_domain, "resumed", plan_notes, page_url)
         else:
             if _should_plan_upfront(plan_domain, self.task_type):
-                matched_wf = self._lookup_workflow_plan(self.goal, plan_domain)
+                matched_wf = self._lookup_workflow_plan(
+                    self.goal,
+                    plan_domain,
+                    desktop_data=desktop_data,
+                    has_windows=has_windows,
+                    has_browser=has_browser,
+                    has_user_browser=has_user_browser,
+                )
                 if matched_wf is not None:
                     self._matched_workflow_id = matched_wf["id"]
                     self._matched_workflow_name = matched_wf["name"]
                     self.plan_steps = matched_wf["plan_steps"]
+                    exec_steps = matched_wf.get("exec_steps") or ()
+                    if exec_steps:
+                        self._replay_queue = deque(exec_steps)
+                        self._replay_active = True
                     plan_notes.append(f"replayed workflow {matched_wf['name']}")
                     self._emit(
                         "plan",
@@ -2713,6 +2972,7 @@ class TaskRunner:
                         workflow_id=matched_wf["id"],
                         workflow_name=matched_wf["name"],
                         replayed=True,
+                        zero_llm=bool(exec_steps),
                     )
                 else:
                     self.plan_steps = self._build_initial_plan(
@@ -2734,11 +2994,14 @@ class TaskRunner:
             return
 
         while True:
+            is_replayed_step = False
             if self._cancel.is_set():
+                self._clear_batch()
                 self._save_plan(goal_domain, "cancelled", plan_notes, page_url)
                 self._finish(TaskStatus.CANCELLED, "You stopped the task.")
                 return
             if self._pause.is_set():
+                self._clear_batch()
                 self._save_plan(goal_domain, "paused", plan_notes, page_url)
                 if not self._wait_while_paused():
                     self._finish(TaskStatus.CANCELLED, "You stopped the task.")
@@ -2799,6 +3062,9 @@ class TaskRunner:
                 continue
 
             if self._steer:
+                self._clear_batch()
+                if self._replay_active:
+                    self._abort_replay("user redirected task during replay", plan_notes)
                 with self._lock:
                     said = self._steer.popleft()
                     is_redirect = bool(self._steer_redirect.popleft()) if self._steer_redirect else False
@@ -2880,22 +3146,45 @@ class TaskRunner:
                             "Use browser_click_at(x, y) if coordinates are visible, or try browser_scroll / browser_press."
                         )
             prompt_domain = plan_domain if plan_domain in ("apps", "files", "mixed", "dev") else goal_domain
-            if self._pending_batch:
+            choice = None
+            if self._replay_queue:
                 if self._cancel.is_set():
-                    self._pending_batch.clear()
-                    self._last_batch_tool = ""
-                    self._last_batch_args = {}
+                    self._clear_batch()
+                    continue
+                r_step = self._replay_queue.popleft()
+                r_tool = str(r_step.tool)
+                r_args = dict(r_step.args or {})
+                r_err = (
+                    f"tool '{r_tool}' unavailable"
+                    if r_tool not in offered or r_tool == FINISH_TOOL
+                    else _validate_tool_args(r_tool, r_args, schemas_by_name)
+                )
+                if r_err:
+                    self._abort_replay(f"replayed step '{r_tool}' invalid ({r_err})", plan_notes)
+                    last_result = (
+                        f"Replayed step '{r_tool}' could not run ({r_err}). "
+                        "Falling back to normal planning from the current state."
+                    )
+                    choice = None
+                else:
+                    choice = StepChoice(tool=r_tool, args=r_args)
+                    is_replayed_step = True
+            if choice is None and self._pending_batch:
+                if self._cancel.is_set():
+                    self._clear_batch()
                     continue
                 b_tool, b_args = self._pending_batch.popleft()
-                if _can_batch_followup(b_tool, b_args, self._last_batch_tool, self._last_batch_args):
-                    choice = StepChoice(tool=b_tool, args=b_args)
-                else:
-                    self._pending_batch.clear()
-                    self._last_batch_tool = ""
-                    self._last_batch_args = {}
+                guard_reason = self._batch_guard_reason(desktop_data, b_tool, b_args, policy, offered)
+                if guard_reason or not _can_batch_followup(b_tool, b_args, self._last_batch_tool, self._last_batch_args):
+                    self._clear_batch()
+                    if guard_reason:
+                        last_result = (
+                            f"Stopped queued batch before '{b_tool}' ({guard_reason}). "
+                            "Re-check the current screen before acting."
+                        )
                     choice = None
-            else:
-                choice = None
+                else:
+                    choice = StepChoice(tool=b_tool, args=b_args)
             if choice is None:
                 t_llm0 = time.monotonic()
                 choice = self.step_model(
@@ -2918,7 +3207,9 @@ class TaskRunner:
                 self._task_perf["llm_ms"] += (time.monotonic() - t_llm0) * 1000.0
                 self._task_perf["n_llm_calls"] += 1
                 if choice is not None and choice.extra_calls:
-                    self._pending_batch.extend(choice.extra_calls)
+                    self._pending_batch.clear()
+                    self._pending_batch.extend(choice.extra_calls[: max(0, _MAX_BATCH_CALLS - 1)])
+                    self._batch_baseline_win = _active_window_key(desktop_data)
             self.step_count += 1
             if self._cancel.is_set():
                 continue
@@ -3122,13 +3413,30 @@ class TaskRunner:
                 continue
 
             if gw.step == Step.UNAVAILABLE:
+                if is_replayed_step:
+                    self._abort_replay(f"replayed step '{tool}' unavailable", plan_notes)
                 last_result = gw.reason
                 continue
             adapter = gw.adapter
 
             if gw.step == Step.ELEMENT_MISSING:
-                self._pending_batch.clear()
+                self._clear_batch()
                 inspected = gw.inspected
+                if is_replayed_step:
+                    self._abort_replay(
+                        f"replayed step '{tool}' missing target ({inspected.error or 'not_found'})",
+                        plan_notes,
+                    )
+                    if adapter is browser:
+                        page, page_data = self._refresh_page(adapter)
+                    elif adapter is desktop_adapter and auto_observe_desktop:
+                        desktop_dirty = True
+                    summaries.append(f"{_model_brief(tool, args)}: {_first_line(inspected.for_model)}")
+                    last_result = (
+                        f"Replayed step '{_brief(tool, args)}' could not find its target "
+                        f"({inspected.error or 'missing'}). Continue from the current state with normal planning."
+                    )
+                    continue
                 if tool == "app_click" and "desired_state" in args:
                     self._finish(TaskStatus.FAILED, "I couldn't identify a unique control with that state. No input sent.")
                     return
@@ -3172,7 +3480,9 @@ class TaskRunner:
                 page_url = str(gw.element.get("url") or page_url)
 
             if gw.step == Step.REFUSED:
-                self._pending_batch.clear()
+                self._clear_batch()
+                if is_replayed_step:
+                    self._abort_replay(f"replayed step '{tool}' refused ({decision.reason})", plan_notes)
                 self._record_step(tool, args, f"Not allowed: {decision.reason}", decision.action_class.value, None)
                 summaries.append(f"{_model_brief(tool, args)}: not allowed ({decision.reason})")
                 p_status, p_msg = self._handle_plan_failure(
@@ -3197,7 +3507,9 @@ class TaskRunner:
                 continue
 
             if gw.step == Step.BLOCKED:
-                self._pending_batch.clear()
+                self._clear_batch()
+                if is_replayed_step:
+                    self._abort_replay(f"replayed step '{tool}' blocked ({gw.reason})", plan_notes)
                 self._record_step(tool, args, f"Blocked: {gw.reason}", decision.action_class.value, None)
                 summaries.append(f"{_model_brief(tool, args)}: blocked ({gw.reason})")
                 last_result = f"Refused {tool}: {gw.reason} " + (
@@ -3208,22 +3520,20 @@ class TaskRunner:
                 continue
 
             if gw.step == Step.ALREADY_REJECTED:
-                self._pending_batch.clear()
-                self._last_batch_tool = ""
-                self._last_batch_args = {}
+                self._clear_batch()
+                if is_replayed_step:
+                    self._abort_replay(f"replayed step '{tool}' was previously rejected", plan_notes)
                 summaries.append(f"{_model_brief(tool, args)}: the user already said no")
                 last_result = "The user already said no to exactly that. Find another way, or finish."
                 continue
             if gw.step == Step.CANCELLED:
-                self._pending_batch.clear()
-                self._last_batch_tool = ""
-                self._last_batch_args = {}
+                self._clear_batch()
                 self._finish(TaskStatus.CANCELLED, "You stopped the task.")
                 return
             if gw.step == Step.PAUSED_BEFORE_APPROVAL:
-                self._pending_batch.clear()
-                self._last_batch_tool = ""
-                self._last_batch_args = {}
+                self._clear_batch()
+                if is_replayed_step:
+                    self._abort_replay(f"replayed step '{tool}' paused before approval", plan_notes)
                 summaries.append(f"{_model_brief(tool, args)}: paused before approval")
                 last_result = "The task was paused before the user answered. Ask again only if it's still needed."
                 if not self._wait_while_paused():
@@ -3231,9 +3541,9 @@ class TaskRunner:
                     return
                 continue
             if gw.step == Step.REJECTED:
-                self._pending_batch.clear()
-                self._last_batch_tool = ""
-                self._last_batch_args = {}
+                self._clear_batch()
+                if is_replayed_step:
+                    self._abort_replay(f"replayed step '{tool}' rejected by user", plan_notes)
                 self._record_step(tool, args, f"You said no: {decision.reason}", decision.action_class.value, None)
                 if decision.action_class in COMMITTING:
                     self._finish(TaskStatus.CANCELLED, "You said no, so I stopped there.")
@@ -3242,9 +3552,9 @@ class TaskRunner:
                 last_result = "The user said no to that. Don't try it again; find another way, or finish."
                 continue
             if gw.step == Step.NO_ANSWER:
-                self._pending_batch.clear()
-                self._last_batch_tool = ""
-                self._last_batch_args = {}
+                self._clear_batch()
+                if is_replayed_step:
+                    self._abort_replay(f"replayed step '{tool}' received no approval answer", plan_notes)
                 self._pause_reason = "You didn't answer my question, so I paused."
                 self._pause.set()
                 summaries.append(f"{_model_brief(tool, args)}: no answer")
@@ -3254,18 +3564,20 @@ class TaskRunner:
                     return
                 continue
             if gw.step == Step.CHANGED:
-                self._pending_batch.clear()
-                self._last_batch_tool = ""
-                self._last_batch_args = {}
+                self._clear_batch()
+                if is_replayed_step:
+                    self._abort_replay(f"replayed step '{tool}' target changed after approval", plan_notes)
                 if adapter is browser:
                     page, page_data = self._refresh_page(adapter)
+                elif adapter is desktop_adapter and auto_observe_desktop:
+                    desktop_dirty = True
                 summaries.append(f"{_model_brief(tool, args)}: the page changed after approval")
                 last_result = "The page changed after the user approved, so I didn't act. Look again; I'll ask again."
                 continue
             if gw.step == Step.PAUSED:
-                self._pending_batch.clear()
-                self._last_batch_tool = ""
-                self._last_batch_args = {}
+                self._clear_batch()
+                if is_replayed_step:
+                    self._abort_replay(f"replayed step '{tool}' paused", plan_notes)
                 continue
 
             receipt, outcome, verification = gw.receipt, gw.outcome, gw.verification
@@ -3291,6 +3603,18 @@ class TaskRunner:
                 or outcome.error in {"ambiguous", "stale_target", "duplicate"}
                 or (tool == "app_click" and "desired_state" in args and not outcome.ok)
             ):
+                if is_replayed_step and verification.verdict != Verdict.UNCERTAIN:
+                    self._abort_replay(
+                        f"replayed step '{tool}' failed verification ({outcome.error or verification.verdict.value})",
+                        plan_notes,
+                    )
+                    if adapter is desktop_adapter and auto_observe_desktop:
+                        desktop_dirty = True
+                    last_result = (
+                        f"Replayed step '{_brief(tool, args)}' failed verification "
+                        f"({outcome.error or verification.verdict.value}). Continue with normal LLM planning."
+                    )
+                    continue
                 reason = receipt.summary
                 if verification.verdict == Verdict.UNCERTAIN:
                     reason += " Check the app before trying again."
@@ -3304,9 +3628,7 @@ class TaskRunner:
                     self._last_batch_tool = tool
                     self._last_batch_args = dict(args)
                 else:
-                    self._pending_batch.clear()
-                    self._last_batch_tool = ""
-                    self._last_batch_args = {}
+                    self._clear_batch()
                 undo_entry = _undo_entry_for(adapter_name, tool, args)
                 if undo_entry is not None:
                     self.push_undo(undo_entry)
@@ -3323,10 +3645,23 @@ class TaskRunner:
                         active.error = ""
                         if decision.action_class != ActionClass.READ or _READ_BRIEF_RE.search(active.brief):
                             self._advance_plan_step(active)
+                if is_replayed_step and verification.verdict != Verdict.VERIFIED:
+                    self._abort_replay(
+                        f"replayed step '{tool}' was not verified ({verification.verdict.value})",
+                        plan_notes,
+                    )
+                    last_result = (
+                        f"Replayed step '{_brief(tool, args)}' returned verdict '{verification.verdict.value}'. "
+                        "Continue from the current state with normal planning."
+                    )
+                    if adapter is not browser and auto_observe_desktop:
+                        desktop_dirty = True
+                    continue
             else:
-                self._pending_batch.clear()
-                self._last_batch_tool = ""
-                self._last_batch_args = {}
+                self._clear_batch()
+                if is_replayed_step:
+                    err_detail = outcome.error or verification.evidence or "step_failed"
+                    self._abort_replay(f"replayed step '{tool}' failed ({err_detail})", plan_notes)
                 action_misses += 1
                 last_failed_tool = tool
                 last_failed_control = str(args.get("control") or "")
@@ -3361,6 +3696,13 @@ class TaskRunner:
                     vision_checked_key = None
 
             if not step_ok:
+                if is_replayed_step:
+                    last_result = (
+                        f"Replayed step '{_brief(tool, args)}' failed ({outcome.error or verification.evidence or 'step_failed'}). "
+                        "Falling back to normal planning from the current state."
+                    )
+                    plan_state = self._save_plan(goal_domain, f"replay_fallback:{tool}", plan_notes, page_url)
+                    continue
                 raw_out = str(outcome.for_model or "")
                 if "use app_open" in raw_out.lower() and "app_open" in offered:
                     last_result = (
@@ -3394,6 +3736,37 @@ class TaskRunner:
                         last_result = f"{last_result} {_format_coord_fallback(coords, window=last_failed_window)}."
 
             plan_state = self._save_plan(goal_domain, tool, plan_notes, page_url)
+            if (
+                is_replayed_step
+                and step_ok
+                and self._replay_active
+                and not self._replay_fallback
+                and not self._replay_queue
+            ):
+                self._set(TaskStatus.VERIFYING)
+                verification = self.verifier.task(self.steps, True)
+                self.verdict = verification.verdict.value
+                evidence = verification.evidence
+                incomplete = plan_domain == "apps" and _missing_desktop_effect(
+                    self.goal, self.steps, resume_state
+                )
+                if verification.verdict != Verdict.VERIFIED or incomplete:
+                    self._abort_replay(
+                        "replayed procedure finished without full verification",
+                        plan_notes,
+                    )
+                    self._set(TaskStatus.RUNNING)
+                    last_result = (
+                        "Replayed steps finished, but not every requested effect was verified. "
+                        "Continue from the current state to finish the goal."
+                    )
+                    continue
+                self.summary = f"Completed workflow '{self._matched_workflow_name}'."
+                self._complete_plan_on_finish(True, evidence)
+                self._save_plan(goal_domain, "finished", plan_notes, page_url)
+                self._set(TaskStatus.COMPLETED, evidence)
+                self._emit("finished", status=TaskStatus.COMPLETED.value, verdict=self.verdict, summary=self.summary)
+                return
             wall = "captcha" if outcome.error == HUMAN_CHECK else (takeover_reason(page_data) if page_data else "")
             if wall:
                 what = "a CAPTCHA" if wall == "captcha" else "a sign-in page"

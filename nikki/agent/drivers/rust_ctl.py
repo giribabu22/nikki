@@ -54,6 +54,7 @@ from typing import Any, Iterator, Mapping, Optional
 
 from nikki.agent.agent_common import AgentError
 from nikki.agent.drivers.base import DRIVER_OPERATIONS, ComputerDriver, NotSupported, Observation
+from nikki.core.app_log import step_log, step_log_enabled
 from nikki.core.child_env import child_env
 from nikki.core.redact import redact_text
 
@@ -112,11 +113,25 @@ _ALLOWED_OPS = frozenset({
     "expand",
     "focus",
     "scroll",
+    "grid_info",
+    "grid_cell",
+    "window_pattern_state",
+    "window_pattern_action",
+    "read_text_selection",
+    "clipboard_formats",
+    "clipboard_read_files",
+    "clipboard_write_files",
     "cv_wait_transition",
     "stop_release_inputs",
     "shutdown",
 })
 _ALLOWED_SCROLL_DIRECTIONS = frozenset({"up", "down", "left", "right"})
+_ALLOWED_WINDOW_PATTERN_ACTIONS = frozenset({"close", "minimize", "maximize", "restore", "move", "resize"})
+MAX_GRID_ROWS = 200
+MAX_GRID_COLS = 50
+MAX_RICH_TEXT_CHARS = 4_000
+MAX_CLIPBOARD_FILES = 64
+_WATCHDOG_BUSY_LIMIT = 2
 _ALLOWED_ROLES = frozenset({
     "btn", "button", "edit", "input", "composer", "combo", "combobox",
     "link", "hyperlink", "chk", "checkbox", "rad", "radio", "tab", "tabitem",
@@ -125,6 +140,26 @@ _ALLOWED_ROLES = frozenset({
 _CREATE_NO_WINDOW = 0x0800_0000
 _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x0000_2000
+
+
+def needs_ime_paste(text: str) -> bool:
+    """Return True when text contains scripts/sequences best delivered via IME-safe clipboard paste."""
+    for ch in text:
+        cp = ord(ch)
+        if (
+            cp in (0x200D, 0xFE0F)
+            or 0x0300 <= cp <= 0x036F
+            or 0x0590 <= cp <= 0x06FF
+            or 0x0900 <= cp <= 0x0DFF
+            or 0x0E00 <= cp <= 0x0E7F
+            or 0x1100 <= cp <= 0x11FF
+            or 0x3040 <= cp <= 0x30FF
+            or 0x3130 <= cp <= 0x318F
+            or 0x3400 <= cp <= 0x9FFF
+            or 0xAC00 <= cp <= 0xD7AF
+        ):
+            return True
+    return False
 
 
 def _repo_root() -> Path:
@@ -1027,6 +1062,95 @@ def _validate_args(op: str, args: Mapping[str, Any]) -> dict[str, Any]:
         out["direction"] = direction
         return out
 
+    if op in ("grid_info", "window_pattern_state"):
+        extra = set(clean) - {"element_id"}
+        if extra:
+            raise AgentError("invalid_args", f"Unknown {op} arg(s): {sorted(extra)}.")
+        eid = clean.get("element_id")
+        if not isinstance(eid, str) or not eid.strip() or len(eid) > MAX_ELEMENT_ID_LEN:
+            raise AgentError("invalid_args", f"{op} requires a valid element_id.")
+        return {"element_id": eid.strip()}
+
+    if op == "grid_cell":
+        extra = set(clean) - {"element_id", "row", "column"}
+        if extra:
+            raise AgentError("invalid_args", f"Unknown grid_cell arg(s): {sorted(extra)}.")
+        eid = clean.get("element_id")
+        row, col = clean.get("row", 0), clean.get("column", 0)
+        if not isinstance(eid, str) or not eid.strip() or len(eid) > MAX_ELEMENT_ID_LEN:
+            raise AgentError("invalid_args", "grid_cell requires a valid element_id.")
+        if type(row) is not int or not (0 <= row < MAX_GRID_ROWS):
+            raise AgentError("invalid_args", f"grid_cell 'row' must be an int in 0..{MAX_GRID_ROWS - 1}.")
+        if type(col) is not int or not (0 <= col < MAX_GRID_COLS):
+            raise AgentError("invalid_args", f"grid_cell 'column' must be an int in 0..{MAX_GRID_COLS - 1}.")
+        return {"element_id": eid.strip(), "row": row, "column": col}
+
+    if op == "window_pattern_action":
+        extra = set(clean) - {"element_id", "action", "x", "y", "width", "height"}
+        if extra:
+            raise AgentError("invalid_args", f"Unknown window_pattern_action arg(s): {sorted(extra)}.")
+        eid = clean.get("element_id")
+        raw_action = clean.get("action")
+        if not isinstance(eid, str) or not eid.strip() or len(eid) > MAX_ELEMENT_ID_LEN:
+            raise AgentError("invalid_args", "window_pattern_action requires a valid element_id.")
+        if not isinstance(raw_action, str):
+            raise AgentError("invalid_args", "window_pattern_action requires 'action'.")
+        action = raw_action.strip().lower()
+        if action not in _ALLOWED_WINDOW_PATTERN_ACTIONS:
+            raise AgentError("invalid_args", f"Unsupported window_pattern_action: {action!r}.")
+        out: dict[str, Any] = {"element_id": eid.strip(), "action": action}
+        if action == "move":
+            x, y = clean.get("x"), clean.get("y")
+            if type(x) is not int or type(y) is not int or abs(x) > 32_768 or abs(y) > 32_768:
+                raise AgentError("invalid_args", "window_pattern_action 'move' requires bounded integer x, y.")
+            out["x"], out["y"] = x, y
+        elif action == "resize":
+            w, h = clean.get("width"), clean.get("height")
+            if type(w) is not int or type(h) is not int or not (1 <= w <= 16_384) or not (1 <= h <= 16_384):
+                raise AgentError("invalid_args", "window_pattern_action 'resize' requires width/height in 1..16384.")
+            out["width"], out["height"] = w, h
+        return out
+
+    if op == "read_text_selection":
+        extra = set(clean) - {"element_id", "max_chars"}
+        if extra:
+            raise AgentError("invalid_args", f"Unknown read_text_selection arg(s): {sorted(extra)}.")
+        eid = clean.get("element_id")
+        max_chars = clean.get("max_chars", MAX_RICH_TEXT_CHARS)
+        if not isinstance(eid, str) or not eid.strip() or len(eid) > MAX_ELEMENT_ID_LEN:
+            raise AgentError("invalid_args", "read_text_selection requires a valid element_id.")
+        if type(max_chars) is not int or not (1 <= max_chars <= MAX_RICH_TEXT_CHARS):
+            raise AgentError("invalid_args", f"read_text_selection 'max_chars' must be in 1..{MAX_RICH_TEXT_CHARS}.")
+        return {"element_id": eid.strip(), "max_chars": max_chars}
+
+    if op == "clipboard_formats":
+        if clean:
+            raise AgentError("invalid_args", "clipboard_formats accepts no arguments.")
+        return {}
+
+    if op == "clipboard_read_files":
+        extra = set(clean) - {"max_files"}
+        if extra:
+            raise AgentError("invalid_args", f"Unknown clipboard_read_files arg(s): {sorted(extra)}.")
+        max_files = clean.get("max_files", MAX_CLIPBOARD_FILES)
+        if type(max_files) is not int or not (1 <= max_files <= MAX_CLIPBOARD_FILES):
+            raise AgentError("invalid_args", f"clipboard_read_files 'max_files' must be in 1..{MAX_CLIPBOARD_FILES}.")
+        return {"max_files": max_files}
+
+    if op == "clipboard_write_files":
+        extra = set(clean) - {"paths"}
+        if extra:
+            raise AgentError("invalid_args", f"Unknown clipboard_write_files arg(s): {sorted(extra)}.")
+        paths = clean.get("paths")
+        if not isinstance(paths, (list, tuple)) or not (1 <= len(paths) <= MAX_CLIPBOARD_FILES):
+            raise AgentError("invalid_args", f"clipboard_write_files requires 1..{MAX_CLIPBOARD_FILES} paths.")
+        cleaned_paths: list[str] = []
+        for raw_p in paths:
+            if not isinstance(raw_p, str) or not raw_p.strip() or len(raw_p.strip()) > 260 or "\x00" in raw_p:
+                raise AgentError("invalid_args", "Invalid clipboard file path.")
+            cleaned_paths.append(raw_p.strip())
+        return {"paths": cleaned_paths}
+
     if op == "observe_and_capture":
         extra = set(clean) - {"hwnd", "max_nodes", "mode", "out_dir", "max_edge", "quality", "region"}
         if extra:
@@ -1133,6 +1257,7 @@ class RustControlClient:
         self.protocol_error_count = 0
         self.restart_epoch = 0
         self.last_startup_ms: Optional[float] = None
+        self._consecutive_busy = 0
         self._atexit_registered = False
 
     @property
@@ -1388,21 +1513,53 @@ class RustControlClient:
         if not entry.event.wait(effective_timeout):
             with self._pending_lock:
                 self._pending.pop(req_id, None)
+                should_respawn = False
+                if op not in ("stop_release_inputs", "shutdown"):
+                    self._consecutive_busy += 1
+                    if self._consecutive_busy >= _WATCHDOG_BUSY_LIMIT:
+                        self._consecutive_busy = 0
+                        should_respawn = True
             # Never retry an operation with uncertain delivery. Cancel the entire
-            # sidecar generation before a caller can submit replacement work.
+            # sidecar generation (or respawn after consecutive stalls) before a
+            # caller can submit replacement work.
             if op not in ("stop_release_inputs", "shutdown"):
-                try:
-                    self.call("stop_release_inputs", {}, timeout_s=0.5, auto_start=False)
-                except AgentError:
+                if should_respawn:
                     self.terminate_force()
+                else:
+                    try:
+                        self.call("stop_release_inputs", {}, timeout_s=0.5, auto_start=False)
+                    except AgentError:
+                        self.terminate_force()
             raise AgentError(
                 "sidecar_timeout",
                 f"nikki-ctl operation '{op}' timed out after {effective_timeout:.2f}s.",
             )
 
         if entry.error is not None:
+            if op not in ("stop_release_inputs", "shutdown"):
+                with self._pending_lock:
+                    self._consecutive_busy = 0
             raise entry.error
-        return _validate_response(entry.response, req_id)
+        try:
+            res = _validate_response(entry.response, req_id)
+        except AgentError as exc:
+            if op not in ("stop_release_inputs", "shutdown"):
+                should_respawn = False
+                with self._pending_lock:
+                    if exc.code == "busy":
+                        self._consecutive_busy += 1
+                        if self._consecutive_busy >= _WATCHDOG_BUSY_LIMIT:
+                            self._consecutive_busy = 0
+                            should_respawn = True
+                    else:
+                        self._consecutive_busy = 0
+                if should_respawn:
+                    self.terminate_force()
+            raise
+        if op not in ("stop_release_inputs", "shutdown"):
+            with self._pending_lock:
+                self._consecutive_busy = 0
+        return res
 
     async def call_async(
         self,
@@ -1425,6 +1582,8 @@ class RustControlClient:
 
     def terminate_force(self) -> None:
         """Force-stop the child process and fail any pending requests."""
+        with self._pending_lock:
+            self._consecutive_busy = 0
         with self._lifecycle_lock:
             proc, self._proc = self._proc, None
             job, self._job = self._job, None
@@ -2518,6 +2677,74 @@ class RustControlDriver(ComputerDriver):
     def clipboard_meta(self) -> dict:
         return self._native("", "clipboard_meta")
 
+    def _require_feature(self, feature: str) -> None:
+        if not self.supports(feature):
+            raise AgentError(
+                "not_supported",
+                f"Sidecar does not advertise '{feature}'. Rebuild/sync nikki-ctl.exe to enable it.",
+            )
+
+    def clipboard_format_summary(self) -> dict:
+        self._require_feature("clipboard_formats")
+        return self._client.call("clipboard_formats", {})
+
+    def clipboard_read_files(self, *, max_files: int = MAX_CLIPBOARD_FILES) -> dict:
+        self._require_feature("clipboard_formats")
+        return self._client.call("clipboard_read_files", {"max_files": int(max_files)})
+
+    def clipboard_write_files(self, paths: list[str] | tuple[str, ...]) -> dict:
+        self._require_feature("clipboard_formats")
+        return self._client.call("clipboard_write_files", {"paths": [str(p) for p in paths]})
+
+    def grid_info(self, element_id: str) -> dict:
+        self._require_feature("grid_table")
+        return self._client.call("grid_info", {"element_id": str(element_id)})
+
+    def grid_cell(self, element_id: str, row: int, column: int) -> dict:
+        self._require_feature("grid_table")
+        return self._client.call(
+            "grid_cell",
+            {"element_id": str(element_id), "row": int(row), "column": int(column)},
+        )
+
+    def window_pattern_state(self, element_id: str) -> dict:
+        self._require_feature("window_pattern")
+        return self._client.call("window_pattern_state", {"element_id": str(element_id)})
+
+    def window_pattern_action(
+        self,
+        element_id: str,
+        action: str,
+        *,
+        x: Optional[int] = None,
+        y: Optional[int] = None,
+        width: Optional[int] = None,
+        height: Optional[int] = None,
+    ) -> dict:
+        self._require_feature("window_pattern")
+        payload: dict[str, Any] = {"element_id": str(element_id), "action": str(action)}
+        if x is not None:
+            payload["x"] = int(x)
+        if y is not None:
+            payload["y"] = int(y)
+        if width is not None:
+            payload["width"] = int(width)
+        if height is not None:
+            payload["height"] = int(height)
+        return self._client.call("window_pattern_action", payload)
+
+    def read_text_selection(
+        self,
+        element_id: str,
+        *,
+        max_chars: int = MAX_RICH_TEXT_CHARS,
+    ) -> dict:
+        self._require_feature("text_selection")
+        return self._client.call(
+            "read_text_selection",
+            {"element_id": str(element_id), "max_chars": int(max_chars)},
+        )
+
     def move_to_monitor(
         self,
         window: str,
@@ -2776,13 +3003,13 @@ class RustControlDriver(ComputerDriver):
                 epoch,
                 [dict(n) for n in rust_nodes if isinstance(n, Mapping)],
             )
-            print(
-                f"[Nikki STEP] rust_ctl.adaptive_scene: mode={'observe_and_capture' if combined_ok else 'observe_fallback'} "
-                f"hwnd={foreground.hwnd} pid={foreground.pid} title={foreground.title!r} "
-                f"nodes={len(elements)} shot={bool(shot_path)} uia_ms={round(t_uia_ms, 1)} cap_ms={round(t_cap_ms, 1)} "
-                f"cached_ids={len(self._scene_nodes[5])}",
-                flush=True,
-            )
+            if step_log_enabled():
+                step_log(
+                    f"rust_ctl.adaptive_scene: mode={'observe_and_capture' if combined_ok else 'observe_fallback'} "
+                    f"hwnd={foreground.hwnd} pid={foreground.pid} title={foreground.title!r} "
+                    f"nodes={len(elements)} shot={bool(shot_path)} uia_ms={round(t_uia_ms, 1)} cap_ms={round(t_cap_ms, 1)} "
+                    f"cached_ids={len(self._scene_nodes[5])}"
+                )
             return data
 
         data = apps.app_snapshot("")
@@ -2812,16 +3039,16 @@ class RustControlDriver(ComputerDriver):
                 _cleanup_shot_file(shot_path)
 
         data["uia_ms"] = round(t_uia_ms, 2)
-        data["uia"] = ui_automation.available()
+        data["uia"] = bool(self.available)
         data["rust_verified"] = True
         self._scene = (int(foreground.hwnd), int(foreground.pid), str(foreground.title), time.monotonic())
         self._scene_nodes = None
-        print(
-            f"[Nikki STEP] rust_ctl.adaptive_scene: mode=python_fallback hwnd={foreground.hwnd} "
-            f"pid={foreground.pid} title={foreground.title!r} elements={len(data.get('elements') or ())} "
-            f"uia_ms={round(t_uia_ms, 1)}",
-            flush=True,
-        )
+        if step_log_enabled():
+            step_log(
+                f"rust_ctl.adaptive_scene: mode=python_fallback hwnd={foreground.hwnd} "
+                f"pid={foreground.pid} title={foreground.title!r} elements={len(data.get('elements') or ())} "
+                f"uia_ms={round(t_uia_ms, 1)}"
+            )
         if foreground.class_name == "#32770" and foreground.title == "Save As":
             result = ui_automation.read_control(foreground, "File name:")
             if result.ok and not result.data.get("truncated"):
@@ -2834,26 +3061,26 @@ class RustControlDriver(ComputerDriver):
 
         scene, wanted = self._scene, str(control or "").strip()
         if scene is None or not wanted or str(window or "").strip() != scene[2]:
-            print(
-                f"[Nikki STEP] rust_ctl.scene_control: miss_window window={window!r} wanted={wanted!r} "
-                f"scene_title={scene[2] if scene else None!r}",
-                flush=True,
-            )
+            if step_log_enabled():
+                step_log(
+                    f"rust_ctl.scene_control: miss_window window={window!r} wanted={wanted!r} "
+                    f"scene_title={scene[2] if scene else None!r}"
+                )
             return None
         age = time.monotonic() - scene[3]
         if age > _SCENE_FRESH_S:
-            print(
-                f"[Nikki STEP] rust_ctl.scene_control: stale_scene wanted={wanted!r} age_s={age:.2f}",
-                flush=True,
-            )
+            if step_log_enabled():
+                step_log(
+                    f"rust_ctl.scene_control: stale_scene wanted={wanted!r} age_s={age:.2f}"
+                )
             return None
         front = window_guard.foreground_window()
         if not front or (int(front.hwnd), int(front.pid)) != scene[:2]:
-            print(
-                f"[Nikki STEP] rust_ctl.scene_control: foreground_changed wanted={wanted!r} "
-                f"expected={scene[:2]} actual={(front.hwnd, front.pid) if front else None}",
-                flush=True,
-            )
+            if step_log_enabled():
+                step_log(
+                    f"rust_ctl.scene_control: foreground_changed wanted={wanted!r} "
+                    f"expected={scene[:2]} actual={(front.hwnd, front.pid) if front else None}"
+                )
             return None
 
         def _pick(raw_nodes: Any, source: str) -> Optional[dict[str, Any]]:
@@ -2869,22 +3096,22 @@ class RustControlDriver(ComputerDriver):
             matches = direct or usable
             if len(matches) == 1:
                 chosen = dict(matches[0])
-                print(
-                    f"[Nikki STEP] rust_ctl.scene_control: hit source={source} wanted={wanted!r} "
-                    f"id={chosen.get('id')} role={chosen.get('role')} state={chosen.get('state')} rect={chosen.get('rect')}",
-                    flush=True,
-                )
+                if step_log_enabled():
+                    step_log(
+                        f"rust_ctl.scene_control: hit source={source} wanted={wanted!r} "
+                        f"id={chosen.get('id')} role={chosen.get('role')} state={chosen.get('state')} rect={chosen.get('rect')}"
+                    )
                 return chosen
-            exact_all = [
-                (n.get("id"), n.get("role"), n.get("is_enabled"), n.get("state"), n.get("rect"))
-                for n in raw_nodes or ()
-                if isinstance(n, Mapping) and not n.get("is_protected") and n.get("name") == wanted
-            ]
-            print(
-                f"[Nikki STEP] rust_ctl.scene_control: miss source={source} wanted={wanted!r} "
-                f"matches={len(matches)} exact_all={exact_all[:6]}",
-                flush=True,
-            )
+            if step_log_enabled():
+                exact_all = [
+                    (n.get("id"), n.get("role"), n.get("is_enabled"), n.get("state"), n.get("rect"))
+                    for n in raw_nodes or ()
+                    if isinstance(n, Mapping) and not n.get("is_protected") and n.get("name") == wanted
+                ]
+                step_log(
+                    f"rust_ctl.scene_control: miss source={source} wanted={wanted!r} "
+                    f"matches={len(matches)} exact_all={exact_all[:6]}"
+                )
             return None
 
         # Prefer the exact snapshot nodes already fetched by adaptive_scene() so we do

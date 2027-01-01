@@ -58,6 +58,42 @@ VISION_MODEL_EVALUATION: tuple[dict[str, Any], ...] = (
         "bundle_default": False,
     },
     {
+        "name": "UI-TARS-2B-SFT (Q4_K_M GGUF, optional pack)",
+        "pack_id": "ui-tars-2b-q4",
+        "license": "Apache-2.0",
+        "disk_mb": 1600,
+        "vram_gb": "0-2.5 GB (CPU/GPU GGUF)",
+        "ram_gb": "1.5-2.5",
+        "latency_note": "Opt-in fallback only when UIA is sparse and OCR misses",
+        "offline": True,
+        "windows_support": "Ollama / llama.cpp GGUF",
+        "bundle_default": False,
+    },
+    {
+        "name": "Qwen2-VL-2B-Instruct (Q4_K_M GGUF, optional pack)",
+        "pack_id": "qwen2-vl-2b-q4",
+        "license": "Apache-2.0",
+        "disk_mb": 1500,
+        "vram_gb": "0-2.5 GB (CPU/GPU GGUF)",
+        "ram_gb": "1.5-2.5",
+        "latency_note": "Opt-in fallback only when UIA is sparse and OCR misses",
+        "offline": True,
+        "windows_support": "Ollama / llama.cpp GGUF",
+        "bundle_default": False,
+    },
+    {
+        "name": "Qwen2.5-VL-3B-Instruct (excluded from default packs)",
+        "pack_id": None,
+        "license": "Qwen Research License Agreement (restrictive; NOT Apache-2.0)",
+        "disk_mb": 2200,
+        "vram_gb": "2-4 GB",
+        "ram_gb": "2.5-4",
+        "latency_note": "Documented only; excluded from installable packs due to license",
+        "offline": True,
+        "windows_support": "Transformers / safetensors",
+        "bundle_default": False,
+    },
+    {
         "name": "UI-TARS-1.5-7B",
         "license": "Apache-2.0",
         "disk_mb": 15000,
@@ -320,3 +356,99 @@ def verify_or_relocate_target(
         + (" — re-authorization required." if needs_reauth else " within safe drift.")
     )
     return RelocationResult("relocated", best, drift, needs_reauth, reason)
+
+
+def should_escalate_to_tier3(
+    screen: Optional[ScreenRepresentation],
+    *,
+    query: str = "",
+    ocr_matched: bool = False,
+    pack_enabled: Optional[bool] = None,
+    cloud_escalate: Optional[bool] = None,
+) -> tuple[bool, str]:
+    """Return `(should_run, mode)` for opt-in Tier 3 visual grounding.
+
+    Triggers ONLY when UIA/structured controls are sparse, OCR misses, and
+    the user explicitly enabled the local VLM pack or cloud escalation.
+    """
+    from nikki.agent import vlm_pack
+
+    if screen is None or not bool(screen.diagnostics.get("need_fallback", False)):
+        return False, "uia_sufficient"
+    if ocr_matched:
+        return False, "ocr_hit"
+    wanted = " ".join(str(query or "").split()).casefold()
+    if wanted:
+        for elem in screen.elements:
+            if elem.source == "ocr" and elem.enabled and not elem.is_protected:
+                if wanted in elem.label.casefold():
+                    return False, "ocr_hit"
+    local_on = vlm_pack.env_pack_enabled() if pack_enabled is None else bool(pack_enabled)
+    cloud_on = vlm_pack.env_cloud_escalate_enabled() if cloud_escalate is None else bool(cloud_escalate)
+    if local_on:
+        return True, "local_vlm"
+    if cloud_on:
+        return True, "cloud"
+    return False, "disabled"
+
+
+def run_tier3_grounding(
+    image_bytes: bytes,
+    *,
+    width: int,
+    height: int,
+    query: str = "",
+    screen: Optional[ScreenRepresentation] = None,
+    ocr_matched: bool = False,
+    grounder: Optional[Any] = None,
+    cloud_grounder: Optional[Any] = None,
+    pack_enabled: Optional[bool] = None,
+    cloud_escalate: Optional[bool] = None,
+) -> list[dict[str, Any]]:
+    """Run opt-in Tier 3 visual grounding and sanitize detections.
+
+    Allocates zero extra model memory when disabled or when UIA/OCR succeeds.
+    """
+    should_run, mode = should_escalate_to_tier3(
+        screen,
+        query=query,
+        ocr_matched=ocr_matched,
+        pack_enabled=pack_enabled,
+        cloud_escalate=cloud_escalate,
+    )
+    if not should_run or not image_bytes or width <= 0 or height <= 0:
+        return []
+    chosen = grounder if mode == "local_vlm" else cloud_grounder
+    if chosen is None:
+        if mode != "local_vlm":
+            return []
+        from nikki.agent import vlm_pack
+
+        chosen = vlm_pack.OllamaLocalVlmGrounder()
+    try:
+        raw_items = chosen.detect(image_bytes, width=int(width), height=int(height), query=query)
+    except TypeError:
+        raw_items = chosen.detect(image_bytes, width=int(width), height=int(height))
+    out: list[dict[str, Any]] = []
+    for raw in raw_items or ():
+        if not isinstance(raw, Mapping):
+            continue
+        bbox = _parse_bbox(raw.get("bbox") or raw.get("rect"))
+        if bbox is None:
+            continue
+        label, protected = _clean_label(raw.get("label") or raw.get("name") or raw.get("text") or "", bool(raw.get("is_protected")))
+        if protected or not label:
+            continue
+        try:
+            conf = max(0.0, min(1.0, float(raw.get("confidence", 0.5))))
+        except (TypeError, ValueError):
+            conf = 0.5
+        out.append({
+            "label": label,
+            "bbox": list(bbox),
+            "confidence": conf,
+            "role": str(raw.get("role") or "icon").strip().lower(),
+            "source": "vision_model",
+        })
+    return out
+

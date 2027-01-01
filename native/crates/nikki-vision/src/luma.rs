@@ -69,6 +69,56 @@ pub fn bgra_to_cv_luma(width: u32, height: u32, bgra: &[u8]) -> Result<Vec<u8>, 
     Ok(luma)
 }
 
+/// Returns `true` when a BGRA capture is blank (all-black or completely zeroed/unrendered),
+/// typical of hardware-accelerated Electron/GPU/UWP windows under `PrintWindow`.
+///
+/// Intentional dark-mode windows contain UI text, icons, or borders above near-black luminance
+/// and therefore return `false`.
+pub fn is_blank_or_black_bgra(width: u32, height: u32, bgra: &[u8]) -> bool {
+    let w = width as usize;
+    let h = height as usize;
+    if w == 0 || h == 0 {
+        return true;
+    }
+    let Some(expected_bytes) = w.checked_mul(h).and_then(|px| px.checked_mul(4)) else {
+        return true;
+    };
+    if bgra.len() < expected_bytes {
+        return true;
+    }
+    let Ok(luma) = bgra_to_cv_luma(width, height, bgra) else {
+        return true;
+    };
+    if luma.is_empty() {
+        return true;
+    }
+    let mut near_black = 0usize;
+    let mut zero_alpha = 0usize;
+    let mut max_luma = 0u8;
+    for &px in &luma {
+        if px <= 2 {
+            near_black += 1;
+        }
+        if px > max_luma {
+            max_luma = px;
+        }
+    }
+    for dy in 0..CV_H {
+        let sy = (dy * h) / CV_H;
+        for dx in 0..CV_W {
+            let sx = (dx * w) / CV_W;
+            let a = bgra[(sy * w + sx) * 4 + 3];
+            if a == 0 {
+                zero_alpha += 1;
+            }
+        }
+    }
+    let total = luma.len();
+    let all_zero_alpha = zero_alpha * 100 >= total * 99;
+    let mostly_black = near_black * 100 >= total * 99 && max_luma <= 8;
+    all_zero_alpha || mostly_black
+}
+
 /// Computes a fast Manhattan edge-gradient map for a `CV_W * CV_H` luma buffer.
 ///
 /// Border pixels are `0`. Interior pixels are `(|L[x+1,y] - L[x-1,y]| + |L[x,y+1] - L[x,y-1]|) >> 1`.
@@ -398,5 +448,41 @@ impl FrameDelta {
             }
         }
         found.then_some((min_c, min_r, max_c, max_r))
+    }
+}
+
+#[cfg(test)]
+mod blank_frame_tests {
+    use super::is_blank_or_black_bgra;
+
+    #[test]
+    fn detects_black_zero_alpha_and_invalid_frames_without_false_positive_on_dark_ui() {
+        assert!(is_blank_or_black_bgra(0, 10, &[]));
+        assert!(is_blank_or_black_bgra(4, 4, &[0u8; 8]));
+
+        // Pure opaque black (alpha=255, RGB=0) -> blank/black
+        let mut black = vec![0u8; 16 * 16 * 4];
+        for px in black.chunks_exact_mut(4) {
+            px[3] = 255;
+        }
+        assert!(is_blank_or_black_bgra(16, 16, &black));
+
+        // Zero-alpha transparent frame even with non-zero RGB -> blank
+        let mut zero_alpha = vec![200u8; 16 * 16 * 4];
+        for px in zero_alpha.chunks_exact_mut(4) {
+            px[3] = 0;
+        }
+        assert!(is_blank_or_black_bgra(16, 16, &zero_alpha));
+
+        // Dark-mode window with >1% bright chrome/text pixels -> NOT blank
+        let mut dark_ui = black.clone();
+        for i in 0..8 {
+            let off = i * 4;
+            dark_ui[off] = 180;
+            dark_ui[off + 1] = 180;
+            dark_ui[off + 2] = 180;
+            dark_ui[off + 3] = 255;
+        }
+        assert!(!is_blank_or_black_bgra(16, 16, &dark_ui));
     }
 }

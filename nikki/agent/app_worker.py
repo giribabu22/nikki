@@ -11,6 +11,7 @@ from nikki.agent.agent_common import AgentError
 from nikki.agent.gateway import GatewayResult, Step
 from nikki.agent.mouse_motion import MouseOverrideError
 from nikki.agent.schemas import PlanStep, TaskStatus, ToolOutcome, Verdict
+from nikki.core.app_log import step_log, step_log_enabled
 
 log = logging.getLogger(__name__)
 
@@ -258,11 +259,11 @@ class AppWorker:
         if status.blocked:
             raise _End(TaskStatus.FAILED, status.reason or "That window is off limits for me.")
         self.window, self.app = dict(window), app_surface.app_name(window)
-        print(
-            f"[Nikki STEP] app_worker._use: app={self.app!r} hwnd={window.get('hwnd')} "
-            f"pid={window.get('pid')} title={window.get('title')!r}",
-            flush=True,
-        )
+        if step_log_enabled():
+            step_log(
+                f"app_worker._use: app={self.app!r} hwnd={window.get('hwnd')} "
+                f"pid={window.get('pid')} title={window.get('title')!r}"
+            )
         self.adapter.use_window(int(window.get("hwnd") or 0), int(window.get("pid") or 0))
         kept = app_work.of_window(int(window.get("hwnd") or 0), int(window.get("pid") or 0))
         self.kept = kept
@@ -312,11 +313,11 @@ class AppWorker:
             1 for n in look.nodes
             if n.get("role") in ("btn", "edit", "combo", "link", "chk", "rad", "tab", "menu", "item")
         )
-        print(
-            f"[Nikki STEP] app_worker._look: app={self.app!r} hwnd={look.hwnd} "
-            f"nodes={len(look.nodes)} interactive={interactive} dialog={bool(look.in_the_way())}",
-            flush=True,
-        )
+        if step_log_enabled():
+            step_log(
+                f"app_worker._look: app={self.app!r} hwnd={look.hwnd} "
+                f"nodes={len(look.nodes)} interactive={interactive} dialog={bool(look.in_the_way())}"
+            )
         if interactive <= 3 and not look.in_the_way():
             driver = self._driver()
             ocr_fn = getattr(driver, "ocr_window", None)
@@ -428,24 +429,26 @@ class AppWorker:
             fresh = self._look()
             self.answer = app_planner.answer_from_screen(self.request, fresh, done=self.done, ask=self._ask)
         if self.answer:
-            print(f"[Nikki STEP] app_worker._finish: answer changes={self.changes} verdict={self._verdict()}", flush=True)
+            if step_log_enabled():
+                step_log(f"app_worker._finish: answer changes={self.changes} verdict={self._verdict()}")
             raise _End(TaskStatus.COMPLETED, self.answer, self._verdict())
         if not self.done:
-            print(f"[Nikki STEP] app_worker._finish: failed_nothing_done problem={self.problem!r}", flush=True)
+            if step_log_enabled():
+                step_log(f"app_worker._finish: failed_nothing_done problem={self.problem!r}")
             raise _End(TaskStatus.FAILED, self.problem and f"I couldn't do that: {self.problem}." or (
                 f"I didn't find anything to do for that in {self.app}."))
         if re.search(r"\b(?:draw|sketch)\b", self.request, re.IGNORECASE) and self.changes == 0:
-            print(
-                f"[Nikki STEP] app_worker._finish: refused_false_verified request={self.request!r} "
-                f"done={self.done!r} changes=0",
-                flush=True,
-            )
+            if step_log_enabled():
+                step_log(
+                    f"app_worker._finish: refused_false_verified request={self.request!r} "
+                    f"done={self.done!r} changes=0"
+                )
             raise _End(TaskStatus.FAILED, self._so_far("I couldn't actually draw anything on the canvas."))
-        print(
-            f"[Nikki STEP] app_worker._finish: completed changes={self.changes} verdict={self._verdict()} "
-            f"summary={self._summary()!r}",
-            flush=True,
-        )
+        if step_log_enabled():
+            step_log(
+                f"app_worker._finish: completed changes={self.changes} verdict={self._verdict()} "
+                f"summary={self._summary()!r}"
+            )
         raise _End(TaskStatus.COMPLETED, self._summary(), self._verdict())
 
     def _plan_shown(self, steps: list[dict[str, Any]]) -> list[PlanStep]:
@@ -480,11 +483,11 @@ class AppWorker:
                 raise _End(TaskStatus.FAILED, self._so_far("I couldn't work out the next step."))
             self._missed("planning", "I couldn't work out what to do on this screen")
         self.problem = ""
-        print(
-            f"[Nikki STEP] app_worker._screen: app={self.app!r} steps={[(s.get('do'), s.get('app') or s.get('on_name') or s.get('on')) for s in plan.steps]} "
-            f"then={plan.then!r}",
-            flush=True,
-        )
+        if step_log_enabled():
+            step_log(
+                f"app_worker._screen: app={self.app!r} steps={[(s.get('do'), s.get('app') or s.get('on_name') or s.get('on')) for s in plan.steps]} "
+                f"then={plan.then!r}"
+            )
         if not plan.steps:
             self._finish(look)
         self._run_steps(plan.steps, look)
@@ -630,11 +633,11 @@ class AppWorker:
              support: bool = False) -> bool:
         args = {**args, "step": self.runner.step_count + 1} if tool.startswith("app_") else args
         result = self._send(tool, args, shown)
-        print(
-            f"[Nikki STEP] app_worker._act: tool={tool} said={said!r} step={result.step.value} "
-            f"verdict={result.verification.verdict.value if result.verification else None}",
-            flush=True,
-        )
+        if step_log_enabled():
+            step_log(
+                f"app_worker._act: tool={tool} said={said!r} step={result.step.value} "
+                f"verdict={result.verification.verdict.value if result.verification else None}"
+            )
         if result.step == Step.ELEMENT_MISSING:
             self._missed(said, app_surface.sentence(result.inspected.for_model if result.inspected else result.reason))
         outcome, verdict = result.outcome, result.verification.verdict
@@ -674,11 +677,11 @@ class AppWorker:
         self.drawing = True
         plan = app_planner.plan_drawing(self.request, easel.areas, easel.swatches, app=self.app, done=self.done,
                                         asked=self.asked, ask=self._ask)
-        print(
-            f"[Nikki STEP] app_worker._draw: app={self.app!r} areas={len(easel.areas)} "
-            f"swatches={len(easel.swatches)} plan={plan.steps if plan else None!r}",
-            flush=True,
-        )
+        if step_log_enabled():
+            step_log(
+                f"app_worker._draw: app={self.app!r} areas={len(easel.areas)} "
+                f"swatches={len(easel.swatches)} plan={plan.steps if plan else None!r}"
+            )
         if plan is None:
             raise _End(TaskStatus.FAILED, self._so_far("I couldn't work out how to do that on the drawing."))
         if not plan.steps:

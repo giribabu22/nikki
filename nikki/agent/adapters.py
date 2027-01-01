@@ -13,6 +13,7 @@ from nikki.agent import app_surface
 from nikki.agent.agent_common import AgentError
 from nikki.agent.overlay_tools import OVERLAY_SCHEMAS
 from nikki.agent.schemas import AgentAction, ToolOutcome
+from nikki.core.app_log import step_log, step_log_enabled
 
 FINISH_TOOL = "finish"
 
@@ -347,6 +348,60 @@ LOCAL_SCHEMAS: dict[str, dict] = {
         },
         ["path", "slides"],
     ),
+    "excel_paste_live": _fn(
+        "excel_paste_live",
+        "Paste a formula-safe table into an already-open spreadsheet window (Excel, Calc, Sheets) via clipboard TSV + Ctrl+V, then verify readback with Ctrl+C.",
+        {
+            "window": {"type": "string", "description": "Target open spreadsheet window title"},
+            "rows": {"type": "array", "description": "2D array of row cells"},
+            "target_cell": {"type": "string", "description": "Optional starting cell like A1 or B2"},
+            "allow_formulas": {"type": "boolean", "description": "Allow safe formulas (SUM/AVERAGE/IF/...)"},
+            "verify_readback": {"type": "boolean", "description": "Copy back and compare values (default true)"},
+        },
+        ["window", "rows"],
+    ),
+    "office_recalc": _fn(
+        "office_recalc",
+        "Evaluate cached formula values in an existing .xlsx workbook via optional guarded pywin32 COM (macros disabled, headless cleanup). Use only when formula values are needed.",
+        {
+            "path": {"type": "string", "description": "Existing workbook path inside allowed folders"},
+            "sheet_name": {"type": "string", "description": "Optional worksheet name"},
+            "cell_range": {"type": "string", "description": "Optional A1 range like A1:D20"},
+            "save": {"type": "boolean", "description": "Save cached formula values back (default true)"},
+        },
+        ["path"],
+    ),
+    "office_edit_open": _fn(
+        "office_edit_open",
+        "Read or edit an already-open Excel, Word, or PowerPoint document via optional guarded pywin32 COM without quitting the user's app.",
+        {
+            "app": {"type": "string", "enum": ["excel", "word", "powerpoint"], "description": "Open Office app"},
+            "action": {
+                "type": "string",
+                "enum": [
+                    "write_cells", "read_cells",
+                    "append_text", "replace_text", "read_text",
+                    "add_slide", "update_slide", "read_slides",
+                ],
+                "description": "Operation to perform on the open file",
+            },
+            "document_name": {"type": "string", "description": "Optional window/file name substring"},
+            "sheet_name": {"type": "string", "description": "Optional Excel worksheet name"},
+            "start_cell": {"type": "string", "description": "Excel starting cell (default A1)"},
+            "cell_range": {"type": "string", "description": "Optional Excel range to read back"},
+            "rows": {"type": "array", "description": "2D row array for Excel write_cells"},
+            "allow_formulas": {"type": "boolean", "description": "Allow safe Excel formulas"},
+            "recalc": {"type": "boolean", "description": "Recalculate sheet after Excel write_cells"},
+            "text": {"type": "string", "description": "Text for Word append_text"},
+            "find_text": {"type": "string", "description": "Search text for Word replace_text"},
+            "replace_text": {"type": "string", "description": "Replacement text for Word replace_text"},
+            "title": {"type": "string", "description": "Slide title for PowerPoint add_slide/update_slide"},
+            "bullets": {"type": "array", "description": "Slide bullet strings for PowerPoint"},
+            "slide_index": {"type": "integer", "description": "1-based slide index for PowerPoint update_slide"},
+            "save": {"type": "boolean", "description": "Save changes after editing (default false)"},
+        },
+        ["app", "action"],
+    ),
     "explorer_plan_drop": _fn(
         "explorer_plan_drop",
         "Validate and plan a safe File Explorer drag-and-drop move (asks approval).",
@@ -489,7 +544,8 @@ class WindowsAdapter:
         local: Iterable[str] = (
             "move_file", "find_files", "copy_file", "move_any", "rename_file", "recycle_file",
             "write_file", "edit_file",
-            "excel_build_tsv", "excel_build_xlsx", "word_build_docx", "powerpoint_build_pptx", "explorer_plan_drop",
+            "excel_build_tsv", "excel_build_xlsx", "word_build_docx", "powerpoint_build_pptx",
+            "excel_paste_live", "office_recalc", "office_edit_open", "explorer_plan_drop",
             "app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type", "app_set", "app_drag",
             "list_windows", "app_inspect", "window_manage", "app_hotkey", "app_send_keys",
             "app_snapshot", "app_screenshot",
@@ -705,16 +761,16 @@ class WindowsAdapter:
             node = lookup(window, control)
             source = "scene_control" if node is not None else "miss"
         if isinstance(node, dict):
-            print(
-                f"[Nikki STEP] adapters._control_node: source={source} window={window!r} "
-                f"control={control!r} id={node.get('id')} role={node.get('role')} rect={node.get('rect')}",
-                flush=True,
-            )
+            if step_log_enabled():
+                step_log(
+                    f"adapters._control_node: source={source} window={window!r} "
+                    f"control={control!r} id={node.get('id')} role={node.get('role')} rect={node.get('rect')}"
+                )
             return node
-        print(
-            f"[Nikki STEP] adapters._control_node: source={source} window={window!r} control={control!r} -> None",
-            flush=True,
-        )
+        if step_log_enabled():
+            step_log(
+                f"adapters._control_node: source={source} window={window!r} control={control!r} -> None"
+            )
         return None
 
     @staticmethod
@@ -918,11 +974,11 @@ class WindowsAdapter:
         if callable(rebind):
             rebound = rebind(target)
             if rebound and rebound != old_id:
-                print(
-                    f"[Nikki STEP] adapters._act_on_control: rebound id {old_id!r} -> {rebound!r} "
-                    f"name={target.get('name')!r} role={target.get('role')!r} rect={target.get('rect')}",
-                    flush=True,
-                )
+                if step_log_enabled():
+                    step_log(
+                        f"adapters._act_on_control: rebound id {old_id!r} -> {rebound!r} "
+                        f"name={target.get('name')!r} role={target.get('role')!r} rect={target.get('rect')}"
+                    )
                 target["element_id"] = rebound
         verb, options = app_surface.plan_act(action.tool, args, target)
         if verb == "drag" and len(options["to"]) != 2:
@@ -932,19 +988,19 @@ class WindowsAdapter:
         try:
             result = driver.act(target, verb, **options)
         except AgentError as exc:
-            print(
-                f"[Nikki STEP] adapters._act_on_control: error code={exc.code!r} id={target.get('element_id')!r} "
-                f"name={target.get('name')!r} msg={exc.message!r}",
-                flush=True,
-            )
+            if step_log_enabled():
+                step_log(
+                    f"adapters._act_on_control: error code={exc.code!r} id={target.get('element_id')!r} "
+                    f"name={target.get('name')!r} msg={exc.message!r}"
+                )
             if exc.code == "sidecar_crashed":
                 raise
             return ToolOutcome(False, app_surface.problem_words(exc.code, exc.message, target), {}, exc.code)
-        print(
-            f"[Nikki STEP] adapters._act_on_control: ok id={target.get('element_id')!r} verb={verb!r} "
-            f"name={target.get('name')!r} verified={result.get('verified')} changed={result.get('changed')}",
-            flush=True,
-        )
+        if step_log_enabled():
+            step_log(
+                f"adapters._act_on_control: ok id={target.get('element_id')!r} verb={verb!r} "
+                f"name={target.get('name')!r} verified={result.get('verified')} changed={result.get('changed')}"
+            )
         return app_surface.outcome_of(result, verb, target, options, args)
 
     @staticmethod
@@ -1281,7 +1337,8 @@ class WindowsAdapter:
                 verb = "Overwrote" if data.get("overwritten") else "Wrote"
                 return ToolOutcome(True, f"{verb} {data['file']} ({data.get('bytes', 0)} bytes).", data)
             if action.tool in (
-                "excel_build_tsv", "excel_build_xlsx", "word_build_docx", "powerpoint_build_pptx", "explorer_plan_drop",
+                "excel_build_tsv", "excel_build_xlsx", "word_build_docx", "powerpoint_build_pptx",
+                "excel_paste_live", "office_recalc", "office_edit_open", "explorer_plan_drop",
             ):
                 return self.run_office_skill(action.tool, args)
             if action.tool == "edit_file":
@@ -1371,16 +1428,16 @@ class WindowsAdapter:
                     if node is not None and node.get("id"):
                         data = driver.invoke_control(**self._element_verify_kwargs(node))
                         msg = str(data.get("message") or "").strip() or f"Clicked {ctrl} in {win}."
-                        print(
-                            f"[Nikki STEP] adapters.app_click: ok=True window={win!r} control={ctrl!r} "
-                            f"id={node.get('id')} msg={msg!r}",
-                            flush=True,
-                        )
+                        if step_log_enabled():
+                            step_log(
+                                f"adapters.app_click: ok=True window={win!r} control={ctrl!r} "
+                                f"id={node.get('id')} msg={msg!r}"
+                            )
                         return ToolOutcome(True, msg, data)
-                    print(
-                        f"[Nikki STEP] adapters.app_click: ok=False code=target_not_cached window={win!r} control={ctrl!r}",
-                        flush=True,
-                    )
+                    if step_log_enabled():
+                        step_log(
+                            f"adapters.app_click: ok=False code=target_not_cached window={win!r} control={ctrl!r}"
+                        )
                     return ToolOutcome(
                         False,
                         "Target control is not in the current snapshot cache; observe the window first.",
@@ -2126,10 +2183,10 @@ class WindowsAdapter:
         return out
 
     def run_office_skill(self, tool: str, args: Mapping[str, Any]) -> ToolOutcome:
-        """Execute a pure-stdlib Office/Explorer skill handler inside allowed file roots."""
+        """Execute Office/Explorer skill handlers inside allowed roots, live TSV, or optional guarded COM."""
         from nikki.agent import files
         from nikki.agent.agent_common import AgentError
-        from nikki.agent.skills import office_skills
+        from nikki.agent.skills import office_com, office_skills
 
         try:
             if tool == "excel_build_tsv":
@@ -2138,6 +2195,74 @@ class WindowsAdapter:
                     allow_formulas=bool(args.get("allow_formulas", False)),
                 )
                 return ToolOutcome(True, tsv, {"tsv": tsv, "verified": True})
+            if tool == "excel_paste_live":
+                driver = getattr(self, "_driver", lambda: None)() if hasattr(self, "_driver") else getattr(self, "_client", None)
+                if driver is None:
+                    from nikki.agent import drivers
+
+                    driver = drivers.get_driver()
+                if driver is None or not callable(getattr(driver, "clipboard_write", None)):
+                    return ToolOutcome(
+                        False,
+                        "Desktop driver with clipboard support is unavailable for live Excel paste.",
+                        {"verified": False},
+                        "driver_unavailable",
+                    )
+                win_name = str(args.get("window") or "").strip()
+                if not win_name:
+                    return ToolOutcome(False, "excel_paste_live requires a target window title.", {}, "invalid_args")
+                res = office_skills.paste_table_live(
+                    driver,
+                    win_name,
+                    args.get("rows") or (),
+                    target_cell=str(args.get("target_cell") or ""),
+                    allow_formulas=bool(args.get("allow_formulas", False)),
+                    verify_readback=bool(args.get("verify_readback", True)),
+                    expected_hwnd=args.get("expected_hwnd") if isinstance(args.get("expected_hwnd"), int) else None,
+                    expected_pid=args.get("expected_pid") if isinstance(args.get("expected_pid"), int) else None,
+                )
+                if res["verified"]:
+                    rng = f" ({res['range']})" if res.get("range") else ""
+                    msg = f"Pasted {res['rows_sent']}x{res['cols_sent']} table into {win_name}{rng}" + (
+                        " and verified readback." if res.get("readback_checked") else "."
+                    )
+                    return ToolOutcome(True, msg, res)
+                mismatches = res.get("mismatches") or []
+                return ToolOutcome(
+                    False,
+                    f"Pasted table into {win_name}, but readback had {len(mismatches)} mismatch(es).",
+                    res,
+                    "verify_failed",
+                )
+            if tool == "office_recalc":
+                raw_path = str(args.get("path") or "").strip()
+                if not raw_path:
+                    return ToolOutcome(False, "office_recalc requires a workbook path.", {}, "invalid_args")
+                res = office_com.excel_recalc_workbook(
+                    raw_path,
+                    sheet_name=str(args.get("sheet_name") or ""),
+                    cell_range=str(args.get("cell_range") or ""),
+                    save=bool(args.get("save", True)),
+                )
+                return ToolOutcome(
+                    True,
+                    f"Recalculated {res['file']} ({res['rows']} row(s){', saved' if res['saved'] else ''}).",
+                    res,
+                )
+            if tool == "office_edit_open":
+                app_name = str(args.get("app") or "").strip()
+                action_name = str(args.get("action") or "").strip()
+                if not app_name or not action_name:
+                    return ToolOutcome(False, "office_edit_open requires 'app' and 'action'.", {}, "invalid_args")
+                res = office_com.edit_open_office(app_name, action_name, args)
+                ok = bool(res.get("verified"))
+                target_label = res.get("workbook") or res.get("document") or res.get("presentation") or app_name
+                msg = (
+                    f"Completed {action_name} on open {app_name} file '{target_label}'."
+                    if ok
+                    else f"{action_name} on open {app_name} file '{target_label}' could not be verified."
+                )
+                return ToolOutcome(ok, msg, res, None if ok else "verify_failed")
             if tool == "explorer_plan_drop":
                 plan = office_skills.plan_explorer_drop(
                     str(args.get("source_path") or ""),
@@ -2161,39 +2286,39 @@ class WindowsAdapter:
                 raw_path = str(args.get("path") or "").strip()
                 if not raw_path:
                     return ToolOutcome(False, f"{tool} requires a destination path.", {}, "invalid_args")
-                target = files._resolve_editable(raw_path, must_exist=False)
-                if target.exists() and not bool(args.get("overwrite", False)):
-                    return ToolOutcome(False, f"File already exists: {target.name}. Pass overwrite=True to replace.", {}, "exists")
+                overwrite = bool(args.get("overwrite", False))
                 if tool == "excel_build_xlsx":
                     blob = office_skills.build_xlsx_bytes(
                         args.get("rows") or (),
                         sheet_name=str(args.get("sheet_name") or "Sheet1"),
                         allow_formulas=bool(args.get("allow_formulas", False)),
                     )
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(blob)
-                    check = office_skills.verify_xlsx_bytes(target.read_bytes())
+                    written = files.write_bytes_with_undo(raw_path, blob, overwrite=overwrite)
+                    check = office_skills.verify_xlsx_bytes(blob)
                 elif tool == "word_build_docx":
                     blob = office_skills.build_docx_bytes(
                         title=str(args.get("title") or ""),
                         paragraphs=args.get("paragraphs") or (),
                         table_rows=args.get("table_rows") or (),
                     )
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(blob)
-                    check = office_skills.verify_docx_bytes(target.read_bytes())
+                    written = files.write_bytes_with_undo(raw_path, blob, overwrite=overwrite)
+                    check = office_skills.verify_docx_bytes(blob)
                 else:
                     blob = office_skills.build_pptx_bytes(args.get("slides") or ())
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(blob)
-                    check = office_skills.verify_pptx_bytes(target.read_bytes())
+                    written = files.write_bytes_with_undo(raw_path, blob, overwrite=overwrite)
+                    check = office_skills.verify_pptx_bytes(blob)
+                verified = bool(written.get("verified") and check.get("verified"))
                 return ToolOutcome(
-                    bool(check.get("verified")),
-                    f"Wrote and verified {target.name} ({len(blob)} bytes).",
-                    {"path": str(target), "file": target.name, "bytes": len(blob), **check},
-                    None if check.get("verified") else "verify_failed",
+                    verified,
+                    f"Wrote and verified {written['file']} ({written['bytes']} bytes).",
+                    {**written, **check, "verified": verified},
+                    None if verified else "verify_failed",
                 )
             return ToolOutcome(False, f"Unsupported office skill tool: {tool}.", {}, "unknown_tool")
+        except office_com.COMUnavailableError as exc:
+            return ToolOutcome(False, str(exc), {"verified": False}, "com_unavailable")
+        except office_com.COMTimeoutError as exc:
+            return ToolOutcome(False, str(exc), {"verified": False}, "timeout")
         except (AgentError, ValueError, TypeError, OSError) as exc:
             code = getattr(exc, "code", None) or "failed"
             return ToolOutcome(False, str(exc), {"verified": False}, code)

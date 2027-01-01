@@ -18,6 +18,7 @@ from PIL import Image, ImageChops, ImageDraw
 
 from nikki.agent import files, gateway
 from nikki.agent.nuace import Blocked, Goal, Pending, Proposal, Subgoal
+from nikki.core.app_log import step_log, step_log_enabled
 from nikki.perception import dpi
 
 log = logging.getLogger(__name__)
@@ -914,8 +915,9 @@ def understand(
         )
 
     # 6. Original draw/create command (including natural phrasings, optional brush size & export format).
-    if not has_paint_name and not re.search(r"\bhouse drawing\b", cleaned, re.I):
+    if not has_paint_name and not has_session and not re.search(r"\bhouse drawing\b", cleaned, re.I):
         raise Blocked("Please name Paint in the drawing request.")
+    reuse_existing = bool(has_session and not re.search(r"^(?:open|launch|start) ", cleaned, re.I))
     stripped = re.sub(r"\bin (?:microsoft )?paint\b", "", cleaned, count=1, flags=re.I)
     stripped = " ".join(stripped.split())
     match = re.fullmatch(
@@ -983,7 +985,7 @@ def understand(
         return PaintGoal(
             f"draw {subject}",
             f"{'Saved' if save else 'Visible'} {colour_val + ' ' if colour_val else ''}{subject} drawing",
-            (("new document" if save else "untitled document"), "white canvas"),
+            (("existing Paint window" if reuse_existing else ("new document" if save else "untitled document")), "white canvas"),
             ("no overwrite", "Desktop only") if save else ("leave open",),
             (name,) if save else (),
             (f"readable {fmt}", f"matches {subject}") if save else (f"visible {subject}",),
@@ -992,7 +994,7 @@ def understand(
             shape="freeform",
             tool=resolved_tool,
             colour=colour_val,
-            existing=False,
+            existing=reuse_existing,
             mode="draw",
             element="freeform",
             brush_size=px,
@@ -1015,7 +1017,7 @@ def understand(
     return PaintGoal(
         f"draw {shape}",
         f"{'Saved' if save else 'Visible'} {colour_val + ' ' if colour_val else ''}{shape} drawing",
-        (("new document" if save else "untitled document"), "white canvas"),
+        (("existing Paint window" if reuse_existing else ("new document" if save else "untitled document")), "white canvas"),
         ("no overwrite", "Desktop only") if save else ("leave open",),
         (name,) if save else (),
         (f"readable {fmt}", f"matches {shape}") if save else (f"visible {shape}",),
@@ -1024,7 +1026,7 @@ def understand(
         shape,
         resolved_tool or _TOOLS[shape],
         colour_val,
-        False,
+        reuse_existing,
         mode="draw",
         element=shape,
         brush_size=px,
@@ -1714,7 +1716,7 @@ class Paint:
         raise Blocked("Unsupported live Paint correction.")
 
     def _build_graph(self):
-        if self.mode == "save" or (self.existing and self.mode not in ("add", "recolour", "text", "undo", "redo", "resize", "crop")):
+        if self.mode == "save" or (self.existing and self.mode not in ("draw", "add", "recolour", "text", "undo", "redo", "resize", "crop")):
             fmt = self.image_format or "PNG"
             self.graph = (
                 Subgoal("focus", (), "One active Paint window", "Confirm existing drawing", 1),
@@ -1936,22 +1938,22 @@ class Paint:
                 tools = matches
                 break
         if len(tools) != 1:
-            diag = [
-                (e.get("name"), e.get("control_type"), e.get("enabled"), e.get("states"), e.get("rect"))
-                for e in elements
-                if e.get("name") in candidates
-            ]
-            print(
-                f"[Nikki STEP] paint.toolbar_action: missing_tool wanted={tool_override or self.tool!r} "
-                f"kind={kind} candidates={diag[:6]}",
-                flush=True,
-            )
+            if step_log_enabled():
+                diag = [
+                    (e.get("name"), e.get("control_type"), e.get("enabled"), e.get("states"), e.get("rect"))
+                    for e in elements
+                    if e.get("name") in candidates
+                ]
+                step_log(
+                    f"paint.toolbar_action: missing_tool wanted={tool_override or self.tool!r} "
+                    f"kind={kind} candidates={diag[:6]}"
+                )
             raise Pending(f"Cannot verify the {tool_override or self.tool} tool in Paint.")
-        print(
-            f"[Nikki STEP] paint.toolbar_action: tool={tool_name!r} kind={kind} wanted_state={wanted!r} "
-            f"actual_states={tools[0].get('states')} id={tools[0].get('id')} colour={wanted_colour!r}",
-            flush=True,
-        )
+        if step_log_enabled():
+            step_log(
+                f"paint.toolbar_action: tool={tool_name!r} kind={kind} wanted_state={wanted!r} "
+                f"actual_states={tools[0].get('states')} id={tools[0].get('id')} colour={wanted_colour!r}"
+            )
         if wanted not in tools[0]["states"]:
             name = tool_name
             expected = f"{name} selected"
@@ -1990,11 +1992,11 @@ class Paint:
                 return size_action(data, target, self.goal.brush_size, stage=stage, menu_open=self._size_menu_open)
             return None
         identity = control(data, name, kind)
-        print(
-            f"[Nikki STEP] paint.toolbar_action: propose app_click window={target[2]!r} control={name!r} "
-            f"kind={kind} expected={expected!r}",
-            flush=True,
-        )
+        if step_log_enabled():
+            step_log(
+                f"paint.toolbar_action: propose app_click window={target[2]!r} control={name!r} "
+                f"kind={kind} expected={expected!r}"
+            )
         return Proposal(stage, "app_click", {"window": target[2], "control": name}, expected, target + (identity,))
 
     def _is_continuing_session(self) -> bool:
@@ -2331,7 +2333,7 @@ class Paint:
             return Proposal(
                 "save", "app_hotkey", {"window": title, "keys": "f12"}, "Paint Save As dialog visible", target
             )
-        if self.existing and self.mode != "add":
+        if self.existing and self.mode == "save":
             raise Blocked("The save-only task cannot draw new strokes.")
         # Group consecutive missing custom/freeform strokes sharing (colour, tool).
         active_colour = self.goal.colour
@@ -2413,12 +2415,12 @@ class Paint:
 
     def verify(self, action, data, outcome):
         pid, hwnd, title = self.window(data)
-        print(
-            f"[Nikki STEP] paint.verify: stage={action.stage} tool={action.tool} "
-            f"control={action.args.get('control')!r} outcome_ok={outcome.ok} "
-            f"error={outcome.error!r} window={title!r}",
-            flush=True,
-        )
+        if step_log_enabled():
+            step_log(
+                f"paint.verify: stage={action.stage} tool={action.tool} "
+                f"control={action.args.get('control')!r} outcome_ok={outcome.ok} "
+                f"error={outcome.error!r} window={title!r}"
+            )
         if action.stage == "focus":
             if (hwnd,) != action.target or not self._title_allowed(title, hwnd=hwnd, process="mspaint.exe", data=data):
                 raise Blocked("Paint changed during focus.")

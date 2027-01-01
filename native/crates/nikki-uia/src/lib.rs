@@ -17,10 +17,12 @@ pub mod stub;
 
 pub use types::{
     DEFAULT_OP_TIMEOUT_MS, DEFAULT_SECRET_KEYWORDS, DESTRUCTIVE_KEYWORDS,
-    MAX_CENTER_DRIFT_PX, MODAL_SAFE_INVOKE_TIMEOUT_MS, PageSnapshot, PointHit, Rect, ScrollDirection, SetValueOps,
-    TargetVerification, UiAction, UiLayer, UiNode, UiSnapshot, UiaActionResult, UiaError,
-    WindowInfo, execute_set_value, is_default_secret_token, normalize_role_tag,
-    run_with_invoke_timeout, verify_live_target,
+    GridCell, GridInfo, MAX_CENTER_DRIFT_PX, MAX_GRID_COLS, MAX_GRID_ROWS, MAX_RICH_TEXT_CHARS,
+    MODAL_SAFE_INVOKE_TIMEOUT_MS, PageSnapshot, PointHit, Rect, ScrollDirection, SetValueOps,
+    TargetVerification, TextSelectionSnapshot, UiAction, UiLayer, UiNode, UiSnapshot,
+    UiaActionResult, UiaError, WindowInfo, WindowPatternAction, WindowState, execute_set_value,
+    is_default_secret_token, normalize_role_tag, run_with_invoke_timeout, validate_grid_coords,
+    verify_live_target,
 };
 
 pub use locate::{MatchKind, Purpose, clean_label, is_control, is_editable, is_interactive};

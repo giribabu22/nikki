@@ -12,6 +12,7 @@ from nikki.agent import gateway
 from nikki.agent.agent_common import AgentError
 from nikki.agent.dialog_guard import detect_dialog, modal_recovery_decision
 from nikki.agent.schemas import PlanStep, TaskStatus, Verdict
+from nikki.core.app_log import step_log, step_log_enabled
 
 
 class Blocked(Exception):
@@ -365,11 +366,11 @@ class AdaptiveTask:
         if self.phase not in {P.POLICY_CHECK, P.WAITING_FOR_APPROVAL}:
             raise Blocked("Input requested outside the policy gate.")
         fresh = self.capture()
-        print(
-            f"[Nikki STEP] nuace.validate: stage={action.stage} tool={action.tool} "
-            f"control={action.args.get('control')!r} elements={len(fresh.get('elements') or ())}",
-            flush=True,
-        )
+        if step_log_enabled():
+            step_log(
+                f"nuace.validate: stage={action.stage} tool={action.tool} "
+                f"control={action.args.get('control')!r} elements={len(fresh.get('elements') or ())}"
+            )
         if self._active_modal_dismiss is not None:
             pid, hwnd, btn_name, _kind = self._active_modal_dismiss
             fresh_win = fresh.get("active_window") or {}

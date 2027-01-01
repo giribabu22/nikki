@@ -145,8 +145,28 @@ pub enum TransitionGuard {
     BlockedOrChanged,
 }
 
+/// Backend selected for a window-only capture attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureBackend {
+    PrintWindowFull,
+    PrintWindowLegacy,
+    BlankFallbackNeeded,
+}
+
+impl CaptureBackend {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::PrintWindowFull => "print_window_full",
+            Self::PrintWindowLegacy => "print_window_legacy",
+            Self::BlankFallbackNeeded => "blank_fallback_needed",
+        }
+    }
+}
+
 #[cfg(windows)]
-pub(crate) fn capture_window_bgra(hwnd: isize) -> Result<(u32, u32, Vec<u8>)> {
+pub(crate) fn capture_window_bgra_with_backend(
+    hwnd: isize,
+) -> Result<(u32, u32, Vec<u8>, CaptureBackend, bool)> {
     use windows::Win32::Foundation::{HANDLE, HWND, RECT};
     use windows::Win32::Graphics::Gdi::*;
     use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
@@ -183,12 +203,49 @@ pub(crate) fn capture_window_bgra(hwnd: isize) -> Result<(u32, u32, Vec<u8>)> {
         surface.bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut pixels, HANDLE::default(), 0)?;
         surface.previous = SelectObject(dc, surface.bitmap);
         if pixels.is_null() || surface.previous.is_invalid() { bail!("capture_failed:Invalid capture surface."); }
-        if !PrintWindow(window, dc, PRINT_WINDOW_FLAGS(2)).as_bool() {
+        let byte_len = width as usize * height as usize * 4;
+
+        let full_ok = PrintWindow(window, dc, PRINT_WINDOW_FLAGS(2)).as_bool();
+        let full_bytes = std::slice::from_raw_parts(pixels as *const u8, byte_len).to_vec();
+        if full_ok && !nikki_vision::is_blank_or_black_bgra(width as u32, height as u32, &full_bytes) {
+            return Ok((width as u32, height as u32, full_bytes, CaptureBackend::PrintWindowFull, false));
+        }
+
+        // Legacy GDI fallback for windows that render black/blank under PW_RENDERFULLCONTENT.
+        // Never falls back to a desktop BitBlt.
+        std::ptr::write_bytes(pixels as *mut u8, 0, byte_len);
+        let legacy_ok = PrintWindow(window, dc, PRINT_WINDOW_FLAGS(0)).as_bool();
+        let legacy_bytes = std::slice::from_raw_parts(pixels as *const u8, byte_len).to_vec();
+        if legacy_ok && !nikki_vision::is_blank_or_black_bgra(width as u32, height as u32, &legacy_bytes) {
+            return Ok((width as u32, height as u32, legacy_bytes, CaptureBackend::PrintWindowLegacy, false));
+        }
+        if !full_ok && !legacy_ok {
             bail!("capture_failed:Application refused window-only capture.");
         }
-        let bytes = std::slice::from_raw_parts(pixels as *const u8, width as usize * height as usize * 4);
-        Ok((width as u32, height as u32, bytes.to_vec()))
+        let best = if full_ok { full_bytes } else { legacy_bytes };
+        let blank = nikki_vision::is_blank_or_black_bgra(width as u32, height as u32, &best);
+        let backend = if blank {
+            CaptureBackend::BlankFallbackNeeded
+        } else if full_ok {
+            CaptureBackend::PrintWindowFull
+        } else {
+            CaptureBackend::PrintWindowLegacy
+        };
+        Ok((width as u32, height as u32, best, backend, blank))
     }
+}
+
+#[cfg(windows)]
+pub(crate) fn capture_window_bgra(hwnd: isize) -> Result<(u32, u32, Vec<u8>)> {
+    let (w, h, bytes, _, _) = capture_window_bgra_with_backend(hwnd)?;
+    Ok((w, h, bytes))
+}
+
+#[cfg(not(windows))]
+pub(crate) fn capture_window_bgra_with_backend(
+    _hwnd: isize,
+) -> Result<(u32, u32, Vec<u8>, CaptureBackend, bool)> {
+    bail!("not_supported:Window capture requires Windows.")
 }
 
 #[cfg(not(windows))]
@@ -318,7 +375,7 @@ pub fn capture(hwnd: isize) -> Result<Value> {
 pub fn capture_with_options(hwnd: isize, opts: &ScreenshotOptions) -> Result<Value> {
     let mode = opts.validate()?;
     let t_cap = Instant::now();
-    let (orig_w, orig_h, bgra) = capture_window_bgra(hwnd)?;
+    let (orig_w, orig_h, bgra, backend, is_blank_frame) = capture_window_bgra_with_backend(hwnd)?;
     let capture_ms = t_cap.elapsed().as_millis() as u64;
     let t_enc = Instant::now();
 
@@ -352,6 +409,8 @@ pub fn capture_with_options(hwnd: isize, opts: &ScreenshotOptions) -> Result<Val
             "dirty_regions": dirty_regions,
             "capture_ms": capture_ms,
             "encode_ms": encode_ms,
+            "capture_backend": backend.as_str(),
+            "is_blank_frame": is_blank_frame,
         }));
     }
 
@@ -395,6 +454,8 @@ pub fn capture_with_options(hwnd: isize, opts: &ScreenshotOptions) -> Result<Val
         "dirty_regions": dirty_regions,
         "capture_ms": capture_ms,
         "encode_ms": encode_ms,
+        "capture_backend": backend.as_str(),
+        "is_blank_frame": is_blank_frame,
     }))
 }
 
@@ -751,5 +812,12 @@ mod tests {
         let luma = bgra_to_cv_luma(4, 4, &bgra).unwrap();
         assert_eq!(luma.len(), CV_W * CV_H);
         assert!(luma.iter().all(|&p| p == 255));
+    }
+
+    #[test]
+    fn capture_backend_labels_are_stable() {
+        assert_eq!(CaptureBackend::PrintWindowFull.as_str(), "print_window_full");
+        assert_eq!(CaptureBackend::PrintWindowLegacy.as_str(), "print_window_legacy");
+        assert_eq!(CaptureBackend::BlankFallbackNeeded.as_str(), "blank_fallback_needed");
     }
 }

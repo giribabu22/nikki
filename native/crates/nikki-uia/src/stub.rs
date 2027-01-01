@@ -173,4 +173,43 @@ impl UiaEngine {
     ) -> Result<UiaActionResult, UiaError> {
         Err(UiaError::NotSupported)
     }
+
+    pub async fn grid_info(
+        &self,
+        _element_id: &str,
+    ) -> Result<crate::types::GridInfo, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn grid_cell(
+        &self,
+        _element_id: &str,
+        _row: i32,
+        _column: i32,
+    ) -> Result<crate::types::GridCell, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn window_state(
+        &self,
+        _element_id: &str,
+    ) -> Result<crate::types::WindowState, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn window_action(
+        &self,
+        _element_id: &str,
+        _action: crate::types::WindowPatternAction,
+    ) -> Result<UiaActionResult, UiaError> {
+        Err(UiaError::NotSupported)
+    }
+
+    pub async fn read_text_selection(
+        &self,
+        _element_id: &str,
+        _max_chars: usize,
+    ) -> Result<crate::types::TextSelectionSnapshot, UiaError> {
+        Err(UiaError::NotSupported)
+    }
 }

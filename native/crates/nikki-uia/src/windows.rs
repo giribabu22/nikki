@@ -2,10 +2,11 @@
 //! `COINIT_MULTITHREADED` COM worker thread.
 
 use crate::types::{
-    DEFAULT_OP_TIMEOUT_MS, MODAL_SAFE_INVOKE_TIMEOUT_MS, PointHit, Rect, ScrollDirection, SetValueOps,
-    TargetVerification, UiAction, UiLayer, UiNode, UiSnapshot, UiaActionResult, UiaError,
-    WindowInfo, execute_set_value, is_default_secret_token, normalize_role_tag,
-    run_with_invoke_timeout, verify_live_target,
+    DEFAULT_OP_TIMEOUT_MS, GridCell, GridInfo, MAX_RICH_TEXT_CHARS, MODAL_SAFE_INVOKE_TIMEOUT_MS,
+    PointHit, Rect, ScrollDirection, SetValueOps, TargetVerification, TextSelectionSnapshot,
+    UiAction, UiLayer, UiNode, UiSnapshot, UiaActionResult, UiaError, WindowInfo,
+    WindowPatternAction, WindowState, execute_set_value, is_default_secret_token,
+    normalize_role_tag, run_with_invoke_timeout, validate_grid_coords, verify_live_target,
 };
 use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
@@ -24,11 +25,13 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationCondition,
-    IUIAutomationElement, IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
+    IUIAutomationElement, IUIAutomationElementArray, IUIAutomationExpandCollapsePattern,
+    IUIAutomationGridItemPattern, IUIAutomationGridPattern, IUIAutomationInvokePattern,
     IUIAutomationLegacyIAccessiblePattern, IUIAutomationScrollPattern,
-    IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern,
-    ScrollAmount_LargeDecrement, ScrollAmount_LargeIncrement, ScrollAmount_NoAmount,
-    TreeScope_Descendants, TreeScope_Element, UIA_AutomationIdPropertyId,
+    IUIAutomationSelectionItemPattern, IUIAutomationTableItemPattern, IUIAutomationTextPattern,
+    IUIAutomationTogglePattern, IUIAutomationTransformPattern, IUIAutomationValuePattern,
+    IUIAutomationWindowPattern, ScrollAmount_LargeDecrement, ScrollAmount_LargeIncrement,
+    ScrollAmount_NoAmount, TreeScope_Descendants, TreeScope_Element, UIA_AutomationIdPropertyId,
     UIA_DataGridControlTypeId, UIA_DataItemControlTypeId, UIA_HeaderControlTypeId,
     UIA_HeaderItemControlTypeId, UIA_ProgressBarControlTypeId, UIA_SpinnerControlTypeId,
     UIA_SplitButtonControlTypeId, UIA_StatusBarControlTypeId, UIA_ThumbControlTypeId,
@@ -36,7 +39,8 @@ use windows::Win32::UI::Accessibility::{
     UIA_BoundingRectanglePropertyId, UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId,
     UIA_ComboBoxControlTypeId, UIA_ControlTypePropertyId, UIA_DocumentControlTypeId,
     UIA_EditControlTypeId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
-    UIA_ExpandCollapsePatternId, UIA_GroupControlTypeId, UIA_HasKeyboardFocusPropertyId,
+    UIA_ExpandCollapsePatternId, UIA_GridItemPatternId, UIA_GridPatternId,
+    UIA_GroupControlTypeId, UIA_HasKeyboardFocusPropertyId,
     UIA_HelpTextPropertyId, UIA_HyperlinkControlTypeId, UIA_ImageControlTypeId,
     UIA_InvokePatternId, UIA_IsEnabledPropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId,
     UIA_IsInvokePatternAvailablePropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
@@ -47,10 +51,14 @@ use windows::Win32::UI::Accessibility::{
     UIA_NamePropertyId, UIA_PaneControlTypeId, UIA_RadioButtonControlTypeId,
     UIA_RuntimeIdPropertyId, UIA_ScrollBarControlTypeId, UIA_ScrollPatternId, UIA_SelectionItemIsSelectedPropertyId,
     UIA_SelectionItemPatternId, UIA_SliderControlTypeId, UIA_TabControlTypeId,
-    UIA_TabItemControlTypeId, UIA_TableControlTypeId, UIA_TextControlTypeId,
-    UIA_TogglePatternId, UIA_ToggleToggleStatePropertyId, UIA_ToolBarControlTypeId,
+    UIA_TabItemControlTypeId, UIA_TableControlTypeId, UIA_TableItemPatternId,
+    UIA_TextControlTypeId, UIA_TextPatternId, UIA_TogglePatternId,
+    UIA_ToggleToggleStatePropertyId, UIA_ToolBarControlTypeId, UIA_TransformPatternId,
     UIA_TreeControlTypeId, UIA_TreeItemControlTypeId, UIA_ValuePatternId, UIA_ValueValuePropertyId,
-    UIA_WindowControlTypeId,
+    UIA_WindowControlTypeId, UIA_WindowPatternId, WindowInteractionState_BlockedByModalWindow,
+    WindowInteractionState_Closing, WindowInteractionState_NotResponding,
+    WindowInteractionState_ReadyForUserInteraction, WindowInteractionState_Running,
+    WindowVisualState_Maximized, WindowVisualState_Minimized, WindowVisualState_Normal,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GA_ROOT, GetAncestor, GetClassNameW, GetForegroundWindow,
@@ -939,6 +947,318 @@ impl WorkerState {
             center: live_center(&elem),
         })
     }
+
+    fn handle_grid_info(&self, element_id: &str) -> Result<GridInfo, UiaError> {
+        let elem = self
+            .get_element(element_id)
+            .ok_or_else(|| UiaError::StaleTarget("element not cached".to_string()))?;
+        let pat = unsafe {
+            elem.GetCurrentPatternAs::<IUIAutomationGridPattern>(UIA_GridPatternId)
+        }
+        .map_err(|_| UiaError::PatternUnavailable("GridPattern is unavailable on this element.".into()))?;
+        let row_count = unsafe { pat.CurrentRowCount() }
+            .map_err(|e| UiaError::Com(format!("GridPattern::CurrentRowCount failed: {e}")))?
+            .max(0);
+        let column_count = unsafe { pat.CurrentColumnCount() }
+            .map_err(|e| UiaError::Com(format!("GridPattern::CurrentColumnCount failed: {e}")))?
+            .max(0);
+        Ok(GridInfo { row_count, column_count })
+    }
+
+    fn handle_grid_cell(
+        &self,
+        element_id: &str,
+        row: i32,
+        column: i32,
+    ) -> Result<GridCell, UiaError> {
+        let elem = self
+            .get_element(element_id)
+            .ok_or_else(|| UiaError::StaleTarget("element not cached".to_string()))?;
+        let container_protected = element_is_protected(&elem);
+        let pat = unsafe {
+            elem.GetCurrentPatternAs::<IUIAutomationGridPattern>(UIA_GridPatternId)
+        }
+        .map_err(|_| UiaError::PatternUnavailable("GridPattern is unavailable on this element.".into()))?;
+        let row_count = unsafe { pat.CurrentRowCount() }
+            .map_err(|e| UiaError::Com(format!("GridPattern::CurrentRowCount failed: {e}")))?
+            .max(0);
+        let column_count = unsafe { pat.CurrentColumnCount() }
+            .map_err(|e| UiaError::Com(format!("GridPattern::CurrentColumnCount failed: {e}")))?
+            .max(0);
+        validate_grid_coords(row, column, row_count, column_count)?;
+        let item = unsafe { pat.GetItem(row, column) }
+            .map_err(|e| UiaError::Com(format!("GridPattern::GetItem failed: {e}")))?;
+
+        let is_protected = container_protected || element_is_protected(&item);
+        let (row_span, column_span) = unsafe {
+            item.GetCurrentPatternAs::<IUIAutomationGridItemPattern>(UIA_GridItemPatternId)
+        }
+        .map(|gp| {
+            let rs = unsafe { gp.CurrentRowSpan() }.unwrap_or(1).max(1);
+            let cs = unsafe { gp.CurrentColumnSpan() }.unwrap_or(1).max(1);
+            (rs, cs)
+        })
+        .unwrap_or((1, 1));
+
+        let (row_headers, column_headers) = if is_protected {
+            (Vec::new(), Vec::new())
+        } else {
+            unsafe {
+                item.GetCurrentPatternAs::<IUIAutomationTableItemPattern>(UIA_TableItemPatternId)
+            }
+            .map(|tp| {
+                let rh = unsafe { tp.GetCurrentRowHeaderItems() }
+                    .ok()
+                    .map(|arr| read_header_names(&arr))
+                    .unwrap_or_default();
+                let ch = unsafe { tp.GetCurrentColumnHeaderItems() }
+                    .ok()
+                    .map(|arr| read_header_names(&arr))
+                    .unwrap_or_default();
+                (rh, ch)
+            })
+            .unwrap_or_default()
+        };
+
+        let text = if is_protected {
+            None
+        } else {
+            let val_text = unsafe {
+                item.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+            }
+            .ok()
+            .and_then(|vp| unsafe { vp.CurrentValue() }.ok())
+            .map(|b| b.to_string())
+            .filter(|s| !s.is_empty());
+            let name_text = unsafe { item.CurrentName() }
+                .ok()
+                .map(|b| b.to_string())
+                .filter(|s| !s.is_empty());
+            let raw = val_text.or(name_text);
+            raw.map(|s| s.chars().take(MAX_RICH_TEXT_CHARS).collect::<String>())
+        };
+
+        Ok(GridCell {
+            row,
+            column,
+            text,
+            row_span,
+            column_span,
+            row_headers,
+            column_headers,
+            is_protected,
+        })
+    }
+
+    fn handle_window_state(&self, element_id: &str) -> Result<WindowState, UiaError> {
+        let elem = self
+            .get_element(element_id)
+            .ok_or_else(|| UiaError::StaleTarget("element not cached".to_string()))?;
+        let pat = unsafe {
+            elem.GetCurrentPatternAs::<IUIAutomationWindowPattern>(UIA_WindowPatternId)
+        }
+        .map_err(|_| UiaError::PatternUnavailable("WindowPattern is unavailable on this element.".into()))?;
+        let can_maximize = unsafe { pat.CurrentCanMaximize() }.map(|b| b.as_bool()).unwrap_or(false);
+        let can_minimize = unsafe { pat.CurrentCanMinimize() }.map(|b| b.as_bool()).unwrap_or(false);
+        let is_modal = unsafe { pat.CurrentIsModal() }.map(|b| b.as_bool()).unwrap_or(false);
+        let is_topmost = unsafe { pat.CurrentIsTopmost() }.map(|b| b.as_bool()).unwrap_or(false);
+        let visual_state = match unsafe { pat.CurrentWindowVisualState() } {
+            Ok(s) if s == WindowVisualState_Normal => "normal",
+            Ok(s) if s == WindowVisualState_Maximized => "maximized",
+            Ok(s) if s == WindowVisualState_Minimized => "minimized",
+            _ => "unknown",
+        }
+        .to_string();
+        let interaction_state = match unsafe { pat.CurrentWindowInteractionState() } {
+            Ok(s) if s == WindowInteractionState_Running => "running",
+            Ok(s) if s == WindowInteractionState_Closing => "closing",
+            Ok(s) if s == WindowInteractionState_ReadyForUserInteraction => "ready",
+            Ok(s) if s == WindowInteractionState_BlockedByModalWindow => "blocked_by_modal",
+            Ok(s) if s == WindowInteractionState_NotResponding => "not_responding",
+            _ => "unknown",
+        }
+        .to_string();
+        Ok(WindowState {
+            can_maximize,
+            can_minimize,
+            is_modal,
+            is_topmost,
+            visual_state,
+            interaction_state,
+        })
+    }
+
+    fn handle_window_action(
+        &self,
+        element_id: &str,
+        action: WindowPatternAction,
+    ) -> Result<UiaActionResult, UiaError> {
+        let elem = self
+            .get_element(element_id)
+            .ok_or_else(|| UiaError::StaleTarget("element not cached".to_string()))?;
+        match action {
+            WindowPatternAction::Close => {
+                let pat = unsafe {
+                    elem.GetCurrentPatternAs::<IUIAutomationWindowPattern>(UIA_WindowPatternId)
+                }
+                .map_err(|_| {
+                    UiaError::PatternUnavailable("WindowPattern is unavailable on this element.".into())
+                })?;
+                unsafe { pat.Close() }
+                    .map_err(|e| UiaError::Com(format!("WindowPattern::Close failed: {e}")))?;
+                Ok(UiaActionResult {
+                    used_pattern: true,
+                    message: "Closed window via UIA WindowPattern.".into(),
+                    center: None,
+                })
+            }
+            WindowPatternAction::Minimize | WindowPatternAction::Maximize | WindowPatternAction::Restore => {
+                let pat = unsafe {
+                    elem.GetCurrentPatternAs::<IUIAutomationWindowPattern>(UIA_WindowPatternId)
+                }
+                .map_err(|_| {
+                    UiaError::PatternUnavailable("WindowPattern is unavailable on this element.".into())
+                })?;
+                let (state, label) = match action {
+                    WindowPatternAction::Minimize => (WindowVisualState_Minimized, "minimized"),
+                    WindowPatternAction::Maximize => (WindowVisualState_Maximized, "maximized"),
+                    WindowPatternAction::Restore => (WindowVisualState_Normal, "restored"),
+                    _ => unreachable!(),
+                };
+                unsafe { pat.SetWindowVisualState(state) }.map_err(|e| {
+                    UiaError::Com(format!("WindowPattern::SetWindowVisualState failed: {e}"))
+                })?;
+                Ok(UiaActionResult {
+                    used_pattern: true,
+                    message: format!("Window {label} via UIA WindowPattern."),
+                    center: live_center(&elem),
+                })
+            }
+            WindowPatternAction::Move { x, y } => {
+                let pat = unsafe {
+                    elem.GetCurrentPatternAs::<IUIAutomationTransformPattern>(UIA_TransformPatternId)
+                }
+                .map_err(|_| {
+                    UiaError::PatternUnavailable("TransformPattern is unavailable on this element.".into())
+                })?;
+                unsafe { pat.Move(f64::from(x), f64::from(y)) }
+                    .map_err(|e| UiaError::Com(format!("TransformPattern::Move failed: {e}")))?;
+                Ok(UiaActionResult {
+                    used_pattern: true,
+                    message: format!("Moved window to ({x}, {y}) via UIA TransformPattern."),
+                    center: live_center(&elem),
+                })
+            }
+            WindowPatternAction::Resize { width, height } => {
+                if width <= 0 || height <= 0 || width > 16_384 || height > 16_384 {
+                    return Err(UiaError::InvalidArg("resize width/height must be in 1..=16384".into()));
+                }
+                let pat = unsafe {
+                    elem.GetCurrentPatternAs::<IUIAutomationTransformPattern>(UIA_TransformPatternId)
+                }
+                .map_err(|_| {
+                    UiaError::PatternUnavailable("TransformPattern is unavailable on this element.".into())
+                })?;
+                unsafe { pat.Resize(f64::from(width), f64::from(height)) }
+                    .map_err(|e| UiaError::Com(format!("TransformPattern::Resize failed: {e}")))?;
+                Ok(UiaActionResult {
+                    used_pattern: true,
+                    message: format!("Resized window to {width}x{height} via UIA TransformPattern."),
+                    center: live_center(&elem),
+                })
+            }
+        }
+    }
+
+    fn handle_read_text_selection(
+        &self,
+        element_id: &str,
+        max_chars: usize,
+    ) -> Result<TextSelectionSnapshot, UiaError> {
+        let elem = self
+            .get_element(element_id)
+            .ok_or_else(|| UiaError::StaleTarget("element not cached".to_string()))?;
+        if element_is_protected(&elem) {
+            return Ok(TextSelectionSnapshot {
+                is_protected: true,
+                ..Default::default()
+            });
+        }
+        let pat = unsafe {
+            elem.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+        }
+        .map_err(|_| UiaError::PatternUnavailable("TextPattern is unavailable on this element.".into()))?;
+        let ranges = unsafe { pat.GetSelection() }
+            .map_err(|e| UiaError::Com(format!("TextPattern::GetSelection failed: {e}")))?;
+        let len = unsafe { ranges.Length() }.unwrap_or(0).min(8);
+        let cap = max_chars.clamp(1, MAX_RICH_TEXT_CHARS);
+        let mut out = String::new();
+        let mut truncated = false;
+        for i in 0..len {
+            let remaining = cap.saturating_sub(out.chars().count());
+            if remaining == 0 {
+                truncated = true;
+                break;
+            }
+            let Ok(range) = (unsafe { ranges.GetElement(i) }) else {
+                continue;
+            };
+            let ask = (remaining.saturating_add(1)).min(i32::MAX as usize) as i32;
+            let Ok(chunk) = (unsafe { range.GetText(ask) }) else {
+                continue;
+            };
+            let s = chunk.to_string();
+            if s.is_empty() {
+                continue;
+            }
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            let chars: Vec<char> = s.chars().collect();
+            if chars.len() > remaining {
+                out.extend(&chars[..remaining]);
+                truncated = true;
+                break;
+            }
+            out.extend(chars);
+        }
+        Ok(TextSelectionSnapshot {
+            text: out,
+            start_offset: None,
+            end_offset: None,
+            is_protected: false,
+            truncated,
+        })
+    }
+}
+
+fn element_is_protected(elem: &IUIAutomationElement) -> bool {
+    let is_pwd = unsafe { elem.CurrentIsPassword() }.map(|b| b.as_bool()).unwrap_or(false);
+    if is_pwd {
+        return true;
+    }
+    let name = unsafe { elem.CurrentName() }.map(|b| b.to_string()).unwrap_or_default();
+    let auto_id = unsafe { elem.CurrentAutomationId() }.map(|b| b.to_string()).unwrap_or_default();
+    is_default_secret_token(&name) || is_default_secret_token(&auto_id)
+}
+
+fn read_header_names(arr: &IUIAutomationElementArray) -> Vec<String> {
+    let len = unsafe { arr.Length() }.unwrap_or(0).min(8);
+    let mut out = Vec::new();
+    for i in 0..len {
+        let Ok(elem) = (unsafe { arr.GetElement(i) }) else {
+            continue;
+        };
+        if element_is_protected(&elem) {
+            continue;
+        }
+        let name = unsafe { elem.CurrentName() }.map(|b| b.to_string()).unwrap_or_default();
+        let trimmed = name.trim();
+        if !trimmed.is_empty() {
+            out.push(trimmed.chars().take(120).collect());
+        }
+    }
+    out
 }
 
 struct LiveValueOps<'a> {
@@ -1878,6 +2198,30 @@ enum UiaCommand {
         direction: ScrollDirection,
         reply: oneshot::Sender<Result<UiaActionResult, UiaError>>,
     },
+    GridInfo {
+        element_id: String,
+        reply: oneshot::Sender<Result<GridInfo, UiaError>>,
+    },
+    GridCell {
+        element_id: String,
+        row: i32,
+        column: i32,
+        reply: oneshot::Sender<Result<GridCell, UiaError>>,
+    },
+    WindowState {
+        element_id: String,
+        reply: oneshot::Sender<Result<WindowState, UiaError>>,
+    },
+    WindowAction {
+        element_id: String,
+        action: WindowPatternAction,
+        reply: oneshot::Sender<Result<UiaActionResult, UiaError>>,
+    },
+    ReadTextSelection {
+        element_id: String,
+        max_chars: usize,
+        reply: oneshot::Sender<Result<TextSelectionSnapshot, UiaError>>,
+    },
 }
 
 fn dispatch_command(state: &mut WorkerState, cmd: UiaCommand) {
@@ -1969,6 +2313,34 @@ fn dispatch_command(state: &mut WorkerState, cmd: UiaCommand) {
             reply,
         } => {
             let _ = reply.send(state.handle_scroll(&element_id, direction));
+        }
+        UiaCommand::GridInfo { element_id, reply } => {
+            let _ = reply.send(state.handle_grid_info(&element_id));
+        }
+        UiaCommand::GridCell {
+            element_id,
+            row,
+            column,
+            reply,
+        } => {
+            let _ = reply.send(state.handle_grid_cell(&element_id, row, column));
+        }
+        UiaCommand::WindowState { element_id, reply } => {
+            let _ = reply.send(state.handle_window_state(&element_id));
+        }
+        UiaCommand::WindowAction {
+            element_id,
+            action,
+            reply,
+        } => {
+            let _ = reply.send(state.handle_window_action(&element_id, action));
+        }
+        UiaCommand::ReadTextSelection {
+            element_id,
+            max_chars,
+            reply,
+        } => {
+            let _ = reply.send(state.handle_read_text_selection(&element_id, max_chars));
         }
     }
 }
@@ -2233,6 +2605,62 @@ impl UiaEngine {
         self.call(|reply| UiaCommand::Scroll {
             element_id,
             direction,
+            reply,
+        })
+        .await
+    }
+
+    pub async fn grid_info(&self, element_id: &str) -> Result<GridInfo, UiaError> {
+        let element_id = element_id.to_string();
+        self.call(|reply| UiaCommand::GridInfo { element_id, reply })
+            .await
+    }
+
+    pub async fn grid_cell(
+        &self,
+        element_id: &str,
+        row: i32,
+        column: i32,
+    ) -> Result<GridCell, UiaError> {
+        let element_id = element_id.to_string();
+        self.call(|reply| UiaCommand::GridCell {
+            element_id,
+            row,
+            column,
+            reply,
+        })
+        .await
+    }
+
+    pub async fn window_state(&self, element_id: &str) -> Result<WindowState, UiaError> {
+        let element_id = element_id.to_string();
+        self.call(|reply| UiaCommand::WindowState { element_id, reply })
+            .await
+    }
+
+    pub async fn window_action(
+        &self,
+        element_id: &str,
+        action: WindowPatternAction,
+    ) -> Result<UiaActionResult, UiaError> {
+        let element_id = element_id.to_string();
+        self.call(|reply| UiaCommand::WindowAction {
+            element_id,
+            action,
+            reply,
+        })
+        .await
+    }
+
+    pub async fn read_text_selection(
+        &self,
+        element_id: &str,
+        max_chars: usize,
+    ) -> Result<TextSelectionSnapshot, UiaError> {
+        let element_id = element_id.to_string();
+        self.call(|reply| UiaCommand::ReadTextSelection {
+            element_id,
+            max_chars,
             reply,
         })
         .await

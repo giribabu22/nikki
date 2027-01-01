@@ -78,3 +78,21 @@ def test_report_error_respects_quiet_env(tmp_path, capsys, monkeypatch):
         assert "ui.bubble:42: ValueError: bad value" in path.read_text(encoding="utf-8")
     finally:
         _cleanup()
+
+
+def test_step_log_off_by_default_and_on_with_env(capsys, monkeypatch):
+    monkeypatch.delenv("NIKKI_STEP_LOG", raising=False)
+    assert app_log.step_log_enabled() is False
+    app_log.step_log("hidden line")
+    assert capsys.readouterr().out == ""
+
+    monkeypatch.setenv("NIKKI_STEP_LOG", "0")
+    assert app_log.step_log_enabled() is False
+    app_log.step_log("still hidden")
+    assert capsys.readouterr().out == ""
+
+    monkeypatch.setenv("NIKKI_STEP_LOG", "1")
+    assert app_log.step_log_enabled() is True
+    app_log.step_log("visible line")
+    assert capsys.readouterr().out == "[Nikki STEP] visible line\n"
+

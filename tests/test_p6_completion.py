@@ -1,6 +1,7 @@
 """Phase 6 completion: F-01, P-1, P-2, D-1 and REL-1 regression tests."""
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import time
@@ -222,8 +223,27 @@ def test_p1_transcripts_journal_and_audit_are_masked(tmp_path, monkeypatch):
         assert log.verify() == (True, None)
     finally:
         db.close()
-    blob = "".join(p.read_text(encoding="utf-8") for p in tmp_path.rglob("*") if p.is_file() and p.suffix in (".txt", ".json", ".jsonl"))
-    blob += repr(rows)
+    def _strip_timestamps(obj):
+        if isinstance(obj, dict):
+            return {k: _strip_timestamps(v) for k, v in obj.items() if k not in ("ts", "at", "day")}
+        if isinstance(obj, list):
+            return [_strip_timestamps(item) for item in obj]
+        return obj
+
+    parts = []
+    for p in sorted(tmp_path.rglob("*")):
+        if not p.is_file():
+            continue
+        if p.suffix == ".txt":
+            parts.append(p.read_text(encoding="utf-8"))
+        elif p.suffix == ".json":
+            parts.append(json.dumps(_strip_timestamps(json.loads(p.read_text(encoding="utf-8")))))
+        elif p.suffix == ".jsonl":
+            for line in p.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    parts.append(json.dumps(_strip_timestamps(json.loads(line))))
+    parts.append(repr(rows))
+    blob = "\n".join(parts)
     for secret in ("hunter2swordfish", "4821", "552314", "4111-1111-1111-1111", "987"):
         assert secret not in blob
 

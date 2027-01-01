@@ -10,6 +10,7 @@ from PIL import Image
 from nikki.agent import app_surface, canvas
 from nikki.agent.agent_common import AgentError
 from nikki.agent.schemas import TaskStatus, ToolOutcome
+from nikki.core.app_log import step_log, step_log_enabled
 
 PATIENCE_S = 1.6
 TEXT_HIGH = 34
@@ -32,11 +33,11 @@ class Easel:
             return False
         self.swatches = canvas.palette(self.look, self.window_pixels)
         self._name_areas()
-        print(
-            f"[Nikki STEP] easel.ready: app={self.worker.app!r} swatches={len(self.swatches)} "
-            f"areas={len(self.areas)} tools={self.using}",
-            flush=True,
-        )
+        if step_log_enabled():
+            step_log(
+                f"easel.ready: app={self.worker.app!r} swatches={len(self.swatches)} "
+                f"areas={len(self.areas)} tools={self.using}"
+            )
         return bool(self.swatches) or bool(self.using)
 
     def _shift(self) -> tuple[int, int]:
@@ -191,10 +192,10 @@ class Easel:
         now = canvas.colour_value(colour) if swatch is None else swatch.colour
         x, y = area.point
         if now is not None and self._same(tuple(int(v) for v in self.picture.pixels[y, x]), now):
-            print(
-                f"[Nikki STEP] easel.fill: already_same part={part!r} colour={colour!r} (no click, changes={self.worker.changes})",
-                flush=True,
-            )
+            if step_log_enabled():
+                step_log(
+                    f"easel.fill: already_same part={part!r} colour={colour!r} (no click, changes={self.worker.changes})"
+                )
             self._coloured(part, colour)
             return
         if not self._use_tool("fill"):
@@ -227,7 +228,8 @@ class Easel:
 
     def draw(self, step: Mapping[str, Any]) -> None:
         what, colour = str(step["what"]), str(step.get("colour") or "")
-        print(f"[Nikki STEP] easel.draw: what={what!r} colour={colour!r}", flush=True)
+        if step_log_enabled():
+            step_log(f"easel.draw: what={what!r} colour={colour!r}")
         lines, design, known = canvas.shape_lines(what), 100.0, True
         if not lines:
             lines, design, known = self._planned(what), 1.0, False

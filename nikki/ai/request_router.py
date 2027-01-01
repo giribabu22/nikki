@@ -350,10 +350,10 @@ def loaded_models() -> list[str]:
     try:
         resp = requests.get(f"{OLLAMA_URL}/api/ps", timeout=1.0)
         resp.raise_for_status()
+        ollama_client.mark_ready()
         return [m.get("name", "") for m in resp.json().get("models", [])]
     except Exception as _nikki_exc:
-        from nikki.core.app_log import report_error as _nikki_report_error
-        _nikki_report_error("ai.request_router:352", _nikki_exc)
+        ollama_client.report_conn_issue("ai.request_router:352", _nikki_exc)
         return []
 
 

@@ -63,6 +63,25 @@ pub fn encode_unicode_text_events(text: &str) -> Result<Vec<UnicodeKeyEvent>, De
     Ok(events)
 }
 
+/// Returns `true` when `text` contains IME-composed scripts, combining marks, or ZWJ
+/// emoji sequences where clipboard paste preserves grapheme integrity better than raw
+/// `KEYEVENTF_UNICODE` keystrokes.
+pub fn needs_ime_paste(text: &str) -> bool {
+    text.chars().any(|ch| {
+        let cp = ch as u32;
+        cp == 0x200D // Zero-width joiner (compound emoji)
+            || cp == 0xFE0F // Emoji variation selector
+            || (0x0300..=0x036F).contains(&cp) // Combining diacritical marks
+            || (0x0590..=0x06FF).contains(&cp) // Hebrew & Arabic
+            || (0x0900..=0x0D7F).contains(&cp) // Indic scripts (Devanagari, Tamil, Telugu, etc.)
+            || (0x0E00..=0x0E7F).contains(&cp) // Thai
+            || (0x1100..=0x11FF).contains(&cp) // Hangul Jamo
+            || (0x3040..=0x30FF).contains(&cp) // Hiragana & Katakana
+            || (0x4E00..=0x9FFF).contains(&cp) // CJK Unified Ideographs
+            || (0xAC00..=0xD7AF).contains(&cp) // Hangul Syllables
+    })
+}
+
 #[cfg(windows)]
 mod platform {
     use super::{encode_unicode_text_events, UnicodeKeyEvent};
@@ -282,5 +301,23 @@ pub fn release_raw_inputs(keys: &[(u16, bool)], buttons: &[MouseButton]) {
     }
     for &button in buttons {
         release_raw_button(button);
+    }
+}
+
+#[cfg(test)]
+mod ime_tests {
+    use super::needs_ime_paste;
+
+    #[test]
+    fn needs_ime_paste_detects_complex_scripts_and_skips_ascii() {
+        assert!(!needs_ime_paste("Hello, world! 123"));
+        assert!(!needs_ime_paste("café"));
+        assert!(needs_ime_paste("नमस्ते"));
+        assert!(needs_ime_paste("مرحبا"));
+        assert!(needs_ime_paste("日本語"));
+        assert!(needs_ime_paste("한국어"));
+        assert!(needs_ime_paste("สวัสดี"));
+        assert!(needs_ime_paste("👨‍👩‍👧‍👦"));
+        assert!(needs_ime_paste("a\u{0301}"));
     }
 }

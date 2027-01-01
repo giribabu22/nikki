@@ -287,6 +287,32 @@ pub enum Operation {
         expected_name: String,
         expected_rect: [i32; 4],
     },
+    GridInfo {
+        element_id: String,
+    },
+    GridCell {
+        element_id: String,
+        row: i32,
+        column: i32,
+    },
+    WindowPatternState {
+        element_id: String,
+    },
+    WindowPatternAction {
+        element_id: String,
+        action: nikki_uia::WindowPatternAction,
+    },
+    ReadTextSelection {
+        element_id: String,
+        max_chars: usize,
+    },
+    ClipboardFormats,
+    ClipboardReadFiles {
+        max_files: usize,
+    },
+    ClipboardWriteFiles {
+        paths: Vec<String>,
+    },
     StopReleaseInputs,
     Shutdown,
 }
@@ -1600,6 +1626,96 @@ pub fn parse_request_line(line: &str) -> Result<ValidRequest, ProtocolError> {
                 return Err(ProtocolError { id: Some(id), code: "invalid_args", message: "Unsupported pointer event.".into() });
             }
             Operation::Pointer { event: raw.event, x: raw.x, y: raw.y }
+        }
+        "grid_info" => {
+            reject_unknown_keys(args, &["element_id"], "grid_info", &id)?;
+            let element_id = parse_element_id(args, &id)?;
+            Operation::GridInfo { element_id }
+        }
+        "grid_cell" => {
+            reject_unknown_keys(args, &["element_id", "row", "column"], "grid_cell", &id)?;
+            let element_id = parse_element_id(args, &id)?;
+            let row = parse_u64_bounded(args, "row", 0, 0, (nikki_uia::MAX_GRID_ROWS - 1) as u64, &id)? as i32;
+            let column = parse_u64_bounded(args, "column", 0, 0, (nikki_uia::MAX_GRID_COLS - 1) as u64, &id)? as i32;
+            Operation::GridCell { element_id, row, column }
+        }
+        "window_pattern_state" => {
+            reject_unknown_keys(args, &["element_id"], "window_pattern_state", &id)?;
+            let element_id = parse_element_id(args, &id)?;
+            Operation::WindowPatternState { element_id }
+        }
+        "window_pattern_action" => {
+            reject_unknown_keys(args, &["element_id", "action", "x", "y", "width", "height"], "window_pattern_action", &id)?;
+            let invalid = |msg: &str| ProtocolError { id: Some(id.clone()), code: "invalid_args", message: msg.to_string() };
+            let element_id = parse_element_id(args, &id)?;
+            let kind = args
+                .get("action")
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_ascii_lowercase())
+                .unwrap_or_default();
+            let action = match kind.as_str() {
+                "close" => nikki_uia::WindowPatternAction::Close,
+                "minimize" => nikki_uia::WindowPatternAction::Minimize,
+                "maximize" => nikki_uia::WindowPatternAction::Maximize,
+                "restore" => nikki_uia::WindowPatternAction::Restore,
+                "move" => {
+                    let x = args.get("x").and_then(Value::as_i64).ok_or_else(|| invalid("window_pattern_action 'move' requires integer 'x'."))?;
+                    let y = args.get("y").and_then(Value::as_i64).ok_or_else(|| invalid("window_pattern_action 'move' requires integer 'y'."))?;
+                    if x.unsigned_abs() > 32_768 || y.unsigned_abs() > 32_768 {
+                        return Err(invalid("window_pattern_action move coordinates out of bounds."));
+                    }
+                    nikki_uia::WindowPatternAction::Move { x: x as i32, y: y as i32 }
+                }
+                "resize" => {
+                    let w = parse_u64_bounded(args, "width", 0, 1, 16_384, &id)? as i32;
+                    let h = parse_u64_bounded(args, "height", 0, 1, 16_384, &id)? as i32;
+                    nikki_uia::WindowPatternAction::Resize { width: w, height: h }
+                }
+                _ => return Err(invalid("window_pattern_action 'action' must be close, minimize, maximize, restore, move, or resize.")),
+            };
+            Operation::WindowPatternAction { element_id, action }
+        }
+        "read_text_selection" => {
+            reject_unknown_keys(args, &["element_id", "max_chars"], "read_text_selection", &id)?;
+            let element_id = parse_element_id(args, &id)?;
+            let max_chars = parse_u64_bounded(
+                args,
+                "max_chars",
+                nikki_uia::MAX_RICH_TEXT_CHARS as u64,
+                1,
+                nikki_uia::MAX_RICH_TEXT_CHARS as u64,
+                &id,
+            )? as usize;
+            Operation::ReadTextSelection { element_id, max_chars }
+        }
+        "clipboard_formats" => {
+            reject_unknown_keys(args, &[], "clipboard_formats", &id)?;
+            Operation::ClipboardFormats
+        }
+        "clipboard_read_files" => {
+            reject_unknown_keys(args, &["max_files"], "clipboard_read_files", &id)?;
+            let max_files = parse_u64_bounded(
+                args,
+                "max_files",
+                nikki_desktop::MAX_CLIPBOARD_FILES as u64,
+                1,
+                nikki_desktop::MAX_CLIPBOARD_FILES as u64,
+                &id,
+            )? as usize;
+            Operation::ClipboardReadFiles { max_files }
+        }
+        "clipboard_write_files" => {
+            reject_unknown_keys(args, &["paths"], "clipboard_write_files", &id)?;
+            let invalid = |msg: &str| ProtocolError { id: Some(id.clone()), code: "invalid_args", message: msg.to_string() };
+            let raw = args.get("paths").and_then(Value::as_array).ok_or_else(|| invalid("clipboard_write_files requires 'paths' array."))?;
+            let mut paths = Vec::with_capacity(raw.len());
+            for item in raw {
+                let s = item.as_str().ok_or_else(|| invalid("clipboard_write_files paths must be strings."))?;
+                paths.push(s.to_string());
+            }
+            nikki_desktop::validate_clipboard_file_paths(&paths, nikki_desktop::MAX_CLIPBOARD_FILES)
+                .map_err(|e| invalid(&e.to_string()))?;
+            Operation::ClipboardWriteFiles { paths }
         }
         other => {
             return Err(ProtocolError {

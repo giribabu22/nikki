@@ -235,3 +235,211 @@ def deserialize_procedure(payload: str) -> WorkflowProcedure:
         user_reviewed=bool(raw.get("user_reviewed", False)),
         failure_history=tuple(raw.get("failure_history") or ()),
     )
+
+
+VOLATILE_ARG_KEYS = frozenset({
+    "hwnd",
+    "expected_hwnd",
+    "pid",
+    "expected_pid",
+    "element_id",
+    "step",
+    "timestamp",
+    "ts",
+})
+_QUOTED_VALUE_RE = re.compile(r'"([^"\r\n]{2,120})"|\'([^\'\r\n]{2,120})\'')
+_PARAM_TOKEN_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
+
+
+def sanitize_args_for_recording(args: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Drop volatile window/element handles so recorded procedures stay portable."""
+    if not isinstance(args, Mapping):
+        return {}
+    clean: dict[str, Any] = {}
+    for k, v in args.items():
+        if str(k) in VOLATILE_ARG_KEYS:
+            continue
+        if isinstance(v, Mapping):
+            clean[str(k)] = sanitize_args_for_recording(v)
+        elif isinstance(v, list):
+            clean[str(k)] = [sanitize_args_for_recording(i) if isinstance(i, Mapping) else i for i in v]
+        elif isinstance(v, tuple):
+            clean[str(k)] = [sanitize_args_for_recording(i) if isinstance(i, Mapping) else i for i in v]
+        else:
+            clean[str(k)] = v
+    return clean
+
+
+def _replace_literal(value: Any, replacements: Sequence[tuple[str, str]]) -> Any:
+    if isinstance(value, str):
+        for literal, placeholder in replacements:
+            if value == literal:
+                return placeholder
+        return value
+    if isinstance(value, Mapping):
+        return {k: _replace_literal(v, replacements) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_replace_literal(item, replacements) for item in value]
+    return value
+
+
+def parameterize_goal_and_steps(
+    goal: str,
+    steps: Sequence[ExecutableStep],
+) -> tuple[str, tuple[ExecutableStep, ...]]:
+    """Turn quoted literals that also appear as exact step arg values into {param_N} slots."""
+    clean_goal = " ".join(str(goal or "").strip().split())
+    if not clean_goal or not steps:
+        return clean_goal, tuple(steps)
+
+    def _collect_strings(obj: Any, out: set[str]) -> None:
+        if isinstance(obj, str):
+            out.add(obj)
+        elif isinstance(obj, Mapping):
+            for v in obj.values():
+                _collect_strings(v, out)
+        elif isinstance(obj, (list, tuple)):
+            for item in obj:
+                _collect_strings(item, out)
+
+    arg_strings: set[str] = set()
+    for st in steps:
+        _collect_strings(st.args, arg_strings)
+
+    replacements: list[tuple[str, str]] = []
+    seen_literals: set[str] = set()
+    template = clean_goal
+    for match in _QUOTED_VALUE_RE.finditer(clean_goal):
+        literal = match.group(1) if match.group(1) is not None else match.group(2)
+        if not literal or literal in seen_literals or literal not in arg_strings:
+            continue
+        if workflow_store.contains_secret(literal):
+            continue
+        seen_literals.add(literal)
+        idx = len(replacements) + 1
+        placeholder = f"{{param_{idx}}}"
+        replacements.append((literal, placeholder))
+        quote_char = match.group(0)[0]
+        template = template.replace(f"{quote_char}{literal}{quote_char}", placeholder, 1)
+
+    if not replacements:
+        return clean_goal, tuple(steps)
+
+    new_steps = tuple(
+        ExecutableStep(
+            id=st.id,
+            tool=st.tool,
+            args=_replace_literal(st.args, replacements),
+            expected_app=st.expected_app,
+            expected_role=st.expected_role,
+            expected_label=st.expected_label,
+            expected_bbox=st.expected_bbox,
+            preconditions=st.preconditions,
+            postconditions=st.postconditions,
+            risk_class=st.risk_class,
+            requires_approval=st.requires_approval,
+        )
+        for st in steps
+    )
+    return template, new_steps
+
+
+def extract_template_params(template: str, goal: str) -> Optional[dict[str, str]]:
+    """Extract {param} bindings by matching a goal against a parameterized template."""
+    tmpl_norm = " ".join(str(template or "").strip().split())
+    goal_norm = " ".join(str(goal or "").strip().split())
+    if not tmpl_norm:
+        return {}
+    names = _PARAM_TOKEN_RE.findall(tmpl_norm)
+    if not names:
+        return {}
+    parts: list[str] = []
+    pos = 0
+    used_names: set[str] = set()
+    for match in _PARAM_TOKEN_RE.finditer(tmpl_norm):
+        parts.append(re.escape(tmpl_norm[pos:match.start()]))
+        pname = match.group(1)
+        if pname in used_names:
+            parts.append(f"(?P={pname})")
+        else:
+            used_names.add(pname)
+            parts.append(f"(?P<{pname}>.+?)")
+        pos = match.end()
+    parts.append(re.escape(tmpl_norm[pos:]))
+    pattern = "^" + "".join(parts) + "$"
+    matched = re.match(pattern, goal_norm, flags=re.IGNORECASE)
+    if not matched:
+        return None
+    params: dict[str, str] = {}
+    for pname, raw_val in matched.groupdict().items():
+        val = raw_val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+            val = val[1:-1]
+        if not val:
+            return None
+        params[pname] = val
+    return params
+
+
+def _substitute_params(value: Any, params: Mapping[str, str]) -> Optional[Any]:
+    if isinstance(value, str):
+        missing = False
+
+        def _repl(match: re.Match[str]) -> str:
+            nonlocal missing
+            key = match.group(1)
+            if key not in params:
+                missing = True
+                return match.group(0)
+            return str(params[key])
+
+        out = _PARAM_TOKEN_RE.sub(_repl, value)
+        return None if missing else out
+    if isinstance(value, Mapping):
+        new_map: dict[Any, Any] = {}
+        for k, v in value.items():
+            sub = _substitute_params(v, params)
+            if sub is None:
+                return None
+            new_map[k] = sub
+        return new_map
+    if isinstance(value, list):
+        new_list = []
+        for item in value:
+            sub = _substitute_params(item, params)
+            if sub is None:
+                return None
+            new_list.append(sub)
+        return new_list
+    return value
+
+
+def instantiate_procedure(
+    procedure: WorkflowProcedure,
+    params: Mapping[str, str] = (),
+) -> Optional[tuple[ExecutableStep, ...]]:
+    """Bind template parameters into a procedure's steps; fail closed on missing slots or secrets."""
+    param_map = dict(params) if isinstance(params, Mapping) else {}
+    instantiated: list[ExecutableStep] = []
+    for st in procedure.steps:
+        bound_args = _substitute_params(st.args, param_map)
+        if not isinstance(bound_args, Mapping):
+            return None
+        if workflow_store.args_contain_secret(bound_args):
+            return None
+        instantiated.append(
+            ExecutableStep(
+                id=st.id,
+                tool=st.tool,
+                args=dict(bound_args),
+                expected_app=st.expected_app,
+                expected_role=st.expected_role,
+                expected_label=st.expected_label,
+                expected_bbox=st.expected_bbox,
+                preconditions=st.preconditions,
+                postconditions=st.postconditions,
+                risk_class=st.risk_class,
+                requires_approval=st.requires_approval,
+            )
+        )
+    return tuple(instantiated)

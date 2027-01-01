@@ -211,6 +211,91 @@ pub struct UiSnapshot {
     pub is_sparse: bool,
 }
 
+/// Hard row ceiling for UIA Grid/Table pattern addressing.
+pub const MAX_GRID_ROWS: i32 = 200;
+/// Hard column ceiling for UIA Grid/Table pattern addressing.
+pub const MAX_GRID_COLS: i32 = 50;
+/// Hard character ceiling for UIA TextEdit/rich-selection reads.
+pub const MAX_RICH_TEXT_CHARS: usize = 4_000;
+
+/// Grid/Table dimensions exposed by `GridPattern`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GridInfo {
+    pub row_count: i32,
+    pub column_count: i32,
+}
+
+/// Cell contents and header descriptors addressed via `GridPattern`/`TablePattern`.
+///
+/// Always omits `text` and sets `is_protected: true` when the cell or container is password-guarded.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GridCell {
+    pub row: i32,
+    pub column: i32,
+    pub text: Option<String>,
+    pub row_span: i32,
+    pub column_span: i32,
+    pub row_headers: Vec<String>,
+    pub column_headers: Vec<String>,
+    pub is_protected: bool,
+}
+
+/// Actions supported by UIA `WindowPattern` / `TransformPattern`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum WindowPatternAction {
+    Close,
+    Minimize,
+    Maximize,
+    Restore,
+    Move { x: i32, y: i32 },
+    Resize { width: i32, height: i32 },
+}
+
+/// Window state metadata reported by UIA `WindowPattern`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowState {
+    pub can_maximize: bool,
+    pub can_minimize: bool,
+    pub is_modal: bool,
+    pub is_topmost: bool,
+    pub visual_state: String,
+    pub interaction_state: String,
+}
+
+/// Bounded rich-editor selection snapshot (strictly password-guarded).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextSelectionSnapshot {
+    pub text: String,
+    pub start_offset: Option<i32>,
+    pub end_offset: Option<i32>,
+    pub is_protected: bool,
+    pub truncated: bool,
+}
+
+/// Validates 0-based `(row, column)` grid coordinates against table bounds and hard ceilings.
+pub fn validate_grid_coords(
+    row: i32,
+    column: i32,
+    row_count: i32,
+    column_count: i32,
+) -> Result<(), UiaError> {
+    if row < 0 || column < 0 {
+        return Err(UiaError::InvalidArg("grid row and column must be non-negative".into()));
+    }
+    if row >= MAX_GRID_ROWS || column >= MAX_GRID_COLS {
+        return Err(UiaError::InvalidArg(format!(
+            "grid coordinate ({row}, {column}) exceeds safe cap ({MAX_GRID_ROWS}x{MAX_GRID_COLS})"
+        )));
+    }
+    if row >= row_count || column >= column_count {
+        return Err(UiaError::InvalidArg(format!(
+            "grid coordinate ({row}, {column}) out of bounds for {row_count}x{column_count} grid"
+        )));
+    }
+    Ok(())
+}
+
 /// Result of re-reading live COM properties for a cached target element.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TargetVerification {
@@ -289,6 +374,8 @@ pub enum UiaError {
     ProtectedField,
     #[error("pattern_unavailable:{0}")]
     PatternUnavailable(String),
+    #[error("invalid_args:{0}")]
+    InvalidArg(String),
     #[error("uia_error:{0}")]
     Com(String),
 }
@@ -501,5 +588,32 @@ where
         Err(RecvTimeoutError::Disconnected) => Err(UiaError::Com(
             "invoke worker thread disconnected before replying".to_string(),
         )),
+    }
+}
+
+#[cfg(test)]
+mod phase5d_types_tests {
+    use super::*;
+
+    #[test]
+    fn validate_grid_coords_enforces_non_negative_and_ceilings() {
+        assert!(validate_grid_coords(0, 0, 10, 5).is_ok());
+        assert!(validate_grid_coords(-1, 0, 10, 5).is_err());
+        assert!(validate_grid_coords(0, -1, 10, 5).is_err());
+        assert!(validate_grid_coords(10, 0, 10, 5).is_err());
+        assert!(validate_grid_coords(0, 5, 10, 5).is_err());
+        assert!(validate_grid_coords(MAX_GRID_ROWS, 0, 500, 100).is_err());
+        assert!(validate_grid_coords(0, MAX_GRID_COLS, 500, 100).is_err());
+        let err = validate_grid_coords(-1, 0, 10, 5).unwrap_err();
+        assert!(err.to_string().starts_with("invalid_args:"));
+    }
+
+    #[test]
+    fn phase5d_structs_default_safely() {
+        let cell = GridCell::default();
+        assert!(cell.text.is_none());
+        let sel = TextSelectionSnapshot::default();
+        assert!(sel.text.is_empty());
+        assert!(!sel.truncated);
     }
 }

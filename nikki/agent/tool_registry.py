@@ -293,9 +293,12 @@ OFFICE_SPECS = _merge_specs(
         ("excel_build_xlsx", C, "personal_info", MED),
         ("word_build_docx", C, "personal_info", MED),
         ("powerpoint_build_pptx", C, "personal_info", MED),
+        ("office_recalc", C, "personal_info", MED),
     ]),
     _specs("windows", [
         ("explorer_plan_drop", C, "win_control", HIGH),
+        ("excel_paste_live", C, "win_control", MED),
+        ("office_edit_open", C, "win_control", MED),
     ]),
 )
 

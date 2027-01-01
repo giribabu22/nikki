@@ -24,6 +24,7 @@ MAX_BYTES = 512 * 1024
 BACKUPS = 4
 _FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 _QUIET_VALUES = frozenset({"0", "false", "no", "off"})
+_ON_VALUES = frozenset({"1", "true", "yes", "on"})
 _tls = threading.local()
 _qt_handler_installed = False
 _prev_qt_handler = None
@@ -37,6 +38,21 @@ def error_prints_enabled() -> bool:
 def task_trace_enabled() -> bool:
     """True unless NIKKI_TASK_TRACE is explicitly set to a falsy value."""
     return os.getenv("NIKKI_TASK_TRACE", "true").strip().lower() not in _QUIET_VALUES
+
+
+def step_log_enabled() -> bool:
+    """True only when NIKKI_STEP_LOG is explicitly enabled (e.g. NIKKI_STEP_LOG=1)."""
+    return os.getenv("NIKKI_STEP_LOG", "").strip().lower() in _ON_VALUES
+
+
+def step_log(message: str) -> None:
+    """Print a [Nikki STEP] diagnostic line when NIKKI_STEP_LOG is enabled. Never raises."""
+    if not step_log_enabled():
+        return
+    try:
+        print(f"[Nikki STEP] {message}", flush=True)
+    except Exception:
+        pass
 
 
 def task_trace(tag: str, message: str) -> None:

@@ -99,16 +99,24 @@ class UserBrowserAdapter:
     name = "user_browser"
     element_tools = ELEMENT_TOOLS
 
-    def __init__(self, *, driver: Any = None) -> None:
+    def __init__(self, *, driver: Any = None, bridge: Any = None) -> None:
         from nikki.agent.open_browser import OpenBrowser
 
         self._driver = driver
+        self._bridge = bridge
         self.browser = OpenBrowser(driver)
         self.use_current_tab = False
         self.last_snapshot = ""
         self.last_url = ""
         self.last_title = ""
         self.has_page = False
+
+    def _active_bridge(self) -> Any:
+        if self._bridge is not None:
+            return self._bridge if getattr(self._bridge, "connected", True) else None
+        from nikki.agent import browser_bridge
+
+        return browser_bridge.connected_bridge()
 
     def _get_driver(self) -> Any:
         if self._driver is not None:
@@ -155,12 +163,149 @@ class UserBrowserAdapter:
         missing = status.category == window_guard.NOT_FOUND
         return ToolOutcome(ok=False, for_model=status.reason, data={}, error="no_window" if missing else "blocked_window")
 
+    def _call_bridge(self, bridge: Any, action: AgentAction, tool: str, args: dict, act: str) -> ToolOutcome:
+        from nikki.agent import browser_bridge, open_browser
+        from nikki.agent.agent_common import AgentError, normalize_url
+        from nikki.agent.gateway import active_approval_for
+
+        try:
+            if tool == "mybrowser_tabs" and act == "list":
+                res = bridge.call("list_tabs", {})
+                raw_tabs = list(res.get("tabs") or [])
+                safe_tabs = [
+                    {
+                        "id": t.get("id"),
+                        "title": _mask_tab_title(t.get("title")),
+                        "url": browser_bridge.strip_url(str(t.get("url") or "")) if not t.get("blocked") else "",
+                        "is_selected": bool(t.get("is_selected")),
+                        "blocked": bool(t.get("blocked")),
+                    }
+                    for t in raw_tabs
+                    if isinstance(t, dict)
+                ]
+                summary = (
+                    "No browser tabs found."
+                    if not safe_tabs
+                    else f"Open browser tabs ({len(safe_tabs)}):\n" + "\n".join(
+                        f"- {'[active] ' if t['is_selected'] else ''}{t['title']}" for t in safe_tabs[:25]
+                    )
+                )
+                return ToolOutcome(ok=True, for_model=summary, data={
+                    "count": len(safe_tabs), "tabs": safe_tabs, "mode": "extension",
+                })
+            if tool == "mybrowser_tabs" and act == "select":
+                raw_query = args.get("query") if "query" in args and args.get("query") is not None else args.get("title")
+                clean_q, err_msg = _validate_tab_query(raw_query)
+                if err_msg is not None or clean_q is None:
+                    return ToolOutcome(ok=False, for_model=err_msg or "Invalid tab query.", data={}, error="invalid_args")
+                res = bridge.call("select_tab", {"query": clean_q})
+                tab = dict(res.get("tab") or {})
+                safe_tab = {
+                    "id": tab.get("id"),
+                    "title": _mask_tab_title(tab.get("title") or clean_q),
+                    "is_selected": bool(tab.get("is_selected", True)),
+                }
+                return ToolOutcome(ok=bool(res.get("activated", True)),
+                                   for_model=f"Switched to tab '{safe_tab['title']}'.",
+                                   data={"activated": bool(res.get("activated", True)), "tab": safe_tab, "mode": "extension"})
+            if tool == "mybrowser_navigate" or (tool == "mybrowser_tabs" and act == "new"):
+                raw = str(args.get("url") or "").strip()
+                if not raw:
+                    return ToolOutcome(ok=False, for_model="Which web address should I open?", error="bad_args")
+                url = normalize_url(raw)
+                blocked, reason = browser_bridge.is_blocked_page(url)
+                if blocked:
+                    return ToolOutcome(ok=False, for_model=f"Blocked page ({reason}).", data={}, error="blocked_url")
+                bridge_op = "new_tab" if (tool == "mybrowser_tabs" or not self.browser.owns_tab) else "navigate"
+                bridge.call(bridge_op, {"url": url})
+                self.browser.owns_tab = True
+                snap = bridge.call("snapshot", {})
+                if snap.get("blocked"):
+                    return ToolOutcome(ok=False, for_model=f"Blocked page ({snap.get('reason') or 'sensitive'}).",
+                                       data={}, error="blocked_window")
+                self.browser.page = dict(snap)
+                return self._page_result(mode="extension")
+            if tool == "mybrowser_tabs" and act == "close":
+                bridge.call("close_tab", {})
+                self.browser.owns_tab, self.browser.page = False, {}
+                return ToolOutcome(ok=True, for_model="Closed the tab I opened.", data={"closed": True, "mode": "extension"})
+            if tool == "mybrowser_snapshot":
+                snap = bridge.call("snapshot", {})
+                if snap.get("blocked"):
+                    return ToolOutcome(ok=False, for_model=f"Blocked page ({snap.get('reason') or 'sensitive'}).",
+                                       data={}, error="blocked_window")
+                self.browser.page = dict(snap)
+                return self._page_result(
+                    mode="extension",
+                    refs=[{**open_browser.describe(n),
+                           "is_submit": bool(n.get("is_submit")),
+                           "is_risky": bool(n.get("is_risky")),
+                           "in_shadow_dom": bool(n.get("in_shadow_dom"))}
+                          for n in self.browser.page.get("nodes") or ()],
+                )
+            if tool == "mybrowser_back":
+                bridge.call("back", {})
+                snap = bridge.call("snapshot", {})
+                self.browser.page = dict(snap)
+                return self._page_result(mode="extension", changed=True)
+            if tool == "mybrowser_scroll":
+                direction = str(args.get("direction") or "down").strip().lower()
+                if direction not in _SCROLL_KEYS:
+                    return ToolOutcome(ok=False, for_model=f"Scroll direction must be down, up, top or bottom, not '{direction}'.",
+                                       error="bad_direction")
+                amount = int(args.get("amount")) if isinstance(args.get("amount"), int) else 500
+                bridge.call("scroll", {"direction": direction, "amount": amount})
+                snap = bridge.call("snapshot", {})
+                self.browser.page = dict(snap)
+                return self._page_result(mode="extension", changed=True, direction=direction)
+            if tool in ELEMENT_TOOLS:
+                ref = str(args.get("ref") or "")
+                node = self.browser.node(ref)
+                if node is None:
+                    return ToolOutcome(ok=False, for_model="That element is gone; read the page again.", error="stale_ref")
+                event = {"mybrowser_click": "click", "mybrowser_hover": "hover", "mybrowser_type": "type", "mybrowser_select": "choose"}[tool]
+                if event in ("type", "choose") and node.get("is_protected"):
+                    return ToolOutcome(ok=False, for_model="Refused to modify protected credential field.", error="protected_field")
+                text = str(args.get("text") or "") if event == "type" else str(args.get("option") or "").strip() if event == "choose" else ""
+                if event == "choose" and not text:
+                    return ToolOutcome(ok=False, for_model="Which option should I choose?", error="bad_args")
+                allow_submit = bool(args.get("allow_submit") is True and active_approval_for(action))
+                moved = bridge.call("page_input", {
+                    "element_id": ref, "event": event, "text": text, "allow_submit": allow_submit,
+                })
+                old_url = self.browser.url
+                snap = bridge.call("snapshot", {})
+                if not snap.get("blocked"):
+                    self.browser.page = dict(snap)
+                extra: dict[str, Any] = {"mode": "extension", "changed": True, "url_changed": self.browser.url != old_url}
+                if event in ("type", "choose"):
+                    extra["verified"] = moved.get("verified")
+                if event == "choose":
+                    extra["selected"] = moved.get("selected", text)
+                return self._page_result(**extra)
+            return ToolOutcome(ok=False, for_model=f"Extension bridge does not handle '{tool}'.", data={}, error="not_supported")
+        except AgentError as exc:
+            return ToolOutcome(ok=False, for_model=exc.message, data={"mode": "extension"}, error=exc.code)
+
     def call(self, action: AgentAction) -> ToolOutcome:
         from nikki.agent.agent_common import AgentError
 
         args = dict(action.args or {})
         tool = action.tool
         act = str(args.get("action") or "list").strip().lower()
+        bridge = self._active_bridge()
+        if bridge is not None and tool in (
+            "mybrowser_snapshot", "mybrowser_navigate", "mybrowser_back", "mybrowser_click",
+            "mybrowser_type", "mybrowser_select", "mybrowser_hover", "mybrowser_scroll", "mybrowser_tabs",
+        ):
+            if tool == "mybrowser_tabs" and act not in _TAB_ACTIONS and act not in ("new", "close"):
+                return ToolOutcome(
+                    ok=False,
+                    for_model=f"mybrowser_tabs(action='{act}') isn't something I can do with your tabs.",
+                    data={},
+                    error="not_supported",
+                )
+            return self._call_bridge(bridge, action, tool, args, act)
         if tool != "mybrowser_tabs" or act in ("new", "close"):
             return self._call_page(tool, args, act)
         if act not in _TAB_ACTIONS:
@@ -337,19 +482,29 @@ class UserBrowserAdapter:
     def inspect(self, ref: str) -> tuple[Optional[dict], ToolOutcome]:
         from nikki.agent import open_browser
 
-        _driver, missing = self._require_rust_driver()
-        if missing is not None:
-            return None, missing
+        if self._active_bridge() is None:
+            _driver, missing = self._require_rust_driver()
+            if missing is not None:
+                return None, missing
         node = self.browser.node(str(ref or ""))
         if node is None:
             return None, ToolOutcome(ok=False, for_model=f"There is no element {ref} on the page any more. "
                                      "Take a new mybrowser_snapshot.", error="stale_ref")
         page = self.browser.url
-        info = {**open_browser.describe(node), "url": page, "origin": net_guard.origin(page),
-                "secret_form": bool(node.get("is_protected"))}
+        info = {
+            **open_browser.describe(node),
+            "url": page,
+            "origin": net_guard.origin(page),
+            "secret_form": bool(node.get("is_protected")),
+            "is_submit": bool(node.get("is_submit")),
+            "is_risky": bool(node.get("is_risky")),
+            "in_shadow_dom": bool(node.get("in_shadow_dom")),
+        }
         return info, ToolOutcome(ok=True, for_model=f"{ref}: {info['role']} \"{info['name']}\"", data=info)
 
     def context(self) -> dict:
+        if self._active_bridge() is not None:
+            return {"alive": True, "mode": "extension", "url": self.last_url, "title": self.last_title, "has_page": self.has_page}
         driver = self._get_driver()
         alive = getattr(driver, "name", "") == "rust" and bool(getattr(driver, "available", False))
         return {"alive": alive, "mode": "uia", "url": self.last_url, "title": self.last_title, "has_page": self.has_page}

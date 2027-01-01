@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nikki Browser Bridge</title>
+    <style>
+      body {
+        width: 260px;
+        margin: 0;
+        padding: 14px;
+        font-family: system-ui, -apple-system, sans-serif;
+        font-size: 13px;
+        color: #18181b;
+        background: #fafafa;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 14px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin: 8px 0;
+      }
+      .badge {
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 600;
+        background: #e4e4e7;
+      }
+      .badge.ok {
+        background: #dcfce7;
+        color: #166534;
+      }
+      .badge.warn {
+        background: #fef3c7;
+        color: #92400e;
+      }
+      button {
+        padding: 6px 10px;
+        border: 1px solid #d4d4d8;
+        border-radius: 6px;
+        background: #fff;
+        cursor: pointer;
+        font-size: 12px;
+      }
+      .muted {
+        color: #52525b;
+        font-size: 11px;
+        line-height: 1.4;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Nikki Browser Bridge</h1>
+    <div class="row">
+      <span>Status</span>
+      <span id="status" class="badge">checking…</span>
+    </div>
+    <div class="row">
+      <span>Active tab</span>
+      <span id="guard" class="badge">—</span>
+    </div>
+    <div class="row">
+      <label for="enabled">Allow Nikki bridge</label>
+      <input id="enabled" type="checkbox" />
+    </div>
+    <div class="row">
+      <button id="reconnect" type="button">Reconnect</button>
+    </div>
+    <p id="detail" class="muted">Optional Chrome 136+ safe bridge. Password, 2FA, private, and banking pages are always blocked.</p>
+    <script src="popup.js"></script>
+  </body>
+</html>

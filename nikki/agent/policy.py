@@ -25,7 +25,7 @@ ELEMENT_TOOLS = frozenset({
     "browser_click", "browser_double_click", "browser_right_click",
     "browser_fill", "browser_select", "browser_download", "browser_upload",
 })
-SUBMIT_TOOLS = frozenset({"browser_click", "browser_click_at", "browser_double_click", "browser_right_click", "browser_press"})
+SUBMIT_TOOLS = frozenset({"browser_click", "browser_click_at", "browser_double_click", "browser_right_click", "browser_press", "mybrowser_click"})
 _FORBIDDEN_HREF_SCHEMES = frozenset({"file", "data", "chrome", "edge", "view-source", "blob", "filesystem", "ms-settings"})
 _SETTINGS_PATH = re.compile(r"/(account|accounts|settings|security|profile|billing|password|privacy|preferences)\b", re.IGNORECASE)
 _SETTINGS_WORDS = re.compile(
@@ -1287,16 +1287,16 @@ def _user_browser(action: AgentAction, element: Optional[Mapping[str, Any]], pol
             return _never("I couldn't see that element in your browser.", "no_element")
         label = _label(element)
         if tool == "mybrowser_type":
-            if _SECRET_WORDS.search(str(element.get("name") or "")):
+            if element.get("is_protected") or _SECRET_WORDS.search(str(element.get("name") or "")):
                 return _never("I never type into password, card or code fields in your browser.", "secret_field")
             text = mask_value(args.get("text"), label)
             return _ask(ActionClass.INPUT, f"Type '{text}' into {label} in your browser?", "mybrowser_type")
         if tool == "mybrowser_select":
-            if _SECRET_WORDS.search(str(element.get("name") or "")):
+            if element.get("is_protected") or _SECRET_WORDS.search(str(element.get("name") or "")):
                 return _never("I never change security, card or code fields in your browser.", "secret_field")
             option = mask_value(args.get("option"), label)
             return _ask(ActionClass.INPUT, f"Choose '{option}' in {label} in your browser?", "mybrowser_select")
-        if danger_reasons(dict(element)):
+        if element.get("is_submit") or element.get("is_risky") or danger_reasons(dict(element)):
             return _ask(ActionClass.CONSEQUENTIAL, f"Click {label} in your browser? It may submit, send, buy or delete something.",
                         "mybrowser_click_risky")
         return _ask(ActionClass.INPUT, f"Click {label} in your browser?", "mybrowser_click")

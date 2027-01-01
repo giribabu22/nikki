@@ -371,8 +371,14 @@ def _brain_can_act() -> bool:
 
 
 def sync_user_browser(runner: Any) -> None:
-    from nikki.agent import open_browser, user_browser
+    from nikki.agent import browser_bridge, open_browser, user_browser
 
+    if browser_bridge.env_bridge_enabled():
+        try:
+            browser_bridge.ensure_shared_server_started()
+        except Exception as _nikki_exc:
+            from nikki.core.app_log import report_error as _nikki_report_error
+            _nikki_report_error("agent.control:sync_user_browser", _nikki_exc)
     adapters = getattr(runner, "adapters", None)
     if adapters is not None and open_browser.active() and "user_browser" not in adapters:
         adapters["user_browser"] = user_browser.UserBrowserAdapter()

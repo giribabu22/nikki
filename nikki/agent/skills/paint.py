@@ -915,8 +915,9 @@ def understand(
         )
 
     # 6. Original draw/create command (including natural phrasings, optional brush size & export format).
-    if not has_paint_name and not re.search(r"\bhouse drawing\b", cleaned, re.I):
+    if not has_paint_name and not has_session and not re.search(r"\bhouse drawing\b", cleaned, re.I):
         raise Blocked("Please name Paint in the drawing request.")
+    reuse_existing = bool(has_session and not re.search(r"^(?:open|launch|start) ", cleaned, re.I))
     stripped = re.sub(r"\bin (?:microsoft )?paint\b", "", cleaned, count=1, flags=re.I)
     stripped = " ".join(stripped.split())
     match = re.fullmatch(
@@ -984,7 +985,7 @@ def understand(
         return PaintGoal(
             f"draw {subject}",
             f"{'Saved' if save else 'Visible'} {colour_val + ' ' if colour_val else ''}{subject} drawing",
-            (("new document" if save else "untitled document"), "white canvas"),
+            (("existing Paint window" if reuse_existing else ("new document" if save else "untitled document")), "white canvas"),
             ("no overwrite", "Desktop only") if save else ("leave open",),
             (name,) if save else (),
             (f"readable {fmt}", f"matches {subject}") if save else (f"visible {subject}",),
@@ -993,7 +994,7 @@ def understand(
             shape="freeform",
             tool=resolved_tool,
             colour=colour_val,
-            existing=False,
+            existing=reuse_existing,
             mode="draw",
             element="freeform",
             brush_size=px,
@@ -1016,7 +1017,7 @@ def understand(
     return PaintGoal(
         f"draw {shape}",
         f"{'Saved' if save else 'Visible'} {colour_val + ' ' if colour_val else ''}{shape} drawing",
-        (("new document" if save else "untitled document"), "white canvas"),
+        (("existing Paint window" if reuse_existing else ("new document" if save else "untitled document")), "white canvas"),
         ("no overwrite", "Desktop only") if save else ("leave open",),
         (name,) if save else (),
         (f"readable {fmt}", f"matches {shape}") if save else (f"visible {shape}",),
@@ -1025,7 +1026,7 @@ def understand(
         shape,
         resolved_tool or _TOOLS[shape],
         colour_val,
-        False,
+        reuse_existing,
         mode="draw",
         element=shape,
         brush_size=px,
@@ -1715,7 +1716,7 @@ class Paint:
         raise Blocked("Unsupported live Paint correction.")
 
     def _build_graph(self):
-        if self.mode == "save" or (self.existing and self.mode not in ("add", "recolour", "text", "undo", "redo", "resize", "crop")):
+        if self.mode == "save" or (self.existing and self.mode not in ("draw", "add", "recolour", "text", "undo", "redo", "resize", "crop")):
             fmt = self.image_format or "PNG"
             self.graph = (
                 Subgoal("focus", (), "One active Paint window", "Confirm existing drawing", 1),
@@ -2332,7 +2333,7 @@ class Paint:
             return Proposal(
                 "save", "app_hotkey", {"window": title, "keys": "f12"}, "Paint Save As dialog visible", target
             )
-        if self.existing and self.mode != "add":
+        if self.existing and self.mode == "save":
             raise Blocked("The save-only task cannot draw new strokes.")
         # Group consecutive missing custom/freeform strokes sharing (colour, tool).
         active_colour = self.goal.colour

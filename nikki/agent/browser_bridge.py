@@ -420,6 +420,22 @@ def set_shared_server(server: Optional[BrowserBridgeServer]) -> None:
     _shared_server = server
 
 
+def env_bridge_enabled() -> bool:
+    return os.getenv("NIKKI_BROWSER_BRIDGE", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def ensure_shared_server_started(discovery_path: Optional[Path | str] = None) -> Optional[BrowserBridgeServer]:
+    """Start the shared loopback BrowserBridgeServer only when NIKKI_BROWSER_BRIDGE is enabled."""
+    global _shared_server
+    if not env_bridge_enabled():
+        return None
+    if _shared_server is None:
+        srv = BrowserBridgeServer(discovery_path=discovery_path)
+        srv.start()
+        _shared_server = srv
+    return _shared_server
+
+
 def connected_bridge() -> Optional[BrowserBridgeServer]:
     """Return the active shared bridge server only if an extension host is connected."""
     if _shared_server is not None and _shared_server.connected:

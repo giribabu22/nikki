@@ -354,7 +354,65 @@ def describe(look: Look, about: str = "", *, limit: int = 90, chars: int = 4200,
                 ocr_entries.append(f'"{txt}"')
         if ocr_entries:
             lines.append("Visible text (OCR): " + "; ".join(ocr_entries))
+    if getattr(look, "vlm_items", None):
+        vlm_entries: list[str] = []
+        for item in look.vlm_items[:16]:
+            lbl = str(item.get("label") or "").strip().replace("\n", " ")[:60]
+            if not lbl:
+                continue
+            r = item.get("bbox") or item.get("rect")
+            if isinstance(r, (list, tuple)) and len(r) == 4:
+                vlm_entries.append(f'"{lbl}" @({int(r[0])},{int(r[1])},{int(r[2])},{int(r[3])})')
+            else:
+                vlm_entries.append(f'"{lbl}"')
+        if vlm_entries:
+            lines.append("Visual icons (VLM): " + "; ".join(vlm_entries))
     return "\n".join(lines)
+
+
+def augment_look_with_tier3(
+    look: Any,
+    image_bytes: bytes,
+    *,
+    width: int,
+    height: int,
+    query: str = "",
+    grounder: Any = None,
+    pack_enabled: Optional[bool] = None,
+    cloud_escalate: Optional[bool] = None,
+) -> list[dict[str, Any]]:
+    """Populate `look.vlm_items` ONLY when UIA is sparse, OCR misses, and Tier 3 is opted in."""
+    from nikki.agent import visual_grounding
+
+    if not getattr(look, "sparse", False):
+        return []
+    ocr_lines = getattr(look, "ocr_lines", ()) or ()
+    wanted = " ".join(str(query or "").split()).casefold()
+    ocr_hit = bool(wanted) and any(wanted in str(item.get("text") or "").casefold() for item in ocr_lines)
+    scene_stub = {
+        "active_window": dict(getattr(look, "window", {}) or {}),
+        "elements": list(getattr(look, "nodes", ()) or ()),
+        "ocr_boxes": [
+            {"text": item.get("text", ""), "rect": item.get("rect")}
+            for item in ocr_lines
+            if isinstance(item, Mapping) and item.get("rect")
+        ],
+    }
+    screen = visual_grounding.build_screen_representation(scene_stub, min_uia_controls=4)
+    hits = visual_grounding.run_tier3_grounding(
+        image_bytes,
+        width=width,
+        height=height,
+        query=query,
+        screen=screen,
+        ocr_matched=ocr_hit,
+        grounder=grounder,
+        pack_enabled=pack_enabled,
+        cloud_escalate=cloud_escalate,
+    )
+    if hits:
+        look.vlm_items = list(hits)
+    return hits
 
 
 def purpose_of(tool: str, args: Mapping[str, Any]) -> str:

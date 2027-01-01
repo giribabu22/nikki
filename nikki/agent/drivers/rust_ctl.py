@@ -3039,7 +3039,7 @@ class RustControlDriver(ComputerDriver):
                 _cleanup_shot_file(shot_path)
 
         data["uia_ms"] = round(t_uia_ms, 2)
-        data["uia"] = ui_automation.available()
+        data["uia"] = bool(self.available)
         data["rust_verified"] = True
         self._scene = (int(foreground.hwnd), int(foreground.pid), str(foreground.title), time.monotonic())
         self._scene_nodes = None
